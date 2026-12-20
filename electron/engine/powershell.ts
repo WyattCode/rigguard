@@ -1,0 +1,102 @@
+import { execFile } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { getRuntimeDir } from './config';
+
+export interface PsRunResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}
+
+function writeTempPsScript(content: string, prefix: string): string {
+  const id = crypto.randomBytes(4).toString('hex');
+  const scriptPath = path.join(getRuntimeDir(), `${prefix}_${Date.now()}_${id}.ps1`);
+  // UTF-8 with BOM so Windows PowerShell 5.1 always decodes Chinese text cleanly
+  const withHeader = `\uFEFF[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$OutputEncoding = [System.Text.Encoding]::UTF8\n${content}`;
+  fs.writeFileSync(scriptPath, withHeader, 'utf8');
+  return scriptPath;
+}
+
+export function runPsReadOnly(script: string, timeoutMs = 25000): Promise<PsRunResult> {
+  return new Promise((resolve) => {
+    const scriptPath = writeTempPsScript(script, 'ro');
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+      { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, windowsHide: true },
+      (err, stdout, stderr) => {
+        try {
+          fs.unlinkSync(scriptPath);
+        } catch {
+          // ignore cleanup failure
+        }
+        const exitCode = err && typeof (err as NodeJS.ErrnoException).code === 'number'
+          ? Number((err as NodeJS.ErrnoException).code)
+          : err
+            ? 1
+            : 0;
+        resolve({ exitCode, stdout: stdout || '', stderr: stderr || '' });
+      }
+    );
+  });
+}
+
+export interface ElevatedRunResult {
+  success: boolean;
+  uacCancelled: boolean;
+  exitCode: number;
+  logOutput: string;
+}
+
+export async function runPsElevated(script: string, prefix = 'admin'): Promise<ElevatedRunResult> {
+  const id = crypto.randomBytes(4).toString('hex');
+  const logPath = path.join(getRuntimeDir(), `${prefix}_log_${Date.now()}_${id}.txt`);
+  const wrapped = `
+$ErrorActionPreference = 'Continue'
+$__logFile = '${logPath.replace(/'/g, "''")}'
+Start-Transcript -Path $__logFile -Force | Out-Null
+try {
+${script}
+} finally {
+  Stop-Transcript | Out-Null
+}
+`;
+  const innerScript = writeTempPsScript(wrapped, `${prefix}_inner`);
+  const launcher = `
+$ErrorActionPreference = 'Stop'
+try {
+  $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${innerScript}"' -Wait -PassThru
+  Write-Output "ELEVATED_EXIT=$($p.ExitCode)"
+} catch {
+  Write-Output "UAC_CANCELLED=$($_.Exception.Message)"
+  exit 1223
+}
+`;
+  const res = await runPsReadOnly(launcher, 120000);
+  let logOutput = '';
+  try {
+    if (fs.existsSync(logPath)) {
+      logOutput = fs.readFileSync(logPath, 'utf8');
+      fs.unlinkSync(logPath);
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    fs.unlinkSync(innerScript);
+  } catch {
+    // ignore
+  }
+
+  const uacCancelled = res.exitCode === 1223 || res.stdout.includes('UAC_CANCELLED=');
+  const match = res.stdout.match(/ELEVATED_EXIT=(\d+)/);
+  const innerExit = match ? Number(match[1]) : res.exitCode;
+  return {
+    success: !uacCancelled && innerExit === 0,
+    uacCancelled,
+    exitCode: innerExit,
+    logOutput: logOutput || res.stdout || res.stderr
+  };
+}
