@@ -1,6 +1,6 @@
 {
   "name": "rigguard",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Wyatt",
   "description": "RigGuard - On-demand Windows performance auditor, guarded cleaner, and snapshot rollback utility",
   "main": "dist-electron/main.js",
