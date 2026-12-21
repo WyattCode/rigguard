@@ -1,18 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import {
-  Activity,
-  ShieldCheck,
-  Trash2,
-  Sliders,
-  RotateCcw,
-  Play,
-  CheckCircle2,
-  AlertCircle,
-  X,
-  Minus,
-  Square,
-  Copy
-} from 'lucide-react';
+import { CheckCircle2, AlertCircle, X, Minus, Square, Copy } from 'lucide-react';
 import type {
   ActionItem,
   SnapshotRecord,
@@ -26,11 +13,12 @@ import { TuningPage } from './pages/TuningPage';
 import { RollbackPage } from './pages/RollbackPage';
 import { DiffConfirmModal } from './components/DiffConfirmModal';
 import { CommandPalette, CommandEntry } from './components/CommandPalette';
+import { btnPrimary } from './components/ui';
 import appIcon from './assets/icon.png';
 
-type NavPage = 'overview' | 'services' | 'temp' | 'tuning' | 'rollback';
+export type NavPage = 'overview' | 'services' | 'temp' | 'tuning' | 'rollback';
 
-function computeHealthScore(report: SystemScanReport | null): number {
+export function computeHealthScore(report: SystemScanReport | null): number {
   if (!report) return 100;
   let score = 100;
   for (const an of report.anomalies) {
@@ -45,6 +33,15 @@ function computeHealthScore(report: SystemScanReport | null): number {
   else if (safeMb > 150) score -= 2;
   if (report.hardware.dpcPct > 2) score -= 8;
   return Math.max(40, Math.min(100, score));
+}
+
+interface NavEntry {
+  id: Exclude<NavPage, 'overview'>;
+  no: string;
+  label: string;
+  value: React.ReactNode;
+  note: string;
+  warn?: boolean;
 }
 
 export default function App() {
@@ -214,7 +211,7 @@ export default function App() {
       {
         id: 'cmd_nav_overview',
         label: '前往：总览与日清',
-        hint: '查看系统静谧状态与实时雷达',
+        hint: '查看系统静谧状态与一句话结论',
         keywords: 'overview home 总览 首页',
         category: '页面跳转',
         icon: 'scan',
@@ -279,79 +276,119 @@ export default function App() {
   );
 
   const score = computeHealthScore(report);
-  const ringCircumference = 2 * Math.PI * 18;
-  const ringDash = (score / 100) * ringCircumference;
-  const ringColor = score >= 90 ? '#34d399' : score >= 75 ? '#fbbf24' : '#fb7185';
+  const actionList = Array.from(selectedActions.values());
 
   const safeTempMb = report
     ? report.caches.filter((c) => c.tier === 'safe' && !c.requiresAdmin).reduce((a, b) => a + b.sizeMb, 0)
     : 0;
-  const actionList = Array.from(selectedActions.values());
+  const protectedGb = report
+    ? report.caches.filter((c) => c.tier === 'protected').reduce((a, b) => a + b.sizeMb, 0) / 1024
+    : 0;
+  const cleanSealed = report ? report.sealedTargets.filter((t) => t.isClean).length : 0;
+  const totalSealed = report ? report.sealedTargets.length : 0;
+  const optimized = report ? report.tunings.filter((t) => t.isOptimized).length : 0;
+  const totalTunings = report ? report.tunings.length : 0;
+  const latestSnap = snapshots[0]
+    ? new Date(snapshots[0].timestamp).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }).replace('/', '-')
+    : null;
 
-  const navItems: Array<{ id: NavPage; label: string; icon: React.ReactNode; badge?: string; tone?: string }> = [
-    { id: 'overview', label: '总览与日清', icon: <Activity className="w-4 h-4" /> },
+  const navItems: NavEntry[] = [
     {
       id: 'services',
+      no: '01',
       label: '进程与封印',
-      icon: <ShieldCheck className="w-4 h-4" />,
-      badge: report && report.anomalies.length > 0 ? `${report.anomalies.length}` : undefined,
-      tone: 'bg-[#fbbf24]/20 text-[#fbbf24]'
+      value: report ? (
+        <>
+          {cleanSealed}
+          <span className="text-dim">/{totalSealed}</span>
+        </>
+      ) : (
+        '--'
+      ),
+      note: !report ? '体检中' : report.anomalies.length > 0 ? `▲ ${report.anomalies.length} 项异常` : '全部干净',
+      warn: !!report && report.anomalies.length > 0
     },
     {
       id: 'temp',
+      no: '02',
       label: '临时与缓存',
-      icon: <Trash2 className="w-4 h-4" />,
-      badge: safeTempMb >= 1 ? `${safeTempMb.toFixed(0)}M` : undefined,
-      tone: 'bg-[#38bdf8]/15 text-[#38bdf8]'
+      value: report ? (
+        <>
+          {safeTempMb.toFixed(1)}
+          <span className="text-base text-dim"> MB</span>
+        </>
+      ) : (
+        '--'
+      ),
+      note: report ? `另 ${protectedGb.toFixed(1)} GB 受保护` : '体检中'
     },
-    { id: 'tuning', label: '原生护栏开关', icon: <Sliders className="w-4 h-4" /> },
+    {
+      id: 'tuning',
+      no: '03',
+      label: '原生护栏',
+      value: report ? (
+        <>
+          {optimized}
+          <span className="text-dim">/{totalTunings}</span>
+        </>
+      ) : (
+        '--'
+      ),
+      note: !report ? '体检中' : optimized < totalTunings ? `${totalTunings - optimized} 项待优化` : '全部到位'
+    },
     {
       id: 'rollback',
+      no: '04',
       label: '快照回滚',
-      icon: <RotateCcw className="w-4 h-4" />,
-      badge: snapshots.length > 0 ? `${snapshots.length}` : undefined,
-      tone: 'bg-white/10 text-[#cbd5e1]'
+      value: snapshots.length,
+      note: latestSnap ? `最近 ${latestSnap}` : '暂无快照'
     }
   ];
 
+  const hw = report?.hardware;
+  const timeStr = report ? new Date(report.timestamp).toLocaleTimeString('zh-CN', { hour12: false }) : null;
+
   return (
-    <div className="h-screen flex flex-col text-[#edf1f7]">
-      {/* Custom Frameless Mica Titlebar (scales 1:1 with zoom — never overlaps content!) */}
+    <div className="h-screen flex flex-col bg-ink text-paper font-sans">
+      {/* Frameless titlebar */}
       <header
         onDoubleClick={() => window.rigguard.winToggleMaximize()}
-        className="app-drag h-[42px] shrink-0 border-b border-white/[0.08] bg-white/[0.02] pl-4 flex items-center justify-between gap-3"
+        className="app-drag h-11 shrink-0 pl-10 flex items-center justify-between gap-3"
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img src={appIcon} alt="RigGuard" className="w-7 h-7 shrink-0" draggable={false} />
-          <span className="text-xs font-semibold tracking-wide text-white shrink-0">RigGuard</span>
-          <span className="text-xs text-[#94a3b8] truncate">· Windows 11 静谧护航</span>
+        <div className="flex items-center gap-6 min-w-0 font-mono text-xs">
+          <button
+            onClick={() => setPage('overview')}
+            className="app-no-drag inline-flex items-center gap-2 font-bold tracking-[0.2em] cursor-pointer"
+            title="回到总览"
+          >
+            <img src={appIcon} alt="" className="w-5 h-5 shrink-0" draggable={false} />
+            RIGGUARD
+          </button>
+          <span className="text-dim truncate">
+            {timeStr ? `${timeStr} 复检 · ${(report!.scanDurationMs / 1000).toFixed(1)} 秒` : '正在体检…'}
+          </span>
         </div>
 
         <div className="flex items-center h-full shrink-0">
-          <div className="hidden md:flex items-center gap-2.5 text-xs font-mono text-[#94a3b8] pr-3">
-            {zoomPct !== 100 && (
-              <button
-                onClick={() => window.rigguard.setZoom(100)}
-                className="app-no-drag px-2 py-0.5 rounded-md bg-[#38bdf8]/15 text-[#38bdf8] hover:bg-[#38bdf8]/25 transition text-[11px] cursor-pointer"
-                title="点击或按 Ctrl+0 恢复 100% 缩放"
-              >
-                {zoomPct}% ↺
-              </button>
-            )}
-            {report && (
-              <>
-                <span>{report.hardware.displayMode}</span>
-                <span>·</span>
-                <span>{report.hardware.freeRamGb} GB Free</span>
-              </>
-            )}
-          </div>
-
-          {/* Scaled Win11 Window Control Buttons */}
+          {zoomPct !== 100 && (
+            <button
+              onClick={() => window.rigguard.setZoom(100)}
+              className="app-no-drag mr-3 px-2.5 h-6 rounded-full border border-lime/50 text-lime font-mono text-[11px] cursor-pointer"
+              title="点击或按 Ctrl+0 恢复 100% 缩放"
+            >
+              {zoomPct}% ↺
+            </button>
+          )}
+          <button
+            onClick={() => setPaletteOpen(true)}
+            className="app-no-drag mr-3 hidden sm:inline-flex items-center h-7 px-3 rounded-full border border-rule text-dim hover:text-paper hover:border-paper/50 font-mono text-[11.5px] transition cursor-pointer"
+          >
+            Ctrl K · 指令
+          </button>
           <div className="app-no-drag flex items-center h-full">
             <button
               onClick={() => window.rigguard.winMinimize()}
-              className="h-full w-11 flex items-center justify-center text-[#cbd5e1] hover:bg-white/10 transition cursor-pointer"
+              className="h-full w-11 flex items-center justify-center text-dim hover:text-paper hover:bg-white/10 transition cursor-pointer"
               title="最小化"
               aria-label="最小化"
             >
@@ -359,7 +396,7 @@ export default function App() {
             </button>
             <button
               onClick={() => window.rigguard.winToggleMaximize()}
-              className="h-full w-11 flex items-center justify-center text-[#cbd5e1] hover:bg-white/10 transition cursor-pointer"
+              className="h-full w-11 flex items-center justify-center text-dim hover:text-paper hover:bg-white/10 transition cursor-pointer"
               title={isMaximized ? '向下还原' : '最大化'}
               aria-label={isMaximized ? '向下还原' : '最大化'}
             >
@@ -367,7 +404,7 @@ export default function App() {
             </button>
             <button
               onClick={() => window.rigguard.winClose()}
-              className="h-full w-12 flex items-center justify-center text-[#cbd5e1] hover:bg-[#e81123] hover:text-white transition cursor-pointer"
+              className="h-full w-12 flex items-center justify-center text-dim hover:bg-[#e81123] hover:text-white transition cursor-pointer"
               title="关闭并彻底退出（0 常驻）"
               aria-label="关闭"
             >
@@ -377,91 +414,14 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Split Body */}
-      <div className="flex-1 flex min-h-0">
-        {/* Left Frosted Rail */}
-        <aside className="w-60 shrink-0 border-r border-white/[0.08] bg-white/[0.015] p-4 flex flex-col justify-between gap-4">
-          <div className="space-y-4">
-            {/* Live Health Ring Widget */}
-            <div className="mica-panel rounded-2xl p-3.5 flex items-center gap-3">
-              <svg viewBox="0 0 44 44" className="w-11 h-11 shrink-0">
-                <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="4" />
-                <circle
-                  cx="22"
-                  cy="22"
-                  r="18"
-                  fill="none"
-                  stroke={ringColor}
-                  strokeWidth="4"
-                  strokeDasharray={`${ringDash.toFixed(1)} ${ringCircumference.toFixed(1)}`}
-                  strokeLinecap="round"
-                  transform="rotate(-90 22 22)"
-                  className="transition-all duration-300"
-                />
-                <text x="22" y="26" textAnchor="middle" fill="#edf1f7" fontSize="12" fontWeight="700">
-                  {report ? score : '--'}
-                </text>
-              </svg>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-white">
-                  {!report ? '体检中...' : score >= 95 ? '状态极佳' : score >= 80 ? '状态良好' : '建议处理'}
-                </div>
-                <div className="text-[11px] text-[#94a3b8] truncate">
-                  {!report
-                    ? '正在采集基线'
-                    : `${report.anomalies.length} 波动 · ${report.sealedTargets.filter((t) => t.isClean).length}/${report.sealedTargets.length} 干净`}
-                </div>
-              </div>
-            </div>
-
-            {/* Navigation */}
-            <nav className="space-y-1">
-              {navItems.map((item) => {
-                const active = page === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => setPage(item.id)}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs transition duration-150 ${
-                      active
-                        ? 'bg-white/[0.10] text-white font-semibold'
-                        : 'text-[#94a3b8] hover:text-white hover:bg-white/[0.045]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <span className={active ? 'text-[#38bdf8]' : ''}>{item.icon}</span>
-                      {item.label}
-                    </span>
-                    {item.badge && (
-                      <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${item.tone}`}>
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Zero-Residency Footer Statement */}
-          <div className="px-2 space-y-1 text-[11px] text-[#64748b] leading-relaxed">
-            <div className="flex items-center gap-1.5 text-[#34d399] font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#34d399]"></span>
-              按需模式 · 关窗即退
-            </div>
-            <div>零托盘 · 零后台服务 · 零自启</div>
-          </div>
-        </aside>
-
-        {/* Right Frosted Main Workspace */}
-        <div className="flex-1 flex flex-col min-w-0">
-          {/* Toast */}
+      <div className="flex-1 min-h-0 flex">
+        {/* Main column */}
+        <div className="flex-1 min-w-0 flex flex-col">
           {toast && (
             <div
-              className={`mx-5 mt-3.5 px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
-                toast.kind === 'success'
-                  ? 'border-[#34d399]/30 bg-[#34d399]/10 text-[#34d399]'
-                  : 'border-[#fb7185]/30 bg-[#fb7185]/10 text-[#fb7185]'
+              role="status"
+              className={`mx-10 mb-2 shrink-0 px-4 py-2.5 rounded-xl border text-sm flex items-center justify-between gap-3 ${
+                toast.kind === 'success' ? 'border-lime/40 text-lime' : 'border-ember/50 text-ember'
               }`}
             >
               <span className="flex items-center gap-2">
@@ -472,99 +432,123 @@ export default function App() {
                 )}
                 {toast.text}
               </span>
-              <button onClick={() => setToast(null)} className="opacity-70 hover:opacity-100">
-                <X className="w-3.5 h-3.5" />
+              <button onClick={() => setToast(null)} className="opacity-70 hover:opacity-100 cursor-pointer" aria-label="关闭提示">
+                <X className="w-4 h-4" />
               </button>
             </div>
           )}
 
-          {/* Main Scrollable Content */}
-          <main className="flex-1 overflow-y-auto p-5">
+          <main className="flex-1 min-h-0 overflow-y-auto">
             {page === 'overview' && (
               <OverviewPage
                 report={report}
                 scanning={scanning}
                 dailyCleaning={dailyCleaning}
+                score={score}
+                queuedCount={actionList.length}
                 onScan={runScan}
                 onDailyClean={handleDailyClean}
                 onNavigate={setPage}
+                onOpenDiff={() => setDiffModalOpen(true)}
               />
             )}
-            {page === 'services' && (
-              <ServicesPage
-                report={report}
-                config={config}
-                selectedActions={selectedActions}
-                onToggleAction={handleToggleAction}
-                onUpdateWhitelist={handleUpdateWhitelist}
-              />
-            )}
-            {page === 'temp' && (
-              <TempCachePage
-                report={report}
-                selectedActions={selectedActions}
-                onToggleAction={handleToggleAction}
-              />
-            )}
-            {page === 'tuning' && (
-              <TuningPage
-                report={report}
-                selectedActions={selectedActions}
-                onToggleAction={handleToggleAction}
-              />
-            )}
-            {page === 'rollback' && (
-              <RollbackPage
-                snapshots={snapshots}
-                rollingBackId={rollingBackId}
-                onRollback={handleRollback}
-                onOpenFolder={() => window.rigguard.openSnapshotsDir()}
-              />
+            {page !== 'overview' && (
+              <div className="px-10 pt-4 pb-8">
+                {page === 'services' && (
+                  <ServicesPage
+                    report={report}
+                    config={config}
+                    selectedActions={selectedActions}
+                    onToggleAction={handleToggleAction}
+                    onUpdateWhitelist={handleUpdateWhitelist}
+                  />
+                )}
+                {page === 'temp' && (
+                  <TempCachePage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
+                )}
+                {page === 'tuning' && (
+                  <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
+                )}
+                {page === 'rollback' && (
+                  <RollbackPage
+                    snapshots={snapshots}
+                    rollingBackId={rollingBackId}
+                    onRollback={handleRollback}
+                    onOpenFolder={() => window.rigguard.openSnapshotsDir()}
+                  />
+                )}
+              </div>
             )}
           </main>
 
-          {/* Bottom Bar: Action Queue OR Signature Ctrl+K Command Strip */}
-          <footer className="shrink-0 px-5 pb-3.5 pt-2">
-            {actionList.length > 0 ? (
-              <div className="mica-panel-strong rounded-xl px-4 py-2.5 flex items-center justify-between gap-4">
-                <div className="text-xs text-[#cbd5e1]">
-                  已勾选待处理队列：
-                  <span className="font-mono font-bold text-[#38bdf8] mx-1">{actionList.length}</span>
-                  项（{actionList.some((a) => a.requiresAdmin) ? '合并 1 次 UAC' : '用户态 · 无 UAC'}）
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setSelectedActions(new Map())}
-                    className="px-3 py-1.5 rounded-lg text-xs text-[#94a3b8] hover:text-white transition"
-                  >
-                    清空
-                  </button>
-                  <button
-                    onClick={() => setDiffModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-[#38bdf8] hover:bg-[#0ea5e9] text-[#08121c] transition"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    预览 Diff 并安全执行
-                  </button>
-                </div>
+          {/* Queue strip on inner pages (overview shows the queue inline) */}
+          {page !== 'overview' && actionList.length > 0 && (
+            <div className="shrink-0 mx-10 mb-4 mt-1 px-5 py-3 rounded-full border border-lime/60 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-sm">
+                <span className="font-black text-lime font-mono mr-1.5">已选 {actionList.length} 项</span>
+                <span className="text-dim">
+                  · {actionList.some((a) => a.requiresAdmin) ? '合并 1 次 UAC' : '用户态 · 无 UAC'} · 先写快照再执行
+                </span>
               </div>
-            ) : (
-              <button
-                onClick={() => setPaletteOpen(true)}
-                className="w-full mica-panel mica-hover rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5 text-[#94a3b8]">
-                  <span className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[11px] text-white">Ctrl K</span>
-                  <span>快捷指令：一键日清 · 深度复检 · 护栏开关 · 快照回滚 · 彻底退出</span>
-                </div>
-                <span className="text-[#38bdf8] shrink-0">打开指令面板</span>
-              </button>
-            )}
-          </footer>
+              <div className="flex items-center gap-2">
+                <button onClick={() => setSelectedActions(new Map())} className="px-3 h-9 text-sm text-dim hover:text-paper cursor-pointer">
+                  清空
+                </button>
+                <button onClick={() => setDiffModalOpen(true)} className={`${btnPrimary} !h-9 !px-5`}>
+                  预览 Diff 并安全执行 →
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+
+        {/* Right index nav */}
+        <nav
+          aria-label="主导航"
+          className="w-[clamp(280px,28vw,372px)] shrink-0 border-l border-rule flex flex-col"
+        >
+          {navItems.map((item) => {
+            const active = page === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setPage(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`group flex-1 min-h-[84px] px-7 flex flex-col justify-center text-left border-b border-rule transition cursor-pointer ${
+                  active ? 'bg-raised' : 'hover:bg-raised'
+                }`}
+              >
+                <div className="flex items-baseline justify-between font-mono text-xs text-dim">
+                  <span className={active ? 'text-lime' : ''}>{item.no}</span>
+                  <span className="transition-transform group-hover:translate-x-1.5" aria-hidden="true">
+                    →
+                  </span>
+                </div>
+                <div className={`mt-1 text-[clamp(17px,1.8vw,22px)] font-bold ${active ? 'text-lime' : ''}`}>{item.label}</div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-[clamp(26px,2.9vw,36px)] font-bold leading-[1.1] tabular-nums">{item.value}</span>
+                  <span className={`text-[13px] ${item.warn ? 'text-ember font-bold' : 'text-dim'}`}>{item.note}</span>
+                </div>
+              </button>
+            );
+          })}
+          <div className="shrink-0 px-7 py-3.5 font-mono text-[11.5px] leading-[1.9] text-dim">
+            {hw ? (
+              <>
+                <div className="truncate">{hw.cpuName}</div>
+                <div className="truncate">{hw.gpuName}</div>
+                <div>
+                  DPC {hw.dpcPct}% · 开机 {hw.uptimeHours} h · 空闲 {hw.freeRamGb} GB
+                </div>
+              </>
+            ) : (
+              <div>读取硬件基线…</div>
+            )}
+            <div>零托盘 · 零后台 · 关窗即退</div>
+          </div>
+        </nav>
       </div>
 
-      {/* Modals */}
       <DiffConfirmModal
         open={diffModalOpen}
         actions={actionList}
@@ -572,11 +556,7 @@ export default function App() {
         onCancel={() => setDiffModalOpen(false)}
         onConfirm={handleConfirmExecute}
       />
-      <CommandPalette
-        open={paletteOpen}
-        commands={commands}
-        onClose={() => setPaletteOpen(false)}
-      />
+      <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

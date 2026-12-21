@@ -1,6 +1,7 @@
 import React from 'react';
 import { Lock } from 'lucide-react';
 import type { ActionItem, SystemScanReport } from '../../electron/engine/types';
+import { PageHead, Mark } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -12,16 +13,15 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
   if (!report) return null;
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-base font-bold text-white">Win11 原生台式机护栏开关</h2>
-        <p className="text-xs text-[#94a3b8]">
-          点击开关即可加入变更队列（执行前先落盘快照并展示 Diff），绝不触碰 VBS 安全边界与网络栈参数
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHead
+        index="03"
+        kicker="原生护栏"
+        title="只动 Windows 自带的开关"
+        desc="点击开关即可加入变更队列（执行前先落盘快照并展示 Diff），绝不触碰 VBS 安全边界与网络栈参数。"
+      />
 
-      {/* Grouped Native Toggle Settings List */}
-      <div className="mica-panel rounded-2xl divide-y divide-white/[0.08]">
+      <div className="border-b border-rule">
         {report.tunings.map((t) => {
           const isRevert = t.isOptimized && !t.locked;
           const nextValue = isRevert ? 1 : t.targetValue;
@@ -43,30 +43,22 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
           const visualOn = queued ? !t.isOptimized : t.isOptimized;
 
           return (
-            <div key={t.id} className="px-4 py-4 flex items-center justify-between gap-4">
-              <div className="space-y-1 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  {t.locked && <Lock className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />}
-                  <span className="text-sm font-medium text-white">{t.name}</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                      t.isOptimized ? 'bg-[#34d399]/15 text-[#34d399]' : 'bg-[#fbbf24]/15 text-[#fbbf24]'
-                    }`}
-                  >
-                    {t.currentValueLabel}
-                  </span>
-                  {queued && (
-                    <span className="px-2 py-0.5 rounded-full text-[11px] bg-[#38bdf8]/20 text-[#38bdf8]">
-                      待执行
-                    </span>
-                  )}
+            <div key={t.id} className={`border-t border-rule py-5 flex items-center justify-between gap-6 ${queued ? 'bg-raised' : ''}`}>
+              <div className="space-y-1.5 min-w-0 pl-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  {t.locked && <Lock className="w-4 h-4 text-lime shrink-0" aria-label="已锁定" />}
+                  <span className="text-lg font-bold">{t.name}</span>
+                  {t.isOptimized ? <Mark kind="ok">{t.currentValueLabel}</Mark> : <Mark kind="warn">{t.currentValueLabel}</Mark>}
+                  {queued && <Mark kind="info">待执行</Mark>}
                 </div>
-                <p className="text-xs text-[#94a3b8]">{t.description}</p>
-                <p className="text-[11px] text-[#64748b]">{t.sideEffect} · {t.rollbackHint}</p>
+                <p className="text-sm text-dim">{t.description}</p>
+                <p className="text-[13px] text-dim/80">
+                  {t.sideEffect} · {t.rollbackHint}
+                </p>
               </div>
 
               {t.locked ? (
-                <span className="shrink-0 px-3 py-1 rounded-full text-xs bg-white/[0.06] text-[#94a3b8] border border-white/10">
+                <span className="shrink-0 px-4 h-8 inline-flex items-center rounded-full text-xs font-bold border border-rule text-dim">
                   已锁定
                 </span>
               ) : (
@@ -74,17 +66,14 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
                   type="button"
                   role="switch"
                   aria-checked={visualOn}
+                  aria-label={`${t.name}：${visualOn ? '开启' : '关闭'}`}
                   onClick={() => onToggleAction(action)}
-                  className={`shrink-0 w-11 h-6 rounded-full p-0.5 transition duration-200 flex items-center cursor-pointer ${
-                    visualOn ? 'bg-[#38bdf8] justify-end' : 'bg-white/15 justify-start'
-                  }`}
                   title={isRevert ? '点击排队还原默认' : '点击排队开启优化'}
+                  className={`shrink-0 w-14 h-8 rounded-full p-1 transition flex items-center cursor-pointer ${
+                    visualOn ? 'bg-lime justify-end' : 'border-2 border-paper/50 justify-start'
+                  }`}
                 >
-                  <span
-                    className={`w-5 h-5 rounded-full transition ${
-                      visualOn ? 'bg-[#08121c]' : 'bg-[#cbd5e1]'
-                    }`}
-                  />
+                  <span className={`w-5 h-5 rounded-full ${visualOn ? 'bg-ink' : 'bg-paper/70'}`} />
                 </button>
               )}
             </div>
@@ -92,10 +81,9 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
         })}
       </div>
 
-      {/* Stability Manifesto */}
-      <div className="mica-panel rounded-2xl p-4 space-y-1.5 text-xs">
-        <div className="font-semibold text-[#38bdf8]">稳定性优先护栏（刻意不做的“伪优化”）</div>
-        <p className="text-[#94a3b8] leading-relaxed">
+      <div className="border border-rule rounded-2xl p-5 space-y-1.5">
+        <div className="font-mono text-xs tracking-[0.12em] text-lime">刻意不做的“伪优化”</div>
+        <p className="text-sm text-dim leading-relaxed">
           保留 Windows 平衡计划保障 9950X3D 核心停靠 · 不关闭 SysMain 与 VBS 安全隔离 · 不触碰网卡 / Winsock / 代理链路参数。
         </p>
       </div>

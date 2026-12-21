@@ -46,17 +46,17 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
 
   if (!open) return null;
 
-  const renderIcon = (kind: CommandEntry['icon']) => {
-    const cls = 'w-4 h-4';
+  const renderIcon = (kind: CommandEntry['icon'], active: boolean) => {
+    const cls = `w-[18px] h-[18px] ${active ? 'text-lime' : kind === 'quit' ? 'text-ember' : 'text-dim'}`;
     switch (kind) {
-      case 'clean': return <Sparkles className={`${cls} text-[#38bdf8]`} />;
-      case 'scan': return <RefreshCw className={`${cls} text-[#34d399]`} />;
-      case 'shield': return <ShieldCheck className={`${cls} text-[#34d399]`} />;
-      case 'trash': return <Trash2 className={`${cls} text-[#38bdf8]`} />;
-      case 'sliders': return <Sliders className={`${cls} text-[#94a3b8]`} />;
-      case 'rollback': return <RotateCcw className={`${cls} text-[#fbbf24]`} />;
-      case 'folder': return <FolderOpen className={`${cls} text-[#94a3b8]`} />;
-      case 'quit': return <Power className={`${cls} text-[#fb7185]`} />;
+      case 'clean': return <Sparkles className={cls} />;
+      case 'scan': return <RefreshCw className={cls} />;
+      case 'shield': return <ShieldCheck className={cls} />;
+      case 'trash': return <Trash2 className={cls} />;
+      case 'sliders': return <Sliders className={cls} />;
+      case 'rollback': return <RotateCcw className={cls} />;
+      case 'folder': return <FolderOpen className={cls} />;
+      case 'quit': return <Power className={cls} />;
     }
   };
 
@@ -80,30 +80,33 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[14vh] px-4 bg-black/60 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[13vh] px-4 bg-black/75"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="指令面板"
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#161a24]/95 shadow-2xl overflow-hidden"
-        style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 24px 60px rgba(0,0,0,0.6)' }}
+        className="w-full max-w-xl rounded-3xl border border-paper/25 bg-ink overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.7)]"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/10">
-          <Search className="w-4 h-4 text-[#94a3b8] shrink-0" />
+        <div className="flex items-center gap-3 px-5 h-14 border-b border-rule">
+          <Search className="w-[18px] h-[18px] text-dim shrink-0" />
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入指令：日清 / 体检 / 临时 / 护栏 / 回滚 / 退出..."
-            className="flex-1 bg-transparent text-sm text-[#edf1f7] placeholder:text-[#64748b] outline-none"
+            placeholder="输入指令：日清 / 体检 / 临时 / 护栏 / 回滚 / 退出…"
+            aria-label="指令搜索"
+            className="flex-1 bg-transparent text-base text-paper placeholder:text-dim outline-none"
           />
-          <span className="px-1.5 py-0.5 rounded bg-white/10 text-[11px] font-mono text-[#94a3b8]">ESC</span>
+          <span className="px-2 py-0.5 rounded-full border border-rule text-[11px] font-mono text-dim">ESC</span>
         </div>
 
-        <div className="max-h-72 overflow-y-auto p-2 space-y-1">
+        <div className="max-h-80 overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[#64748b]">没有匹配的快捷指令</div>
+            <div className="py-10 text-center text-sm text-dim">没有匹配的快捷指令</div>
           ) : (
             filtered.map((cmd, idx) => {
               const active = idx === activeIdx;
@@ -115,20 +118,20 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
                     onClose();
                     cmd.run();
                   }}
-                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition duration-150 ${
-                    active ? 'bg-white/10 text-white' : 'text-[#cbd5e1] hover:bg-white/5'
+                  className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-left transition cursor-pointer ${
+                    active ? 'bg-raised ring-1 ring-lime/60' : ''
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {renderIcon(cmd.icon)}
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    {renderIcon(cmd.icon, active)}
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">{cmd.label}</div>
-                      <div className="text-[11px] text-[#94a3b8] truncate">{cmd.hint}</div>
+                      <div className={`text-sm font-bold truncate ${active ? 'text-lime' : ''}`}>{cmd.label}</div>
+                      <div className="text-[12.5px] text-dim truncate">{cmd.hint}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[11px] text-[#64748b]">{cmd.category}</span>
-                    {active && <CornerDownLeft className="w-3.5 h-3.5 text-[#38bdf8]" />}
+                    <span className="font-mono text-[11px] text-dim">{cmd.category}</span>
+                    {active && <CornerDownLeft className="w-4 h-4 text-lime" />}
                   </div>
                 </button>
               );

@@ -35,7 +35,7 @@ function createWindow(): void {
     height: 780,
     minWidth: 940,
     minHeight: 620,
-    backgroundColor: '#12141a',
+    backgroundColor: '#0b0b0a',
     title: 'RigGuard — Windows 11 静谧护航',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     frame: false,
