@@ -1,5 +1,20 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { CheckCircle2, AlertCircle, X, Minus, Square, Copy } from 'lucide-react';
+import {
+  CheckCircle2,
+  AlertCircle,
+  X,
+  Minus,
+  Square,
+  Copy,
+  Home,
+  ShieldCheck,
+  Trash2,
+  SlidersHorizontal,
+  RotateCcw,
+  Monitor,
+  Sun,
+  Moon
+} from 'lucide-react';
 import type {
   ActionItem,
   SnapshotRecord,
@@ -14,6 +29,7 @@ import { RollbackPage } from './pages/RollbackPage';
 import { DiffConfirmModal } from './components/DiffConfirmModal';
 import { CommandPalette, CommandEntry } from './components/CommandPalette';
 import { btnPrimary } from './components/ui';
+import { useTheme, THEME_LABEL, THEME_ORDER, type ThemePref } from './theme';
 import appIcon from './assets/icon.png';
 
 export type NavPage = 'overview' | 'services' | 'temp' | 'tuning' | 'rollback';
@@ -36,15 +52,21 @@ export function computeHealthScore(report: SystemScanReport | null): number {
 }
 
 interface NavEntry {
-  id: Exclude<NavPage, 'overview'>;
-  no: string;
+  id: NavPage;
   label: string;
-  value: React.ReactNode;
-  note: string;
+  icon: React.ReactNode;
+  badge?: string;
   warn?: boolean;
 }
 
+const THEME_ICON: Record<ThemePref, React.ReactNode> = {
+  system: <Monitor className="w-3.5 h-3.5" />,
+  light: <Sun className="w-3.5 h-3.5" />,
+  dark: <Moon className="w-3.5 h-3.5" />
+};
+
 export default function App() {
+  const { pref: themePref, setPref: setThemePref, cycle: cycleTheme } = useTheme();
   const [page, setPage] = useState<NavPage>('overview');
   const [report, setReport] = useState<SystemScanReport | null>(null);
   const [config, setConfig] = useState<UserConfig | null>(null);
@@ -253,6 +275,15 @@ export default function App() {
         icon: 'rollback',
         run: () => setPage('rollback')
       },
+      ...THEME_ORDER.map<CommandEntry>((p) => ({
+        id: `cmd_theme_${p}`,
+        label: `外观：${THEME_LABEL[p]}`,
+        hint: p === 'system' ? '明暗随 Windows 设置自动切换（默认）' : `固定使用${THEME_LABEL[p]}主题`,
+        keywords: 'theme dark light system appearance 主题 外观 深色 浅色 夜间 白天 黑夜 跟随系统',
+        category: '系统',
+        icon: 'theme',
+        run: () => setThemePref(p)
+      })),
       {
         id: 'cmd_open_snap',
         label: '在资源管理器打开快照文件夹',
@@ -272,7 +303,7 @@ export default function App() {
         run: () => window.rigguard.quit()
       }
     ],
-    [handleDailyClean, runScan]
+    [handleDailyClean, runScan, setThemePref]
   );
 
   const score = computeHealthScore(report);
@@ -281,90 +312,54 @@ export default function App() {
   const safeTempMb = report
     ? report.caches.filter((c) => c.tier === 'safe' && !c.requiresAdmin).reduce((a, b) => a + b.sizeMb, 0)
     : 0;
-  const protectedGb = report
-    ? report.caches.filter((c) => c.tier === 'protected').reduce((a, b) => a + b.sizeMb, 0) / 1024
-    : 0;
-  const cleanSealed = report ? report.sealedTargets.filter((t) => t.isClean).length : 0;
-  const totalSealed = report ? report.sealedTargets.length : 0;
-  const optimized = report ? report.tunings.filter((t) => t.isOptimized).length : 0;
-  const totalTunings = report ? report.tunings.length : 0;
-  const latestSnap = snapshots[0]
-    ? new Date(snapshots[0].timestamp).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }).replace('/', '-')
-    : null;
+  const snapCount = snapshots.length;
 
   const navItems: NavEntry[] = [
+    { id: 'overview', label: '概览', icon: <Home className="w-[18px] h-[18px]" /> },
     {
       id: 'services',
-      no: '01',
       label: '进程与封印',
-      value: report ? (
-        <>
-          {cleanSealed}
-          <span className="text-dim">/{totalSealed}</span>
-        </>
-      ) : (
-        '--'
-      ),
-      note: !report ? '体检中' : report.anomalies.length > 0 ? `▲ ${report.anomalies.length} 项异常` : '全部干净',
-      warn: !!report && report.anomalies.length > 0
+      icon: <ShieldCheck className="w-[18px] h-[18px]" />,
+      badge: report && report.anomalies.length > 0 ? `▲ ${report.anomalies.length}` : undefined,
+      warn: true
     },
     {
       id: 'temp',
-      no: '02',
       label: '临时与缓存',
-      value: report ? (
-        <>
-          {safeTempMb.toFixed(1)}
-          <span className="text-base text-dim"> MB</span>
-        </>
-      ) : (
-        '--'
-      ),
-      note: report ? `另 ${protectedGb.toFixed(1)} GB 受保护` : '体检中'
+      icon: <Trash2 className="w-[18px] h-[18px]" />,
+      badge: report ? `${safeTempMb.toFixed(0)} MB` : undefined
     },
-    {
-      id: 'tuning',
-      no: '03',
-      label: '原生护栏',
-      value: report ? (
-        <>
-          {optimized}
-          <span className="text-dim">/{totalTunings}</span>
-        </>
-      ) : (
-        '--'
-      ),
-      note: !report ? '体检中' : optimized < totalTunings ? `${totalTunings - optimized} 项待优化` : '全部到位'
-    },
+    { id: 'tuning', label: '原生护栏', icon: <SlidersHorizontal className="w-[18px] h-[18px]" /> },
     {
       id: 'rollback',
-      no: '04',
       label: '快照回滚',
-      value: snapshots.length,
-      note: latestSnap ? `最近 ${latestSnap}` : '暂无快照'
+      icon: <RotateCcw className="w-[18px] h-[18px]" />,
+      badge: snapCount > 0 ? String(snapCount) : undefined
     }
   ];
 
   const hw = report?.hardware;
   const timeStr = report ? new Date(report.timestamp).toLocaleTimeString('zh-CN', { hour12: false }) : null;
+  const showQueue = page === 'overview' || actionList.length > 0;
+  const nextTheme = THEME_ORDER[(THEME_ORDER.indexOf(themePref) + 1) % THEME_ORDER.length];
 
   return (
-    <div className="h-screen flex flex-col bg-ink text-paper font-sans">
+    <div className="h-screen flex flex-col bg-bg text-fg font-sans">
       {/* Frameless titlebar */}
       <header
         onDoubleClick={() => window.rigguard.winToggleMaximize()}
-        className="app-drag h-11 shrink-0 pl-10 flex items-center justify-between gap-3"
+        className="app-drag h-9 shrink-0 pl-3.5 flex items-center justify-between gap-3 text-xs"
       >
-        <div className="flex items-center gap-6 min-w-0 font-mono text-xs">
+        <div className="flex items-center gap-4 min-w-0">
           <button
             onClick={() => setPage('overview')}
-            className="app-no-drag inline-flex items-center gap-2 font-bold tracking-[0.2em] cursor-pointer"
-            title="回到总览"
+            className="app-no-drag inline-flex items-center gap-2 cursor-pointer"
+            title="回到概览"
           >
-            <img src={appIcon} alt="" className="w-5 h-5 shrink-0" draggable={false} />
-            RIGGUARD
+            <img src={appIcon} alt="" className="w-4 h-4 shrink-0" draggable={false} />
+            RigGuard
           </button>
-          <span className="text-dim truncate">
+          <span className="text-mute truncate">
             {timeStr ? `${timeStr} 复检 · ${(report!.scanDurationMs / 1000).toFixed(1)} 秒` : '正在体检…'}
           </span>
         </div>
@@ -373,7 +368,7 @@ export default function App() {
           {zoomPct !== 100 && (
             <button
               onClick={() => window.rigguard.setZoom(100)}
-              className="app-no-drag mr-3 px-2.5 h-6 rounded-full border border-lime/50 text-lime font-mono text-[11px] cursor-pointer"
+              className="app-no-drag mr-2 px-2.5 h-6 rounded-[5px] border border-line2 text-fg tabular-nums cursor-pointer hover:bg-sel"
               title="点击或按 Ctrl+0 恢复 100% 缩放"
             >
               {zoomPct}% ↺
@@ -381,14 +376,23 @@ export default function App() {
           )}
           <button
             onClick={() => setPaletteOpen(true)}
-            className="app-no-drag mr-3 hidden sm:inline-flex items-center h-7 px-3 rounded-full border border-rule text-dim hover:text-paper hover:border-paper/50 font-mono text-[11.5px] transition cursor-pointer"
+            className="app-no-drag mr-2 hidden sm:inline-flex items-center h-6 px-2.5 rounded-[5px] border border-line2 text-mute hover:text-fg hover:bg-sel transition cursor-pointer"
           >
             Ctrl K · 指令
+          </button>
+          <button
+            onClick={cycleTheme}
+            className="app-no-drag mr-2 inline-flex items-center gap-1.5 h-6 px-2.5 rounded-[5px] border border-line2 text-mute hover:text-fg hover:bg-sel transition cursor-pointer"
+            title={`外观：${THEME_LABEL[themePref]}（点击切换为${THEME_LABEL[nextTheme]}）`}
+            aria-label={`外观：${THEME_LABEL[themePref]}，点击切换为${THEME_LABEL[nextTheme]}`}
+          >
+            {THEME_ICON[themePref]}
+            {THEME_LABEL[themePref]}
           </button>
           <div className="app-no-drag flex items-center h-full">
             <button
               onClick={() => window.rigguard.winMinimize()}
-              className="h-full w-11 flex items-center justify-center text-dim hover:text-paper hover:bg-white/10 transition cursor-pointer"
+              className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-sel transition cursor-pointer"
               title="最小化"
               aria-label="最小化"
             >
@@ -396,7 +400,7 @@ export default function App() {
             </button>
             <button
               onClick={() => window.rigguard.winToggleMaximize()}
-              className="h-full w-11 flex items-center justify-center text-dim hover:text-paper hover:bg-white/10 transition cursor-pointer"
+              className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-sel transition cursor-pointer"
               title={isMaximized ? '向下还原' : '最大化'}
               aria-label={isMaximized ? '向下还原' : '最大化'}
             >
@@ -404,7 +408,7 @@ export default function App() {
             </button>
             <button
               onClick={() => window.rigguard.winClose()}
-              className="h-full w-12 flex items-center justify-center text-dim hover:bg-[#e81123] hover:text-white transition cursor-pointer"
+              className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-[#e81123] hover:text-white transition cursor-pointer"
               title="关闭并彻底退出（0 常驻）"
               aria-label="关闭"
             >
@@ -415,13 +419,56 @@ export default function App() {
       </header>
 
       <div className="flex-1 min-h-0 flex">
-        {/* Main column */}
+        {/* Left navigation */}
+        <nav aria-label="主导航" className="w-60 shrink-0 px-2.5 py-1.5 flex flex-col gap-0.5">
+          {navItems.map((item) => {
+            const active = page === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setPage(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex items-center gap-3 px-3 py-2.5 rounded-md text-left text-sm transition cursor-pointer ${
+                  active ? 'bg-sel font-semibold' : 'hover:bg-sel/70'
+                }`}
+              >
+                {active && <span className="absolute left-0 top-[11px] bottom-[11px] w-[3px] rounded-sm bg-accent" aria-hidden="true" />}
+                {item.icon}
+                <span className="flex-1">{item.label}</span>
+                {item.badge && (
+                  <span className={`text-xs font-normal tabular-nums ${item.warn ? 'text-warn font-semibold' : 'text-mute'}`}>
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <div className="mt-auto px-3 py-3 text-xs text-mute leading-[1.7]">
+            {hw ? (
+              <>
+                <div className="truncate" title={hw.cpuName}>
+                  {hw.cpuName}
+                </div>
+                <div className="truncate" title={hw.gpuName}>
+                  {hw.gpuName}
+                </div>
+                <div className="tabular-nums">DPC {hw.dpcPct}% · 开机 {hw.uptimeHours} h</div>
+                <div className="tabular-nums">空闲内存 {hw.freeRamGb} GB</div>
+              </>
+            ) : (
+              <div>读取硬件基线…</div>
+            )}
+            <div>零托盘 · 零后台 · 关窗即退</div>
+          </div>
+        </nav>
+
+        {/* Content */}
         <div className="flex-1 min-w-0 flex flex-col">
           {toast && (
             <div
               role="status"
-              className={`mx-10 mb-2 shrink-0 px-4 py-2.5 rounded-xl border text-sm flex items-center justify-between gap-3 ${
-                toast.kind === 'success' ? 'border-lime/40 text-lime' : 'border-ember/50 text-ember'
+              className={`ml-[22px] mr-10 mb-2 shrink-0 px-4 py-2.5 rounded-lg border text-sm flex items-center justify-between gap-3 ${
+                toast.kind === 'success' ? 'bg-okbg border-ok/40 text-ok' : 'bg-warnbg border-warn/50 text-warn'
               }`}
             >
               <span className="flex items-center gap-2">
@@ -438,115 +485,72 @@ export default function App() {
             </div>
           )}
 
-          <main className="flex-1 min-h-0 overflow-y-auto">
+          <main className="flex-1 min-h-0 overflow-y-auto pl-[22px] pr-10 pb-4">
             {page === 'overview' && (
               <OverviewPage
                 report={report}
+                snapshots={snapshots}
                 scanning={scanning}
                 dailyCleaning={dailyCleaning}
                 score={score}
-                queuedCount={actionList.length}
+                selectedActions={selectedActions}
+                onToggleAction={handleToggleAction}
                 onScan={runScan}
                 onDailyClean={handleDailyClean}
                 onNavigate={setPage}
-                onOpenDiff={() => setDiffModalOpen(true)}
               />
             )}
-            {page !== 'overview' && (
-              <div className="px-10 pt-4 pb-8">
-                {page === 'services' && (
-                  <ServicesPage
-                    report={report}
-                    config={config}
-                    selectedActions={selectedActions}
-                    onToggleAction={handleToggleAction}
-                    onUpdateWhitelist={handleUpdateWhitelist}
-                  />
-                )}
-                {page === 'temp' && (
-                  <TempCachePage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
-                )}
-                {page === 'tuning' && (
-                  <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
-                )}
-                {page === 'rollback' && (
-                  <RollbackPage
-                    snapshots={snapshots}
-                    rollingBackId={rollingBackId}
-                    onRollback={handleRollback}
-                    onOpenFolder={() => window.rigguard.openSnapshotsDir()}
-                  />
-                )}
-              </div>
+            {page === 'services' && (
+              <ServicesPage
+                report={report}
+                config={config}
+                selectedActions={selectedActions}
+                onToggleAction={handleToggleAction}
+                onUpdateWhitelist={handleUpdateWhitelist}
+              />
+            )}
+            {page === 'temp' && (
+              <TempCachePage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
+            )}
+            {page === 'tuning' && (
+              <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
+            )}
+            {page === 'rollback' && (
+              <RollbackPage
+                snapshots={snapshots}
+                rollingBackId={rollingBackId}
+                onRollback={handleRollback}
+                onOpenFolder={() => window.rigguard.openSnapshotsDir()}
+              />
             )}
           </main>
 
-          {/* Queue strip on inner pages (overview shows the queue inline) */}
-          {page !== 'overview' && actionList.length > 0 && (
-            <div className="shrink-0 mx-10 mb-4 mt-1 px-5 py-3 rounded-full border border-lime/60 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm">
-                <span className="font-black text-lime font-mono mr-1.5">已选 {actionList.length} 项</span>
-                <span className="text-dim">
-                  · {actionList.some((a) => a.requiresAdmin) ? '合并 1 次 UAC' : '用户态 · 无 UAC'} · 先写快照再执行
-                </span>
-              </div>
+          {/* Queue bar: always on the overview, elsewhere only once something is selected */}
+          {showQueue && (
+            <div className="shrink-0 ml-[22px] mr-10 mb-4 bg-card border border-line rounded-lg shadow-bar pl-[18px] pr-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[13px] text-mute">
+                已选 <b className="text-fg tabular-nums">{actionList.length}</b> 项 ·{' '}
+                {actionList.length === 0
+                  ? '勾选后合并为一次 UAC，先写快照再执行'
+                  : `${actionList.some((a) => a.requiresAdmin) ? '合并 1 次 UAC' : '用户态 · 无 UAC'} · 先写快照再执行`}
+              </span>
               <div className="flex items-center gap-2">
-                <button onClick={() => setSelectedActions(new Map())} className="px-3 h-9 text-sm text-dim hover:text-paper cursor-pointer">
-                  清空
-                </button>
-                <button onClick={() => setDiffModalOpen(true)} className={`${btnPrimary} !h-9 !px-5`}>
-                  预览 Diff 并安全执行 →
+                {actionList.length > 0 && (
+                  <button onClick={() => setSelectedActions(new Map())} className="px-3 h-8 text-[13px] text-mute hover:text-fg cursor-pointer">
+                    清空
+                  </button>
+                )}
+                <button
+                  onClick={() => setDiffModalOpen(true)}
+                  disabled={actionList.length === 0}
+                  className={`${btnPrimary} !h-8 !px-4 !text-[13px]`}
+                >
+                  预览 Diff 并执行
                 </button>
               </div>
             </div>
           )}
         </div>
-
-        {/* Right index nav */}
-        <nav
-          aria-label="主导航"
-          className="w-[clamp(280px,28vw,372px)] shrink-0 border-l border-rule flex flex-col"
-        >
-          {navItems.map((item) => {
-            const active = page === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setPage(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`group flex-1 min-h-[84px] px-7 flex flex-col justify-center text-left border-b border-rule transition cursor-pointer ${
-                  active ? 'bg-raised' : 'hover:bg-raised'
-                }`}
-              >
-                <div className="flex items-baseline justify-between font-mono text-xs text-dim">
-                  <span className={active ? 'text-lime' : ''}>{item.no}</span>
-                  <span className="transition-transform group-hover:translate-x-1.5" aria-hidden="true">
-                    →
-                  </span>
-                </div>
-                <div className={`mt-1 text-[clamp(17px,1.8vw,22px)] font-bold ${active ? 'text-lime' : ''}`}>{item.label}</div>
-                <div className="mt-1 flex items-baseline justify-between gap-2">
-                  <span className="font-mono text-[clamp(26px,2.9vw,36px)] font-bold leading-[1.1] tabular-nums">{item.value}</span>
-                  <span className={`text-[13px] ${item.warn ? 'text-ember font-bold' : 'text-dim'}`}>{item.note}</span>
-                </div>
-              </button>
-            );
-          })}
-          <div className="shrink-0 px-7 py-3.5 font-mono text-[11.5px] leading-[1.9] text-dim">
-            {hw ? (
-              <>
-                <div className="truncate">{hw.cpuName}</div>
-                <div className="truncate">{hw.gpuName}</div>
-                <div>
-                  DPC {hw.dpcPct}% · 开机 {hw.uptimeHours} h · 空闲 {hw.freeRamGb} GB
-                </div>
-              </>
-            ) : (
-              <div>读取硬件基线…</div>
-            )}
-            <div>零托盘 · 零后台 · 关窗即退</div>
-          </div>
-        </nav>
       </div>
 
       <DiffConfirmModal

@@ -1,16 +1,31 @@
 /** @type {import('tailwindcss').Config} */
+const c = (name) => `rgb(var(--c-${name}) / <alpha-value>)`;
+
 module.exports = {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      // Semantic tokens: values live in src/index.css and flip with the theme.
       colors: {
-        ink: '#0b0b0a',
-        paper: '#f4f1ea',
-        dim: '#8e8b82',
-        lime: '#c8ff3a',
-        ember: '#ff6a3d',
-        rule: '#2a2a27',
-        raised: '#151513'
+        bg: c('bg'),
+        card: c('card'),
+        sel: c('sel'),
+        hover: c('hover'),
+        line: c('line'),
+        line2: c('line2'),
+        fg: c('fg'),
+        mute: c('mute'),
+        accent: c('accent'),
+        onaccent: c('onaccent'),
+        ok: c('ok'),
+        okbg: c('okbg'),
+        warn: c('warn'),
+        warnbg: c('warnbg'),
+        track: c('track')
+      },
+      boxShadow: {
+        pop: 'var(--shadow-pop)',
+        bar: 'var(--shadow-bar)'
       },
       fontFamily: {
         sans: ['"Segoe UI Variable Text"', '"Segoe UI"', '"Microsoft YaHei UI"', 'system-ui', 'sans-serif'],

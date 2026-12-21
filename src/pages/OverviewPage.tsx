@@ -1,160 +1,230 @@
 import React from 'react';
-import type { SystemScanReport } from '../../electron/engine/types';
-import { btnGhost } from '../components/ui';
+import { CheckCircle2, AlertTriangle, Loader2, ChevronRight } from 'lucide-react';
+import type { ActionItem, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
+import { anomalyToAction } from '../lib/actions';
+import { PageHead, SectionTitle, Mark, btnGhost, btnPrimary, checkbox, panel } from '../components/ui';
 
 type NavTarget = 'overview' | 'services' | 'temp' | 'tuning' | 'rollback';
 
 interface Props {
   report: SystemScanReport | null;
+  snapshots: SnapshotRecord[];
   scanning: boolean;
   dailyCleaning: boolean;
   score: number;
-  queuedCount: number;
+  selectedActions: Map<string, ActionItem>;
+  onToggleAction: (action: ActionItem) => void;
   onScan: () => void;
   onDailyClean: () => void;
   onNavigate: (page: NavTarget) => void;
-  onOpenDiff: () => void;
 }
 
-const TICKS = 100;
+const Stat: React.FC<{ label: string; value: string; unit: string; sub: React.ReactNode; children?: React.ReactNode }> = ({
+  label,
+  value,
+  unit,
+  sub,
+  children
+}) => (
+  <section className={`${panel} px-[18px] py-4`}>
+    <div className="text-[13px] text-mute">{label}</div>
+    <div className="mt-1.5 text-[30px] leading-[1.2] font-semibold tabular-nums">
+      {value}
+      <span className="text-sm font-normal text-mute"> {unit}</span>
+    </div>
+    {children}
+    <div className="mt-2.5 text-xs text-mute">{sub}</div>
+  </section>
+);
 
 export const OverviewPage: React.FC<Props> = ({
   report,
+  snapshots,
   scanning,
   dailyCleaning,
   score,
-  queuedCount,
+  selectedActions,
+  onToggleAction,
   onScan,
   onDailyClean,
-  onNavigate,
-  onOpenDiff
+  onNavigate
 }) => {
   const hw = report?.hardware;
   const anomalies = report?.anomalies ?? [];
-  const hasHigh = anomalies.some((a) => a.severity === 'high');
-  const loud = anomalies.length >= 3 || hasHigh;
-  const safeCleanMb = report
-    ? report.caches.filter((c) => c.tier === 'safe' && !c.requiresAdmin).reduce((acc, c) => acc + c.sizeMb, 0)
-    : 0;
+  const loud = anomalies.length >= 3 || anomalies.some((a) => a.severity === 'high');
+  const busy = scanning || !report;
 
-  // One sentence verdict ---------------------------------------------------
-  let word = '安静';
-  let punct = 'text-lime';
-  if (!report) {
-    word = '检查中';
+  const safeCaches = report ? report.caches.filter((c) => c.tier === 'safe') : [];
+  const protectedCaches = report ? report.caches.filter((c) => c.tier === 'protected') : [];
+  const safeCleanMb = safeCaches.filter((c) => !c.requiresAdmin).reduce((a, c) => a + c.sizeMb, 0);
+  const protectedGb = protectedCaches.reduce((a, c) => a + c.sizeMb, 0) / 1024;
+  const cleanSealed = report ? report.sealedTargets.filter((t) => t.isClean).length : 0;
+  const totalSealed = report ? report.sealedTargets.length : 0;
+  const optimized = report ? report.tunings.filter((t) => t.isOptimized).length : 0;
+  const totalTunings = report ? report.tunings.length : 0;
+  const firstPending = report?.tunings.find((t) => !t.isOptimized);
+
+  const latest = snapshots[0] ? new Date(snapshots[0].timestamp) : null;
+  const latestText = latest
+    ? `${String(latest.getMonth() + 1).padStart(2, '0')}-${String(latest.getDate()).padStart(2, '0')} ${latest
+        .toLocaleTimeString('zh-CN', { hour12: false })
+        .slice(0, 5)}`
+    : null;
+
+  // Status banner ------------------------------------------------------------
+  let tone: 'busy' | 'ok' | 'warn' = 'ok';
+  let headline = '系统状态良好';
+  if (busy) {
+    tone = 'busy';
+    headline = scanning && report ? '正在重新体检…' : '正在体检…';
   } else if (loud) {
-    word = '注意';
-    punct = 'text-ember';
+    tone = 'warn';
+    headline = '有项目需要处理';
   }
 
-  const names = anomalies.slice(0, 2).map((a) => a.processName);
-  const first = anomalies[0];
-
-  let headline: React.ReactNode;
-  let detail: string;
-  if (!report) {
-    headline = '正在静默执行 3 秒只读体检…';
-    detail = '采样进程 CPU 差分、内核句柄水位、封印防复活与分层缓存体积。';
-  } else if (anomalies.length === 0) {
-    headline = safeCleanMb < 50 ? '一切都在护栏内。' : `只有 ${safeCleanMb.toFixed(0)} MB 临时垃圾可清。`;
-    detail = `没有句柄泄漏、偷跑进程或封印目标复活。${
-      safeCleanMb < 50 ? '随时可以一键日清。' : '点下面的按钮就能清掉，不动开发与显卡缓存。'
-    }`;
+  const detailParts: string[] = [];
+  if (!busy) {
+    detailParts.push(anomalies.length > 0 ? `有 ${anomalies.length} 项需要注意` : '没有需要注意的项');
+    if (hw) detailParts.push(`${hw.powerSchemeName}${hw.isBalancedPlan ? '已锁定' : ''}`);
+    detailParts.push(`上次体检 ${new Date(report!.timestamp).toLocaleTimeString('zh-CN', { hour12: false }).slice(0, 5)}（${(report!.scanDurationMs / 1000).toFixed(1)} 秒）`);
   } else {
-    headline = (
-      <>
-        除了{anomalies.length === 1 ? '一件事' : `${anomalies.length} 件事`}：
-        <span className="text-ember">
-          {names.join('、')}
-          {anomalies.length > names.length ? ' 等' : ''}
-        </span>
-        。
-      </>
-    );
-    detail = first ? `${first.title}（${first.metricText}）。${first.sideEffect}` : '';
+    detailParts.push('只读采样进程、句柄水位、封印状态与缓存体积');
   }
 
-  const lit = Math.round((score / 100) * TICKS);
-  const planLine = hw ? `${hw.powerSchemeName}${hw.isBalancedPlan ? '已锁定' : ''} · ${score} / 100` : '读取中';
+  const bannerIcon =
+    tone === 'busy' ? (
+      <Loader2 className="w-6 h-6 animate-spin" />
+    ) : tone === 'warn' ? (
+      <AlertTriangle className="w-6 h-6" />
+    ) : (
+      <CheckCircle2 className="w-6 h-6" />
+    );
+  const bannerCircle =
+    tone === 'busy' ? 'bg-sel text-mute' : tone === 'warn' ? 'bg-warnbg text-warn' : 'bg-okbg text-ok';
+
+  const rows: { page: NavTarget; label: string; value: string }[] = report
+    ? [
+        { page: 'services', label: '进程与封印', value: `${cleanSealed} / ${totalSealed} 目标干净` },
+        {
+          page: 'tuning',
+          label: '原生护栏',
+          value: `${optimized} / ${totalTunings} 已优化${firstPending ? ` · ${firstPending.name}待优化` : ''}`
+        },
+        { page: 'temp', label: '临时与缓存', value: `${safeCaches.length} 项安全可清 · ${protectedCaches.length} 项受保护` }
+      ]
+    : [];
 
   return (
-    <div className="min-h-full flex flex-col px-10 pt-1 pb-7">
-      <div className="font-mono text-xs text-dim tracking-[0.15em] flex items-center gap-2.5">
-        <span
-          className={`w-2 h-2 rounded-full ${scanning ? 'bg-paper rg-blink' : loud ? 'bg-ember' : 'bg-lime'}`}
-          aria-hidden="true"
+    <div className="pb-2">
+      <PageHead title="概览" />
+
+      {/* Status banner */}
+      <section className={`${panel} px-[22px] py-5 flex flex-wrap items-center gap-x-[18px] gap-y-3`}>
+        <span className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${bannerCircle}`} aria-hidden="true">
+          {bannerIcon}
+        </span>
+        <div className="flex-1 min-w-[260px]">
+          <div className="text-lg font-semibold">{headline}</div>
+          <div className="mt-0.5 text-sm text-mute">{detailParts.join(' · ')}</div>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <button onClick={onScan} disabled={scanning} className={btnGhost}>
+            {scanning ? '体检中…' : '重新体检'}
+          </button>
+          <button onClick={onDailyClean} disabled={dailyCleaning || busy} className={btnPrimary}>
+            {dailyCleaning ? '日清中…' : '一键日清'}
+          </button>
+        </div>
+      </section>
+
+      {/* Summary cards */}
+      <div className="mt-3 grid grid-cols-3 gap-3">
+        <Stat
+          label="健康分"
+          value={String(score)}
+          unit="/ 100"
+          sub={score >= 90 ? '各项指标都在护栏内' : score >= 75 ? '有少量可优化项' : '建议先处理下方的项目'}
+        >
+          <div className="mt-2.5 h-1 rounded-sm bg-track" role="img" aria-label={`健康分 ${score}，满分 100`}>
+            <div className={`h-full rounded-sm ${loud ? 'bg-warn' : 'bg-accent'}`} style={{ width: `${score}%` }} />
+          </div>
+        </Stat>
+        <Stat
+          label="可安全清理"
+          value={report ? safeCleanMb.toFixed(1) : '--'}
+          unit="MB"
+          sub={report ? `另有 ${protectedGb.toFixed(1)} GB 有效缓存受保护` : '体检中'}
         />
-        {planLine}
+        <Stat
+          label="最近快照"
+          value={String(snapshots.length)}
+          unit="个"
+          sub={latestText ? `最近一次 ${latestText}` : '暂无快照，首次执行前会自动生成'}
+        />
       </div>
 
-      <h1 className="mt-1 font-black leading-[0.98] tracking-[-0.03em] whitespace-nowrap text-[clamp(110px,20vw,272px)]">
-        {word}
-        <span className={punct}>。</span>
-      </h1>
-
-      <p className="mt-2 font-bold leading-[1.3] text-[clamp(20px,2.6vw,34px)]">{headline}</p>
-      <p className="mt-2 text-[15px] text-dim max-w-[62ch] leading-relaxed line-clamp-2">{detail}</p>
-
-      {report && anomalies.length > 0 && (
-        <button
-          onClick={() => onNavigate('services')}
-          className="mt-3 self-start text-sm font-bold text-lime underline underline-offset-4 decoration-2 cursor-pointer"
-        >
-          查看并处理 →
-        </button>
-      )}
-
-      <div className="mt-auto pt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
-        <button
-          onClick={onDailyClean}
-          disabled={dailyCleaning || scanning || !report}
-          className="inline-flex items-center gap-4 h-[clamp(60px,7vw,84px)] px-[clamp(28px,3.4vw,44px)] rounded-full bg-lime text-ink font-black tracking-wide text-[clamp(20px,2.4vw,30px)] transition hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-        >
-          {dailyCleaning ? '日清中…' : '一键日清'}
-          <span className="font-normal" aria-hidden="true">
-            →
-          </span>
-        </button>
-        <button
-          onClick={onScan}
-          disabled={scanning}
-          className={`${btnGhost} !h-[clamp(60px,7vw,84px)] !px-[clamp(22px,2.4vw,30px)] !border-2 !border-paper !text-[clamp(15px,1.5vw,20px)] !font-bold`}
-        >
-          {scanning ? '扫描中…' : '深度复检'}
-        </button>
-        <div className="text-[13px] leading-[1.7] text-dim">
-          {queuedCount > 0 ? (
-            <>
-              <span className="text-paper font-bold">已选 {queuedCount} 项</span> · 等待执行
-              <br />
-              <button onClick={onOpenDiff} className="text-lime underline underline-offset-4 cursor-pointer">
-                预览 Diff 并执行 →
-              </button>
-            </>
+      {/* Needs attention */}
+      <div className="mt-[22px]">
+        <SectionTitle aside={report && anomalies.length > 0 ? `${anomalies.length} 项` : undefined}>需要注意</SectionTitle>
+        <section className={`${panel} overflow-hidden`}>
+          {!report ? (
+            <div className="px-[18px] py-4 text-sm text-mute">体检完成后在这里列出需要处理的项目。</div>
+          ) : anomalies.length === 0 ? (
+            <div className="px-[18px] py-3.5">
+              <Mark kind="ok">未检测到句柄泄漏、偷跑进程或封印目标复活</Mark>
+            </div>
           ) : (
-            <>
-              日清只清过期临时文件
-              <br />
-              其余变更先预览 Diff、再执行
-            </>
+            anomalies.map((an, idx) => {
+              const action = anomalyToAction(an);
+              const checked = selectedActions.has(action.id);
+              return (
+                <label
+                  key={an.id}
+                  className={`flex items-center gap-3.5 px-[18px] py-3.5 cursor-pointer transition ${
+                    idx > 0 ? 'border-t border-line' : ''
+                  } ${checked ? 'bg-hover' : 'hover:bg-hover'}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => onToggleAction(action)}
+                    aria-label={`选择：${action.title}`}
+                    className={checkbox}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold">{an.title}</div>
+                    <div className="mt-0.5 text-[13px] text-mute">{an.description}</div>
+                    <div className="mt-0.5 text-[13px] text-mute">副作用：{an.sideEffect}</div>
+                  </div>
+                  <Mark kind={an.severity === 'high' ? 'warn' : 'info'}>{an.metricText}</Mark>
+                </label>
+              );
+            })
           )}
-        </div>
+        </section>
       </div>
 
-      <div className="mt-7" role="img" aria-label={`健康分 ${score}，满分 100`}>
-        <div className="flex h-7 gap-px">
-          {Array.from({ length: TICKS }, (_, i) => (
-            <span key={i} className="flex-1 flex justify-center">
-              <i className={`block w-[2px] h-full ${i < lit ? (loud ? 'bg-ember' : 'bg-lime') : 'bg-[#3a3a36]'}`} />
-            </span>
-          ))}
+      {/* Other checks: settings-style rows */}
+      {rows.length > 0 && (
+        <div className="mt-[22px]">
+          <SectionTitle>其他检查</SectionTitle>
+          <section className={`${panel} overflow-hidden`}>
+            {rows.map((r, idx) => (
+              <button
+                key={r.page}
+                onClick={() => onNavigate(r.page)}
+                className={`w-full flex items-center px-[18px] py-[13px] text-left transition hover:bg-hover cursor-pointer ${
+                  idx > 0 ? 'border-t border-line' : ''
+                }`}
+              >
+                <span className="flex-1">{r.label}</span>
+                <span className="text-[13px] text-mute mr-2.5 tabular-nums">{r.value}</span>
+                <ChevronRight className="w-3.5 h-3.5 text-mute" aria-hidden="true" />
+              </button>
+            ))}
+          </section>
         </div>
-        <div className="mt-2 flex justify-between font-mono text-[11.5px] text-dim">
-          <span>0</span>
-          <span className={loud ? 'text-ember' : 'text-lime'}>{score} 健康分</span>
-          <span>100</span>
-        </div>
-      </div>
+      )}
     </div>
   );
 };

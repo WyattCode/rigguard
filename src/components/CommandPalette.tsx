@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, Sparkles, RefreshCw, ShieldCheck, Trash2, Sliders, RotateCcw, FolderOpen, Power, CornerDownLeft } from 'lucide-react';
+import { Search, Sparkles, RefreshCw, ShieldCheck, Trash2, Sliders, RotateCcw, FolderOpen, Power, CornerDownLeft, SunMoon } from 'lucide-react';
 
 export interface CommandEntry {
   id: string;
@@ -7,7 +7,7 @@ export interface CommandEntry {
   hint: string;
   keywords: string;
   category: '快捷动作' | '页面跳转' | '系统';
-  icon: 'clean' | 'scan' | 'shield' | 'trash' | 'sliders' | 'rollback' | 'folder' | 'quit';
+  icon: 'clean' | 'scan' | 'shield' | 'trash' | 'sliders' | 'rollback' | 'folder' | 'quit' | 'theme';
   run: () => void;
 }
 
@@ -47,7 +47,7 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
   if (!open) return null;
 
   const renderIcon = (kind: CommandEntry['icon'], active: boolean) => {
-    const cls = `w-[18px] h-[18px] ${active ? 'text-lime' : kind === 'quit' ? 'text-ember' : 'text-dim'}`;
+    const cls = `w-[18px] h-[18px] ${active ? 'text-accent' : kind === 'quit' ? 'text-warn' : 'text-mute'}`;
     switch (kind) {
       case 'clean': return <Sparkles className={cls} />;
       case 'scan': return <RefreshCw className={cls} />;
@@ -57,6 +57,7 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
       case 'rollback': return <RotateCcw className={cls} />;
       case 'folder': return <FolderOpen className={cls} />;
       case 'quit': return <Power className={cls} />;
+      case 'theme': return <SunMoon className={cls} />;
     }
   };
 
@@ -80,33 +81,33 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[13vh] px-4 bg-black/75"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[13vh] px-4 bg-black/45"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="指令面板"
     >
       <div
-        className="w-full max-w-xl rounded-3xl border border-paper/25 bg-ink overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.7)]"
+        className="w-full max-w-xl rounded-xl border border-line bg-card overflow-hidden shadow-pop"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        <div className="flex items-center gap-3 px-5 h-14 border-b border-rule">
-          <Search className="w-[18px] h-[18px] text-dim shrink-0" />
+        <div className="flex items-center gap-3 px-5 h-14 border-b border-line">
+          <Search className="w-[18px] h-[18px] text-mute shrink-0" />
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="输入指令：日清 / 体检 / 临时 / 护栏 / 回滚 / 退出…"
             aria-label="指令搜索"
-            className="flex-1 bg-transparent text-base text-paper placeholder:text-dim outline-none"
+            className="flex-1 bg-transparent text-base text-fg placeholder:text-mute outline-none focus-visible:!outline-none"
           />
-          <span className="px-2 py-0.5 rounded-full border border-rule text-[11px] font-mono text-dim">ESC</span>
+          <span className="px-2 py-0.5 rounded border border-line2 text-[11px] font-mono text-mute">ESC</span>
         </div>
 
         <div className="max-h-80 overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-sm text-dim">没有匹配的快捷指令</div>
+            <div className="py-10 text-center text-sm text-mute">没有匹配的快捷指令</div>
           ) : (
             filtered.map((cmd, idx) => {
               const active = idx === activeIdx;
@@ -118,20 +119,20 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
                     onClose();
                     cmd.run();
                   }}
-                  className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-left transition cursor-pointer ${
-                    active ? 'bg-raised ring-1 ring-lime/60' : ''
+                  className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md text-left transition cursor-pointer ${
+                    active ? 'bg-sel' : ''
                   }`}
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
                     {renderIcon(cmd.icon, active)}
                     <div className="min-w-0">
-                      <div className={`text-sm font-bold truncate ${active ? 'text-lime' : ''}`}>{cmd.label}</div>
-                      <div className="text-[12.5px] text-dim truncate">{cmd.hint}</div>
+                      <div className={`text-sm font-semibold truncate`}>{cmd.label}</div>
+                      <div className="text-[12.5px] text-mute truncate">{cmd.hint}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-[11px] text-dim">{cmd.category}</span>
-                    {active && <CornerDownLeft className="w-4 h-4 text-lime" />}
+                    <span className="text-[11px] text-mute">{cmd.category}</span>
+                    {active && <CornerDownLeft className="w-4 h-4 text-accent" />}
                   </div>
                 </button>
               );

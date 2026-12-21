@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { getSnapshotsDir, loadUserConfig, saveUserConfig } from './engine/config';
@@ -35,7 +35,7 @@ function createWindow(): void {
     height: 780,
     minWidth: 940,
     minHeight: 620,
-    backgroundColor: '#0b0b0a',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#202020' : '#f3f3f3',
     title: 'RigGuard — Windows 11 静谧护航',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     frame: false,
