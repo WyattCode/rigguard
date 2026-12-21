@@ -16,6 +16,9 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
   const safeCaches = report.caches.filter((c) => c.tier === 'safe');
   const protectedCaches = report.caches.filter((c) => c.tier === 'protected');
   const safeTotal = safeCaches.reduce((a, c) => a + c.sizeMb, 0);
+  // Same definition as the overview and the nav badge: what one-click clean can remove without UAC.
+  const safeNoUac = safeCaches.filter((c) => !c.requiresAdmin).reduce((a, c) => a + c.sizeMb, 0);
+  const safeUac = safeTotal - safeNoUac;
   const protectedTotal = protectedCaches.reduce((a, c) => a + c.sizeMb, 0);
 
   const makeCacheAction = (c: CacheItem): ActionItem => ({
@@ -71,12 +74,16 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
   return (
     <div className="space-y-6 pb-2">
       <PageHead
+        compact
         title="临时与缓存"
         desc={`C 盘剩余 ${report.hardware.cFreeGb} GB。空间充裕时只清安全区，保留下方加速缓存。`}
         right={
           <div className="text-right">
-            <div className="text-[28px] leading-none font-semibold tabular-nums">{fmtSize(safeTotal)}</div>
-            <div className="text-xs text-mute mt-1">可安全清理</div>
+            <div className="text-[28px] leading-none font-semibold tabular-nums">{fmtSize(safeNoUac)}</div>
+            <div className="text-xs text-mute mt-1">
+              可安全清理（无需 UAC）
+              {safeUac >= 0.05 && <span className="block">另有 {fmtSize(safeUac)} 需 UAC</span>}
+            </div>
           </div>
         }
       />

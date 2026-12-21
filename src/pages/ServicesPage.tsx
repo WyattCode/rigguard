@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Lock, Plus, X } from 'lucide-react';
 import type { ActionItem, SystemScanReport, UserConfig } from '../../electron/engine/types';
 import { anomalyToAction } from '../lib/actions';
 import { PageHead, SectionTitle, Mark, btnSmall, checkbox, panel } from '../components/ui';
@@ -20,7 +20,11 @@ export const ServicesPage: React.FC<Props> = ({
   onUpdateWhitelist
 }) => {
   const [newWhite, setNewWhite] = useState('');
+  const [showClean, setShowClean] = useState(false);
   if (!report) return null;
+
+  const dirtyTargets = report.sealedTargets.filter((t) => !t.isClean);
+  const cleanTargets = report.sealedTargets.filter((t) => t.isClean);
 
   const addWhitelist = (name: string) => {
     const trimmed = name.trim();
@@ -38,6 +42,7 @@ export const ServicesPage: React.FC<Props> = ({
   return (
     <div className="space-y-6 pb-2">
       <PageHead
+        compact
         title="进程与封印"
         desc={`句柄泄漏阈值 ≥ ${config?.handleLeakThreshold.toLocaleString() ?? 15000} · 实时 CPU 波动阈值 ≥ ${config?.cpuSpikeThresholdPct ?? 12}%`}
       />
@@ -90,13 +95,11 @@ export const ServicesPage: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* Sealed targets */}
+      {/* Sealed targets: rows that need action stay in view, clean ones fold into one summary row */}
       <section>
-        <SectionTitle aside={`${report.sealedTargets.filter((t) => t.isClean).length} / ${report.sealedTargets.length} 干净`}>
-          已配置封印规则
-        </SectionTitle>
+        <SectionTitle aside={`${cleanTargets.length} / ${report.sealedTargets.length} 干净`}>已配置封印规则</SectionTitle>
         <div className={`${panel} overflow-hidden`}>
-          {report.sealedTargets.map((st, idx) => {
+          {dirtyTargets.map((st, idx) => {
             const action: ActionItem = {
               id: `seal_${st.key}`,
               kind: 'seal_target',
@@ -118,7 +121,6 @@ export const ServicesPage: React.FC<Props> = ({
                   <input
                     type="checkbox"
                     checked={checked}
-                    disabled={st.isClean}
                     onChange={() => onToggleAction(action)}
                     aria-label={`选择：封印 ${st.label}`}
                     className={`${checkbox} mt-0.5`}
@@ -128,10 +130,40 @@ export const ServicesPage: React.FC<Props> = ({
                     <div className="text-[13px] text-mute leading-relaxed">{st.sideEffect}</div>
                   </div>
                 </div>
-                {st.isClean ? <Mark kind="ok">0 复活</Mark> : <Mark kind="warn">活跃 {st.runningCount}</Mark>}
+                <Mark kind="warn">活跃 {st.runningCount}</Mark>
               </div>
             );
           })}
+
+          {cleanTargets.length > 0 && (
+            <>
+              <button
+                onClick={() => setShowClean((v) => !v)}
+                aria-expanded={showClean}
+                className={`w-full px-[18px] py-3 flex items-center justify-between gap-3 text-left hover:bg-hover transition cursor-pointer ${
+                  dirtyTargets.length > 0 ? 'border-t border-line' : ''
+                }`}
+              >
+                <Mark kind="ok">
+                  {dirtyTargets.length === 0 ? `全部 ${cleanTargets.length} 项封印目标保持干净` : `另外 ${cleanTargets.length} 项保持干净`}
+                </Mark>
+                <span className="inline-flex items-center gap-1 text-[13px] text-mute">
+                  {showClean ? '收起' : '查看明细'}
+                  {showClean ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                </span>
+              </button>
+              {showClean &&
+                cleanTargets.map((st) => (
+                  <div key={st.key} className="px-[18px] py-3 flex items-start justify-between gap-4 border-t border-line">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold truncate">{st.label}</div>
+                      <div className="text-[13px] text-mute leading-relaxed">{st.sideEffect}</div>
+                    </div>
+                    <Mark kind="ok">0 复活</Mark>
+                  </div>
+                ))}
+            </>
+          )}
         </div>
       </section>
 

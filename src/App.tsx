@@ -80,11 +80,18 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
   const [isMaximized, setIsMaximized] = useState(false);
-  const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [toast, setToast] = useState<{ id: number; kind: 'success' | 'error'; text: string } | null>(null);
 
   const showToast = useCallback((kind: 'success' | 'error', text: string) => {
-    setToast({ kind, text });
+    setToast({ id: Date.now(), kind, text });
   }, []);
+
+  // Success messages fade after a few seconds; errors stay until dismissed.
+  useEffect(() => {
+    if (!toast || toast.kind !== 'success') return;
+    const t = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
   const refreshSnapshots = useCallback(async () => {
     try {
@@ -429,7 +436,7 @@ export default function App() {
                 onClick={() => setPage(item.id)}
                 aria-current={active ? 'page' : undefined}
                 className={`relative flex items-center gap-3 px-3 py-2.5 rounded-md text-left text-sm transition cursor-pointer ${
-                  active ? 'bg-sel font-semibold' : 'hover:bg-sel/70'
+                  active ? 'bg-sel' : 'hover:bg-sel/70'
                 }`}
               >
                 {active && <span className="absolute left-0 top-[11px] bottom-[11px] w-[3px] rounded-sm bg-accent" aria-hidden="true" />}
@@ -464,28 +471,9 @@ export default function App() {
 
         {/* Content */}
         <div className="flex-1 min-w-0 flex flex-col">
-          {toast && (
-            <div
-              role="status"
-              className={`ml-[22px] mr-10 mb-2 shrink-0 px-4 py-2.5 rounded-lg border text-sm flex items-center justify-between gap-3 ${
-                toast.kind === 'success' ? 'bg-okbg border-ok/40 text-ok' : 'bg-warnbg border-warn/50 text-warn'
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                {toast.kind === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                )}
-                {toast.text}
-              </span>
-              <button onClick={() => setToast(null)} className="opacity-70 hover:opacity-100 cursor-pointer" aria-label="关闭提示">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          <main className="flex-1 min-h-0 overflow-y-auto pl-[22px] pr-10 pb-4">
+          <main className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable] pl-[22px] pr-[30px] pb-4">
+            <div className="max-w-[1070px] min-h-full flex flex-col">
+              <div className="flex-1">
             {page === 'overview' && (
               <OverviewPage
                 report={report}
@@ -523,11 +511,12 @@ export default function App() {
                 onOpenFolder={() => window.rigguard.openSnapshotsDir()}
               />
             )}
-          </main>
+              </div>
 
-          {/* Queue bar: always on the overview, elsewhere only once something is selected */}
+              {/* Queue bar: always on the overview, elsewhere only once something is selected.
+                  Sticky inside the scroll area so it shares the exact content width. */}
           {showQueue && (
-            <div className="shrink-0 ml-[22px] mr-10 mb-4 bg-card border border-line rounded-lg shadow-bar pl-[18px] pr-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="sticky bottom-4 z-10 mt-3 bg-card border border-line rounded-lg shadow-bar pl-[18px] pr-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
               <span className="text-[13px] text-mute">
                 已选 <b className="text-fg tabular-nums">{actionList.length}</b> 项 ·{' '}
                 {actionList.length === 0
@@ -550,8 +539,32 @@ export default function App() {
               </div>
             </div>
           )}
+            </div>
+          </main>
         </div>
       </div>
+
+      {toast && (
+        <div
+          key={toast.id}
+          role={toast.kind === 'error' ? 'alert' : 'status'}
+          className={`fixed top-11 right-6 z-40 max-w-[min(560px,calc(100vw-48px))] px-4 py-2.5 rounded-lg border text-sm flex items-start justify-between gap-3 shadow-pop ${
+            toast.kind === 'success' ? 'bg-okbg border-ok/40 text-ok' : 'bg-warnbg border-warn/50 text-warn'
+          }`}
+        >
+          <span className="flex items-start gap-2">
+            {toast.kind === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            {toast.text}
+          </span>
+          <button onClick={() => setToast(null)} className="opacity-70 hover:opacity-100 cursor-pointer mt-0.5" aria-label="关闭提示">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       <DiffConfirmModal
         open={diffModalOpen}

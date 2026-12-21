@@ -15,6 +15,7 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
   return (
     <div className="space-y-6 pb-2">
       <PageHead
+        compact
         title="原生护栏"
         desc="点击开关即可加入变更队列（执行前先落盘快照并展示 Diff），只动 Windows 自带的开关，绝不触碰 VBS 安全边界与网络栈参数。"
       />
@@ -56,7 +57,7 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
                 </div>
                 <p className="text-[13px] text-mute">{t.description}</p>
                 <p className="text-xs text-mute">
-                  {t.sideEffect} · {t.rollbackHint}
+                  {t.sideEffect.replace(/[。.]\s*$/, '')} · {t.rollbackHint}
                 </p>
               </div>
 
@@ -67,6 +68,7 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
               ) : (
                 <Switch
                   on={visualOn}
+                  text={queued ? (visualOn ? '将优化' : '将还原') : visualOn ? '已优化' : '未优化'}
                   label={t.name}
                   title={isRevert ? '点击排队还原默认' : '点击排队开启优化'}
                   onClick={() => onToggleAction(action)}

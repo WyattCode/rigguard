@@ -163,18 +163,12 @@ export const OverviewPage: React.FC<Props> = ({
         />
       </div>
 
-      {/* Needs attention */}
-      <div className="mt-[22px]">
-        <SectionTitle aside={report && anomalies.length > 0 ? `${anomalies.length} 项` : undefined}>需要注意</SectionTitle>
-        <section className={`${panel} overflow-hidden`}>
-          {!report ? (
-            <div className="px-[18px] py-4 text-sm text-mute">体检完成后在这里列出需要处理的项目。</div>
-          ) : anomalies.length === 0 ? (
-            <div className="px-[18px] py-3.5">
-              <Mark kind="ok">未检测到句柄泄漏、偷跑进程或封印目标复活</Mark>
-            </div>
-          ) : (
-            anomalies.map((an, idx) => {
+      {/* Needs attention: only when there is something to act on (the banner already says "all clear") */}
+      {report && anomalies.length > 0 && (
+        <div className="mt-[22px]">
+          <SectionTitle aside={`${anomalies.length} 项`}>需要注意</SectionTitle>
+          <section className={`${panel} overflow-hidden`}>
+            {anomalies.map((an, idx) => {
               const action = anomalyToAction(an);
               const checked = selectedActions.has(action.id);
               return (
@@ -199,10 +193,10 @@ export const OverviewPage: React.FC<Props> = ({
                   <Mark kind={an.severity === 'high' ? 'warn' : 'info'}>{an.metricText}</Mark>
                 </label>
               );
-            })
-          )}
-        </section>
-      </div>
+            })}
+          </section>
+        </div>
+      )}
 
       {/* Other checks: settings-style rows */}
       {rows.length > 0 && (

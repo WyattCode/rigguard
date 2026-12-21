@@ -3,7 +3,7 @@ import React from 'react';
 /** Shared class strings and small building blocks for the Windows 11 style UI (light + dark). */
 
 export const btnPrimary =
-  'inline-flex items-center justify-center gap-2 h-9 px-5 rounded-[5px] bg-accent text-onaccent text-sm font-semibold transition hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer';
+  'inline-flex items-center justify-center gap-2 h-9 px-5 rounded-[5px] bg-accent text-onaccent text-sm font-semibold transition hover:brightness-110 disabled:bg-sel disabled:text-mute disabled:hover:brightness-100 disabled:cursor-not-allowed cursor-pointer';
 
 export const btnGhost =
   'inline-flex items-center justify-center gap-2 h-9 px-4 rounded-[5px] border border-line2 bg-card text-fg text-sm transition hover:bg-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer';
@@ -21,10 +21,12 @@ interface PageHeadProps {
   title: string;
   desc?: React.ReactNode;
   right?: React.ReactNode;
+  /** Tighter bottom spacing when sections follow directly. */
+  compact?: boolean;
 }
 
-export const PageHead: React.FC<PageHeadProps> = ({ title, desc, right }) => (
-  <div className="flex flex-wrap items-end justify-between gap-4 pt-1.5 pb-5">
+export const PageHead: React.FC<PageHeadProps> = ({ title, desc, right, compact }) => (
+  <div className={`flex flex-wrap items-end justify-between gap-4 pt-1.5 ${compact ? 'pb-2' : 'pb-5'}`}>
     <div className="min-w-0">
       <h1 className="text-[26px] leading-[1.2] font-semibold">{title}</h1>
       {desc && <p className="mt-1.5 text-[13px] text-mute max-w-[70ch] leading-relaxed">{desc}</p>}
@@ -56,20 +58,22 @@ export const Mark: React.FC<{ kind: 'ok' | 'warn' | 'info' | 'dim'; children: Re
 export const Switch: React.FC<{
   on: boolean;
   label: string;
+  /** Words shown beside the switch; must describe the state, not just on/off. */
+  text: string;
   title?: string;
   onClick: () => void;
-}> = ({ on, label, title, onClick }) => (
+}> = ({ on, label, text, title, onClick }) => (
   <button
     type="button"
     role="switch"
     aria-checked={on}
-    aria-label={`${label}：${on ? '开启' : '关闭'}`}
+    aria-label={`${label}：${text}`}
     title={title}
     onClick={onClick}
     className="shrink-0 inline-flex items-center gap-2.5 cursor-pointer"
   >
-    <span className="w-8 text-right text-[13px] text-mute" aria-hidden="true">
-      {on ? '开' : '关'}
+    <span className="min-w-[3.25rem] text-right text-[13px] text-mute" aria-hidden="true">
+      {text}
     </span>
     <span
       className={`w-10 h-5 rounded-full flex items-center px-[3px] transition ${

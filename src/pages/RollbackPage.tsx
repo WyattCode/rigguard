@@ -16,6 +16,7 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRoll
   return (
     <div className="space-y-6 pb-2">
       <PageHead
+        compact
         title="快照回滚"
         desc="每次执行前自动生成 JSON 快照与独立回滚脚本，支持整次还原或仅撤销单项。"
         right={
