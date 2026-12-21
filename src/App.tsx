@@ -26,6 +26,7 @@ import { TuningPage } from './pages/TuningPage';
 import { RollbackPage } from './pages/RollbackPage';
 import { DiffConfirmModal } from './components/DiffConfirmModal';
 import { CommandPalette, CommandEntry } from './components/CommandPalette';
+import appIcon from './assets/icon.png';
 
 type NavPage = 'overview' | 'services' | 'temp' | 'tuning' | 'rollback';
 
@@ -321,9 +322,7 @@ export default function App() {
         className="app-drag h-[42px] shrink-0 border-b border-white/[0.08] bg-white/[0.02] pl-4 flex items-center justify-between gap-3"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-6 h-6 rounded-lg bg-[#38bdf8]/20 border border-[#38bdf8]/40 text-[#38bdf8] flex items-center justify-center text-xs font-bold shrink-0">
-            R
-          </div>
+          <img src={appIcon} alt="RigGuard" className="w-7 h-7 shrink-0" draggable={false} />
           <span className="text-xs font-semibold tracking-wide text-white shrink-0">RigGuard</span>
           <span className="text-xs text-[#94a3b8] truncate">· Windows 11 静谧护航</span>
         </div>

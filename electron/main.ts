@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
+import fs from 'fs';
 import path from 'path';
 import { getSnapshotsDir, loadUserConfig, saveUserConfig } from './engine/config';
 import { runSystemScan } from './engine/scanner';
@@ -28,6 +29,7 @@ function createWindow(): void {
   // Remove default Electron menu so built-in partial zoom accelerators don't conflict
   Menu.setApplicationMenu(null);
 
+  const iconPath = path.join(__dirname, '..', 'build', 'icon.ico');
   mainWindow = new BrowserWindow({
     width: 1220,
     height: 780,
@@ -35,6 +37,7 @@ function createWindow(): void {
     minHeight: 620,
     backgroundColor: '#12141a',
     title: 'RigGuard — Windows 11 静谧护航',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     frame: false,
     autoHideMenuBar: true,
     webPreferences: {
