@@ -429,9 +429,9 @@ Write-Output "===JSON_END==="
         severity: 'high',
         metricText:
           st.runningCount > 0
-            ? `${st.runningCount} 进程复活`
+            ? `有 ${st.runningCount} 个进程又在运行`
             : `服务活跃: ${st.activeServices.join(', ')}`,
-        title: `已封印目标重新活跃：${st.label}`,
+        title: `已拦住的程序又在运行：${st.label}`,
         description: `检测到 ${st.label} 再次运行，可能由系统更新或隐藏计划任务拉起。`,
         sideEffect: st.sideEffect,
         rollbackHint: st.rollbackHint,
@@ -576,7 +576,7 @@ Write-Output "===JSON_END==="
       isOptimized: hardware.pcieAspmAc === 0,
       locked: false,
       sideEffect: '仅增加约 2–5W 待机功耗，对台式机无负面影响。',
-      rollbackHint: '可在回滚中心一键恢复为“中等省电 (1)”。',
+      rollbackHint: '可在「更改记录」一键恢复为“中等省电 (1)”。',
       targetValue: 0
     },
     {
@@ -587,7 +587,7 @@ Write-Output "===JSON_END==="
       isOptimized: hardware.usbSuspendAc === 0,
       locked: false,
       sideEffect: '几乎无额外功耗副作用，外设响应更稳。',
-      rollbackHint: '可在回滚中心一键恢复为“已启用 (1)”。',
+      rollbackHint: '可在「更改记录」一键恢复为“已启用 (1)”。',
       targetValue: 0
     },
     {
@@ -598,17 +598,17 @@ Write-Output "===JSON_END==="
       isOptimized: hardware.fastStartup === 0,
       locked: false,
       sideEffect: 'NVMe 固态下冷启动仅多花 1–2 秒，不影响睡眠/休眠功能。',
-      rollbackHint: '可在回滚中心将 HiberbootEnabled 恢复为 1。',
+      rollbackHint: '可在「更改记录」将 HiberbootEnabled 恢复为 1。',
       targetValue: 0
     },
     {
       id: 'x3d_balanced_lock',
-      name: hardware.isX3DCpu ? '9950X3D 平衡电源护栏（强制锁定）' : 'Windows 平衡电源护栏',
+      name: hardware.isX3DCpu ? '9950X3D 平衡电源计划（已锁定）' : 'Windows 平衡电源计划',
       description: '双 CCD X3D 处理器必须维持“平衡”电源方案以支持 amd3dvcacheSvc 正常核心停靠，禁止切“卓越性能”',
       currentValueLabel: hardware.isBalancedPlan ? `${hardware.powerSchemeName}（健康锁定）` : `${hardware.powerSchemeName}（建议切回平衡）`,
       isOptimized: hardware.isBalancedPlan,
       locked: hardware.isBalancedPlan,
-      sideEffect: '护栏保护项，保持平衡模式可避免跨 CCD 调度延迟。',
+      sideEffect: '受保护项，保持平衡模式可避免跨 CCD 调度延迟。',
       rollbackHint: '系统原生默认方案。',
       targetValue: 0
     }

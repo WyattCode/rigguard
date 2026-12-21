@@ -599,24 +599,24 @@ export function listSnapshots(): SnapshotRecord[] {
 
 export async function rollbackSnapshot(snapshotId: string, actionIds?: string[]): Promise<ExecuteResult> {
   if (typeof snapshotId !== 'string' || !SNAPSHOT_ID_RE.test(snapshotId)) {
-    return { success: false, logs: [], error: '无效的快照 ID' };
+    return { success: false, logs: [], error: '无效的备份编号' };
   }
   const snapJsonPath = path.join(getSnapshotsDir(), snapshotId, 'snapshot.json');
   if (!fs.existsSync(snapJsonPath)) {
-    return { success: false, logs: [], error: '找不到对应快照文件' };
+    return { success: false, logs: [], error: '找不到对应的备份文件' };
   }
   const record = JSON.parse(fs.readFileSync(snapJsonPath, 'utf8')) as SnapshotRecord;
   const targetItems = record.items.filter(
     (it) => it.reversible && (!actionIds || actionIds.length === 0 || actionIds.includes(it.actionId))
   );
   if (targetItems.length === 0) {
-    return { success: false, logs: [], error: '该快照中没有可回滚的系统配置项（临时文件删除无需回滚）' };
+    return { success: false, logs: [], error: '这次备份里没有可以撤销的系统设置（已清理的临时文件无法撤销）' };
   }
 
   const psBlocks = targetItems.map(buildRollbackPsForItem).filter(Boolean);
   const elev = await runPsElevated(psBlocks.join('\n\n'), 'rigguard_rollback');
   if (elev.uacCancelled) {
-    return { success: false, uacCancelled: true, logs: [], error: '已取消管理员权限确认，回滚未执行。' };
+    return { success: false, uacCancelled: true, logs: [], error: '已取消管理员确认，没有撤销。' };
   }
   if (elev.success && (!actionIds || actionIds.length === 0)) {
     record.restored = true;

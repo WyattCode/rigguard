@@ -1,6 +1,7 @@
 import React from 'react';
 import { Lock } from 'lucide-react';
 import type { ActionItem, SystemScanReport } from '../../electron/engine/types';
+import { PAGE_LABEL } from '../lib/labels';
 import { PageHead, Mark, Switch, panel } from '../components/ui';
 
 interface Props {
@@ -16,8 +17,8 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
     <div className="space-y-6 pb-2">
       <PageHead
         compact
-        title="原生护栏"
-        desc="点击开关即可加入变更队列（执行前先落盘快照并展示 Diff），只动 Windows 自带的开关，绝不触碰 VBS 安全边界与网络栈参数。"
+        title={PAGE_LABEL.tuning}
+        desc="只调整 Windows 自带的设置。拨动开关后，更改先排进待办，点“查看更改并执行”确认后才会生效，之后随时可以撤销。"
       />
 
       <section className={`${panel} overflow-hidden`}>
@@ -80,9 +81,9 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
       </section>
 
       <section className={`${panel} px-[18px] py-4 space-y-1`}>
-        <h2 className="text-sm font-semibold">刻意不做的“伪优化”</h2>
+        <h2 className="text-sm font-semibold">我们不会碰的设置</h2>
         <p className="text-[13px] text-mute leading-relaxed">
-          保留 Windows 平衡计划保障 9950X3D 核心停靠 · 不关闭 SysMain 与 VBS 安全隔离 · 不触碰网卡 / Winsock / 代理链路参数。
+          不改电源计划（保证处理器正常调度）· 不关闭 SysMain 和系统安全隔离 · 不改网卡和网络代理设置。
         </p>
       </section>
     </div>

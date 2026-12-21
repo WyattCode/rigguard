@@ -6,7 +6,7 @@ export interface CommandEntry {
   label: string;
   hint: string;
   keywords: string;
-  category: '快捷动作' | '页面跳转' | '系统';
+  category: '快捷操作' | '页面跳转' | '系统';
   icon: 'clean' | 'scan' | 'shield' | 'trash' | 'sliders' | 'rollback' | 'folder' | 'quit' | 'theme';
   run: () => void;
 }
@@ -85,7 +85,7 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="指令面板"
+      aria-label="搜索功能"
     >
       <div
         className="w-full max-w-xl rounded-xl border border-line bg-card overflow-hidden shadow-pop"
@@ -98,8 +98,8 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入指令：日清 / 体检 / 临时 / 护栏 / 回滚 / 退出…"
-            aria-label="指令搜索"
+            placeholder="想做什么？例如：清理 / 检查 / 撤销 / 外观 / 退出…"
+            aria-label="搜索功能"
             className="flex-1 bg-transparent text-base text-fg placeholder:text-mute outline-none focus-visible:!outline-none"
           />
           <span className="px-2 py-0.5 rounded border border-line2 text-[11px] font-mono text-mute">ESC</span>
@@ -107,7 +107,7 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
 
         <div className="max-h-80 overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-sm text-mute">没有匹配的快捷指令</div>
+            <div className="py-10 text-center text-sm text-mute">没有找到相关功能，换个说法试试</div>
           ) : (
             filtered.map((cmd, idx) => {
               const active = idx === activeIdx;

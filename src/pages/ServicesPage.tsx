@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, Lock, Plus, X } from 'lucide-react';
 import type { ActionItem, SystemScanReport, UserConfig } from '../../electron/engine/types';
 import { anomalyToAction } from '../lib/actions';
+import { PAGE_LABEL } from '../lib/labels';
 import { PageHead, SectionTitle, Mark, btnSmall, checkbox, panel } from '../components/ui';
 
 interface Props {
@@ -43,17 +44,17 @@ export const ServicesPage: React.FC<Props> = ({
     <div className="space-y-6 pb-2">
       <PageHead
         compact
-        title="进程与封印"
-        desc={`句柄泄漏阈值 ≥ ${config?.handleLeakThreshold.toLocaleString() ?? 15000} · 实时 CPU 波动阈值 ≥ ${config?.cpuSpikeThresholdPct ?? 12}%`}
+        title={PAGE_LABEL.services}
+        desc={`找出偷偷占用资源的后台程序并拦住它们。某个程序占用超过 ${config?.handleLeakThreshold.toLocaleString() ?? 15000} 个系统句柄，或 CPU 突然高于 ${config?.cpuSpikeThresholdPct ?? 12}% 时，会在这里提醒你。`}
       />
 
       {/* Live anomalies */}
       <section>
-        <SectionTitle aside={`${report.anomalies.length} 项`}>当前异常 / 复活检测</SectionTitle>
+        <SectionTitle aside={`${report.anomalies.length} 项`}>现在有问题的程序</SectionTitle>
         <div className={`${panel} overflow-hidden`}>
           {report.anomalies.length === 0 ? (
             <div className="px-[18px] py-3.5">
-              <Mark kind="ok">未检测到句柄泄漏、高占用偷跑进程或封印目标复活，后台处于静谧稳态。</Mark>
+              <Mark kind="ok">没有发现偷偷占用资源的程序，后台很安静。</Mark>
             </div>
           ) : (
             report.anomalies.map((an, idx) => {
@@ -97,13 +98,13 @@ export const ServicesPage: React.FC<Props> = ({
 
       {/* Sealed targets: rows that need action stay in view, clean ones fold into one summary row */}
       <section>
-        <SectionTitle aside={`${cleanTargets.length} / ${report.sealedTargets.length} 干净`}>已配置封印规则</SectionTitle>
+        <SectionTitle aside={`${cleanTargets.length} / ${report.sealedTargets.length} 个没再运行`}>已拦住的后台程序</SectionTitle>
         <div className={`${panel} overflow-hidden`}>
           {dirtyTargets.map((st, idx) => {
             const action: ActionItem = {
               id: `seal_${st.key}`,
               kind: 'seal_target',
-              title: `封印后台目标：${st.label}`,
+              title: `禁止后台运行：${st.label}`,
               impactNote: st.sideEffect,
               rollbackNote: st.rollbackHint,
               requiresAdmin: true,
@@ -122,7 +123,7 @@ export const ServicesPage: React.FC<Props> = ({
                     type="checkbox"
                     checked={checked}
                     onChange={() => onToggleAction(action)}
-                    aria-label={`选择：封印 ${st.label}`}
+                    aria-label={`选择：禁止 ${st.label} 后台运行`}
                     className={`${checkbox} mt-0.5`}
                   />
                   <div className="min-w-0">
@@ -130,7 +131,7 @@ export const ServicesPage: React.FC<Props> = ({
                     <div className="text-[13px] text-mute leading-relaxed">{st.sideEffect}</div>
                   </div>
                 </div>
-                <Mark kind="warn">活跃 {st.runningCount}</Mark>
+                <Mark kind="warn">又在运行 {st.runningCount}</Mark>
               </div>
             );
           })}
@@ -145,7 +146,7 @@ export const ServicesPage: React.FC<Props> = ({
                 }`}
               >
                 <Mark kind="ok">
-                  {dirtyTargets.length === 0 ? `全部 ${cleanTargets.length} 项封印目标保持干净` : `另外 ${cleanTargets.length} 项保持干净`}
+                  {dirtyTargets.length === 0 ? `已拦住的 ${cleanTargets.length} 个程序都没再运行` : `另外 ${cleanTargets.length} 个已拦住的程序没再运行`}
                 </Mark>
                 <span className="inline-flex items-center gap-1 text-[13px] text-mute">
                   {showClean ? '收起' : '查看明细'}
@@ -159,7 +160,7 @@ export const ServicesPage: React.FC<Props> = ({
                       <div className="text-sm font-semibold truncate">{st.label}</div>
                       <div className="text-[13px] text-mute leading-relaxed">{st.sideEffect}</div>
                     </div>
-                    <Mark kind="ok">0 复活</Mark>
+                    <Mark kind="ok">已拦住</Mark>
                   </div>
                 ))}
             </>
@@ -169,7 +170,7 @@ export const ServicesPage: React.FC<Props> = ({
 
       {/* Protected core + whitelist */}
       <section>
-        <SectionTitle>核心业务保护与进程白名单</SectionTitle>
+        <SectionTitle>不会被动的程序与白名单</SectionTitle>
         <div className={`${panel} overflow-hidden grid grid-cols-1 md:grid-cols-2`}>
           {report.protectedItems.map((pi, idx) => (
             <div
@@ -193,14 +194,14 @@ export const ServicesPage: React.FC<Props> = ({
         {config && (
           <div className="pt-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13px] text-mute">告警豁免白名单（不触发 CPU / 句柄提醒）</span>
+              <span className="text-[13px] text-mute">白名单：这些程序占用高时不再提醒你</span>
               <div className="flex items-center gap-2">
                 <input
                   value={newWhite}
                   onChange={(e) => setNewWhite(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && addWhitelist(newWhite)}
-                  placeholder="添加进程名…"
-                  aria-label="添加白名单进程名"
+                  placeholder="输入程序名…"
+                  aria-label="添加白名单程序名"
                   className="h-8 px-3 rounded-[5px] text-[13px] bg-card border border-mute/70 text-fg placeholder:text-mute outline-none focus:border-accent focus-visible:!outline-none w-44 font-mono"
                 />
                 <button onClick={() => addWhitelist(newWhite)} className={btnSmall}>

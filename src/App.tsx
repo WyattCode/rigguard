@@ -30,6 +30,7 @@ import { DiffConfirmModal } from './components/DiffConfirmModal';
 import { CommandPalette, CommandEntry } from './components/CommandPalette';
 import { btnPrimary } from './components/ui';
 import { useTheme, THEME_LABEL, THEME_ORDER, type ThemePref } from './theme';
+import { PAGE_LABEL, PAGE_PURPOSE, ADMIN_ONE, ADMIN_NONE } from './lib/labels';
 import appIcon from './assets/icon.png';
 
 export type NavPage = 'overview' | 'services' | 'temp' | 'tuning' | 'rollback';
@@ -154,7 +155,7 @@ export default function App() {
       showToast(res.success ? 'success' : 'error', res.message);
       await runScan();
     } catch (e) {
-      showToast('error', `日清失败：${e instanceof Error ? e.message : String(e)}`);
+      showToast('error', `一键清理失败：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setDailyCleaning(false);
     }
@@ -177,7 +178,7 @@ export default function App() {
       const res = await window.rigguard.execute(list);
       setDiffModalOpen(false);
       if (res.success) {
-        showToast('success', `已安全执行 ${list.length} 项变更并生成快照（${res.snapshotId}），正在自动复检...`);
+        showToast('success', `已完成 ${list.length} 项更改，执行前已自动备份，可在「${PAGE_LABEL.rollback}」里撤销。正在重新检查…`);
         setSelectedActions(new Map());
         await runScan();
       } else {
@@ -196,13 +197,13 @@ export default function App() {
     try {
       const res = await window.rigguard.rollback(snapshotId, actionIds);
       if (res.success) {
-        showToast('success', `回滚成功（${res.logs.join(' / ')}），正在重新体检...`);
+        showToast('success', '已撤销所选更改，正在重新检查…');
         await runScan();
       } else {
-        showToast('error', res.error || '回滚未执行');
+        showToast('error', res.error || '没有撤销成功');
       }
     } catch (e) {
-      showToast('error', `回滚异常：${e instanceof Error ? e.message : String(e)}`);
+      showToast('error', `撤销失败：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setRollingBackId(null);
       await refreshSnapshots();
@@ -213,7 +214,7 @@ export default function App() {
     if (!config) return;
     const saved = await window.rigguard.saveConfig({ ...config, whitelistProcesses: nextList });
     setConfig(saved);
-    showToast('success', '白名单已更新，正在刷新体检结果...');
+    showToast('success', '白名单已更新，正在重新检查…');
     await runScan();
   };
 
@@ -221,63 +222,63 @@ export default function App() {
     () => [
       {
         id: 'cmd_daily',
-        label: '一键安全日清（无 UAC）',
-        hint: '清理 %TEMP% 过期临时文件与历史崩溃转储，不动开发/着色器缓存',
-        keywords: 'clean temp daily 日清 临时 清理',
-        category: '快捷动作',
+        label: '一键清理临时文件',
+        hint: '清掉过期的临时文件和崩溃记录，不动开发和显卡缓存，无需管理员权限',
+        keywords: 'clean temp daily 清理 日清 临时 垃圾',
+        category: '快捷操作',
         icon: 'clean',
         run: () => handleDailyClean()
       },
       {
         id: 'cmd_scan',
-        label: '立即重新 3 秒深度体检',
-        hint: '刷新进程 CPU 差分、句柄泄漏雷达与防复活状态',
-        keywords: 'scan refresh 体检 刷新 扫描 句柄',
-        category: '快捷动作',
+        label: '重新检查电脑',
+        hint: '约 3 秒，只读检查，不会改动任何东西',
+        keywords: 'scan refresh 体检 检查 刷新 扫描 句柄',
+        category: '快捷操作',
         icon: 'scan',
         run: () => runScan()
       },
       {
         id: 'cmd_nav_overview',
-        label: '前往：总览与日清',
-        hint: '查看系统静谧状态与一句话结论',
-        keywords: 'overview home 总览 首页',
+        label: `前往：${PAGE_LABEL.overview}`,
+        hint: PAGE_PURPOSE.overview,
+        keywords: 'overview home 总览 概览 首页',
         category: '页面跳转',
         icon: 'scan',
         run: () => setPage('overview')
       },
       {
         id: 'cmd_nav_services',
-        label: '前往：进程监测与封印治理',
-        hint: '查看异常项、封印列表与自定义白名单',
-        keywords: 'services process adu asus onedrive ccleaner 进程 服务 封印 白名单',
+        label: `前往：${PAGE_LABEL.services}`,
+        hint: PAGE_PURPOSE.services,
+        keywords: 'services process adu asus onedrive ccleaner 进程 服务 封印 白名单 后台 后台程序 偷跑 占用',
         category: '页面跳转',
         icon: 'shield',
         run: () => setPage('services')
       },
       {
         id: 'cmd_nav_temp',
-        label: '前往：临时文件与分层缓存',
-        hint: '查看安全清理区与有效缓存保护区体积',
-        keywords: 'cache temp storage 缓存 磁盘 空间',
+        label: `前往：${PAGE_LABEL.temp}`,
+        hint: PAGE_PURPOSE.temp,
+        keywords: 'cache temp storage 缓存 磁盘 空间 空间清理 清理空间 临时 垃圾 清理',
         category: '页面跳转',
         icon: 'trash',
         run: () => setPage('temp')
       },
       {
         id: 'cmd_nav_tuning',
-        label: '前往：Win11 原生护栏开关',
-        hint: 'PCIe ASPM、USB 暂停、冷关机与 9950X3D 平衡锁',
-        keywords: 'tuning power aspm usb fastboot 调优 护栏 开关 电源',
+        label: `前往：${PAGE_LABEL.tuning}`,
+        hint: PAGE_PURPOSE.tuning,
+        keywords: 'tuning power aspm usb fastboot 调优 优化 性能优化 系统性能设置 护栏 开关 电源 休眠 设置',
         category: '页面跳转',
         icon: 'sliders',
         run: () => setPage('tuning')
       },
       {
         id: 'cmd_nav_rollback',
-        label: '前往：快照时间轴与一键回滚',
-        hint: '按次或按单个模块还原历史变更',
-        keywords: 'rollback snapshot undo 回滚 还原 快照',
+        label: `前往：${PAGE_LABEL.rollback}`,
+        hint: PAGE_PURPOSE.rollback,
+        keywords: 'rollback snapshot undo 回滚 还原 快照 备份 撤销 撤销更改 更改记录 记录',
         category: '页面跳转',
         icon: 'rollback',
         run: () => setPage('rollback')
@@ -293,17 +294,17 @@ export default function App() {
       })),
       {
         id: 'cmd_open_snap',
-        label: '在资源管理器打开快照文件夹',
-        hint: '%APPDATA%\\RigGuard\\snapshots',
-        keywords: 'folder snapshots dir 快照目录 文件夹',
+        label: '打开备份文件夹',
+        hint: '每次修改前的自动备份都存放在这里',
+        keywords: 'folder snapshots dir 快照目录 备份 文件夹',
         category: '系统',
         icon: 'folder',
         run: () => window.rigguard.openSnapshotsDir()
       },
       {
         id: 'cmd_quit',
-        label: '彻底退出 RigGuard（0 进程驻留）',
-        hint: '立即销毁所有窗口与进程，释放 100% 内存',
+        label: '退出 RigGuard',
+        hint: '完全关闭，不会在后台留下任何进程',
         keywords: 'quit exit close 退出 关闭',
         category: '系统',
         icon: 'quit',
@@ -322,24 +323,24 @@ export default function App() {
   const snapCount = snapshots.length;
 
   const navItems: NavEntry[] = [
-    { id: 'overview', label: '概览', icon: <Home className="w-[18px] h-[18px]" /> },
+    { id: 'overview', label: PAGE_LABEL.overview, icon: <Home className="w-[18px] h-[18px]" /> },
     {
       id: 'services',
-      label: '进程与封印',
+      label: PAGE_LABEL.services,
       icon: <ShieldCheck className="w-[18px] h-[18px]" />,
       badge: report && report.anomalies.length > 0 ? `▲ ${report.anomalies.length}` : undefined,
       warn: true
     },
     {
       id: 'temp',
-      label: '临时与缓存',
+      label: PAGE_LABEL.temp,
       icon: <Trash2 className="w-[18px] h-[18px]" />,
       badge: report ? `${safeTempMb.toFixed(0)} MB` : undefined
     },
-    { id: 'tuning', label: '原生护栏', icon: <SlidersHorizontal className="w-[18px] h-[18px]" /> },
+    { id: 'tuning', label: PAGE_LABEL.tuning, icon: <SlidersHorizontal className="w-[18px] h-[18px]" /> },
     {
       id: 'rollback',
-      label: '快照回滚',
+      label: PAGE_LABEL.rollback,
       icon: <RotateCcw className="w-[18px] h-[18px]" />,
       badge: snapCount > 0 ? String(snapCount) : undefined
     }
@@ -385,7 +386,7 @@ export default function App() {
             onClick={() => setPaletteOpen(true)}
             className="app-no-drag mr-2 hidden sm:inline-flex items-center h-6 px-2.5 rounded-[5px] border border-line2 text-mute hover:text-fg hover:bg-sel transition cursor-pointer"
           >
-            Ctrl K · 指令
+            Ctrl K · 搜索功能
           </button>
           <button
             onClick={cycleTheme}
@@ -520,8 +521,8 @@ export default function App() {
               <span className="text-[13px] text-mute">
                 已选 <b className="text-fg tabular-nums">{actionList.length}</b> 项 ·{' '}
                 {actionList.length === 0
-                  ? '勾选后合并为一次 UAC，先写快照再执行'
-                  : `${actionList.some((a) => a.requiresAdmin) ? '合并 1 次 UAC' : '用户态 · 无 UAC'} · 先写快照再执行`}
+                  ? '勾选要处理的项目；执行前会先自动备份'
+                  : `${actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE} · 执行前自动备份`}
               </span>
               <div className="flex items-center gap-2">
                 {actionList.length > 0 && (
@@ -534,7 +535,7 @@ export default function App() {
                   disabled={actionList.length === 0}
                   className={`${btnPrimary} !h-8 !px-4 !text-[13px]`}
                 >
-                  预览 Diff 并执行
+                  查看更改并执行
                 </button>
               </div>
             </div>

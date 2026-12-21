@@ -9,7 +9,7 @@ export function anomalyToAction(an: AnomalyItem): ActionItem {
     return {
       id: an.id,
       kind: 'seal_target',
-      title: `重新封印：${an.title.replace('已封印目标重新活跃：', '')}`,
+      title: `重新禁止后台运行：${an.title.replace('已拦住的程序又在运行：', '')}`,
       impactNote: an.sideEffect,
       rollbackNote: an.rollbackHint,
       requiresAdmin: true,

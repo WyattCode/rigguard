@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ActionItem, CacheItem, SystemScanReport } from '../../electron/engine/types';
+import { PAGE_LABEL } from '../lib/labels';
 import { PageHead, SectionTitle, Mark, checkbox, panel } from '../components/ui';
 
 interface Props {
@@ -54,7 +55,7 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-semibold">{c.name}</span>
-              {c.requiresAdmin && <Mark kind="info">需 UAC</Mark>}
+              {c.requiresAdmin && <Mark kind="info">需管理员确认</Mark>}
             </div>
             <p className="text-[13px] text-mute">{c.description}</p>
             <p className={`text-[13px] ${c.tier === 'protected' ? 'text-warn' : 'text-ok'}`}>
@@ -75,26 +76,26 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
     <div className="space-y-6 pb-2">
       <PageHead
         compact
-        title="临时与缓存"
-        desc={`C 盘剩余 ${report.hardware.cFreeGb} GB。空间充裕时只清安全区，保留下方加速缓存。`}
+        title={PAGE_LABEL.temp}
+        desc={`C 盘还剩 ${report.hardware.cFreeGb} GB。空间够用时，只清上面能放心删的，下面的缓存留着能让软件更快。`}
         right={
           <div className="text-right">
             <div className="text-[28px] leading-none font-semibold tabular-nums">{fmtSize(safeNoUac)}</div>
             <div className="text-xs text-mute mt-1">
-              可安全清理（无需 UAC）
-              {safeUac >= 0.05 && <span className="block">另有 {fmtSize(safeUac)} 需 UAC</span>}
+              可放心清理（无需管理员权限）
+              {safeUac >= 0.05 && <span className="block">另有 {fmtSize(safeUac)} 需管理员确认</span>}
             </div>
           </div>
         }
       />
 
       <section>
-        <SectionTitle aside={fmtSize(safeTotal)}>安全即清区 · 零副作用</SectionTitle>
+        <SectionTitle aside={fmtSize(safeTotal)}>可以放心清理 · 不影响任何软件</SectionTitle>
         <div className={`${panel} overflow-hidden`}>{safeCaches.map(renderRow)}</div>
       </section>
 
       <section>
-        <SectionTitle aside={fmtSize(protectedTotal)}>有效缓存保护区 · 默认不勾，避免重复下载与编译卡顿</SectionTitle>
+        <SectionTitle aside={fmtSize(protectedTotal)}>建议保留 · 清掉后软件会变慢，默认不勾选</SectionTitle>
         <div className={`${panel} overflow-hidden`}>{protectedCaches.map(renderRow)}</div>
       </section>
     </div>

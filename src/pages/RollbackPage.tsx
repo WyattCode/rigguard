@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { RotateCcw, FolderOpen } from 'lucide-react';
 import type { SnapshotRecord } from '../../electron/engine/types';
+import { PAGE_LABEL } from '../lib/labels';
 import { PageHead, Mark, btnGhost, btnSmall, btnPrimary, panel } from '../components/ui';
 
 interface Props {
@@ -17,20 +18,20 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRoll
     <div className="space-y-6 pb-2">
       <PageHead
         compact
-        title="快照回滚"
-        desc="每次执行前自动生成 JSON 快照与独立回滚脚本，支持整次还原或仅撤销单项。"
+        title={PAGE_LABEL.rollback}
+        desc="每次修改前都会自动备份。改错了，可以整次撤销，也可以只撤销其中一项。"
         right={
           <button onClick={onOpenFolder} className={btnGhost}>
             <FolderOpen className="w-4 h-4" />
-            打开快照目录
+            打开备份文件夹
           </button>
         }
       />
 
       {snapshots.length === 0 ? (
         <section className={`${panel} py-14 text-center space-y-1.5`}>
-          <div className="text-lg font-semibold">还没有快照</div>
-          <p className="text-[13px] text-mute">首次通过本工具执行清理、服务封印或开关调优后，回滚记录会出现在这里。</p>
+          <div className="text-lg font-semibold">还没有更改记录</div>
+          <p className="text-[13px] text-mute">第一次清理、禁止后台程序或修改系统设置之后，记录会出现在这里。</p>
         </section>
       ) : (
         <section className={`${panel} overflow-hidden`}>
@@ -50,7 +51,7 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRoll
                     </div>
                     <div className="font-semibold truncate">{snap.summary}</div>
                     <div className="text-[13px] text-mute">
-                      共 {snap.items.length} 项（其中 {reversibleItems.length} 项支持系统级一键回滚）
+                      共 {snap.items.length} 项更改，其中 {reversibleItems.length} 项可以撤销
                     </div>
                   </div>
 
@@ -60,12 +61,12 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRoll
                       aria-expanded={isExpanded}
                       className={btnSmall}
                     >
-                      {isExpanded ? '收起' : '单项明细'}
+                      {isExpanded ? '收起' : '逐项查看'}
                     </button>
                     {reversibleItems.length > 0 && (
                       <button onClick={() => onRollback(snap.id)} disabled={isBusy} className={`${btnPrimary} !h-8 !px-3.5 !text-[13px]`}>
                         <RotateCcw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
-                        {isBusy ? '回滚中…' : '整次还原'}
+                        {isBusy ? '撤销中…' : '整次撤销'}
                       </button>
                     )}
                   </div>
@@ -84,10 +85,10 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRoll
                         </div>
                         {it.reversible ? (
                           <button onClick={() => onRollback(snap.id, [it.actionId])} disabled={isBusy} className={btnSmall}>
-                            仅还原此项
+                            只撤销这项
                           </button>
                         ) : (
-                          <Mark kind="dim">一次性清理</Mark>
+                          <Mark kind="dim">清理类，无法撤销</Mark>
                         )}
                       </div>
                     ))}

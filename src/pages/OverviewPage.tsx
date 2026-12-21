@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2, AlertTriangle, Loader2, ChevronRight } from 'lucide-react';
 import type { ActionItem, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
 import { anomalyToAction } from '../lib/actions';
+import { PAGE_LABEL } from '../lib/labels';
 import { PageHead, SectionTitle, Mark, btnGhost, btnPrimary, checkbox, panel } from '../components/ui';
 
 type NavTarget = 'overview' | 'services' | 'temp' | 'tuning' | 'rollback';
@@ -85,10 +86,10 @@ export const OverviewPage: React.FC<Props> = ({
   const detailParts: string[] = [];
   if (!busy) {
     detailParts.push(anomalies.length > 0 ? `有 ${anomalies.length} 项需要注意` : '没有需要注意的项');
-    if (hw) detailParts.push(`${hw.powerSchemeName}${hw.isBalancedPlan ? '已锁定' : ''}`);
+    if (hw) detailParts.push(`电源计划：${hw.powerSchemeName}${hw.isBalancedPlan ? '（已锁定）' : ''}`);
     detailParts.push(`上次体检 ${new Date(report!.timestamp).toLocaleTimeString('zh-CN', { hour12: false }).slice(0, 5)}（${(report!.scanDurationMs / 1000).toFixed(1)} 秒）`);
   } else {
-    detailParts.push('只读采样进程、句柄水位、封印状态与缓存体积');
+    detailParts.push('正在只读检查后台程序、资源占用和缓存大小，不会改动任何东西');
   }
 
   const bannerIcon =
@@ -104,19 +105,19 @@ export const OverviewPage: React.FC<Props> = ({
 
   const rows: { page: NavTarget; label: string; value: string }[] = report
     ? [
-        { page: 'services', label: '进程与封印', value: `${cleanSealed} / ${totalSealed} 目标干净` },
+        { page: 'services', label: PAGE_LABEL.services, value: totalSealed > 0 && cleanSealed === totalSealed ? `${totalSealed} 个已拦住，没有再运行` : `${totalSealed - cleanSealed} 个又在后台运行` },
         {
           page: 'tuning',
-          label: '原生护栏',
-          value: `${optimized} / ${totalTunings} 已优化${firstPending ? ` · ${firstPending.name}待优化` : ''}`
+          label: PAGE_LABEL.tuning,
+          value: `${optimized} / ${totalTunings} 项已优化${firstPending ? ` · ${firstPending.name} 还没优化` : ''}`
         },
-        { page: 'temp', label: '临时与缓存', value: `${safeCaches.length} 项安全可清 · ${protectedCaches.length} 项受保护` }
+        { page: 'temp', label: PAGE_LABEL.temp, value: `${safeCaches.length} 项可放心清理 · ${protectedCaches.length} 项建议保留` }
       ]
     : [];
 
   return (
     <div className="pb-2">
-      <PageHead title="概览" />
+      <PageHead title={PAGE_LABEL.overview} />
 
       {/* Status banner */}
       <section className={`${panel} px-[22px] py-5 flex flex-wrap items-center gap-x-[18px] gap-y-3`}>
@@ -132,7 +133,7 @@ export const OverviewPage: React.FC<Props> = ({
             {scanning ? '体检中…' : '重新体检'}
           </button>
           <button onClick={onDailyClean} disabled={dailyCleaning || busy} className={btnPrimary}>
-            {dailyCleaning ? '日清中…' : '一键日清'}
+            {dailyCleaning ? '清理中…' : '一键清理'}
           </button>
         </div>
       </section>
@@ -143,23 +144,23 @@ export const OverviewPage: React.FC<Props> = ({
           label="健康分"
           value={String(score)}
           unit="/ 100"
-          sub={score >= 90 ? '各项指标都在护栏内' : score >= 75 ? '有少量可优化项' : '建议先处理下方的项目'}
+          sub={score >= 90 ? '各项指标都正常' : score >= 75 ? '有少量可优化项' : '建议先处理下方的项目'}
         >
           <div className="mt-2.5 h-1 rounded-sm bg-track" role="img" aria-label={`健康分 ${score}，满分 100`}>
             <div className={`h-full rounded-sm ${loud ? 'bg-warn' : 'bg-accent'}`} style={{ width: `${score}%` }} />
           </div>
         </Stat>
         <Stat
-          label="可安全清理"
+          label="可放心清理"
           value={report ? safeCleanMb.toFixed(1) : '--'}
           unit="MB"
-          sub={report ? `另有 ${protectedGb.toFixed(1)} GB 有效缓存受保护` : '体检中'}
+          sub={report ? `另有 ${protectedGb.toFixed(1)} GB 缓存建议保留（清了会变慢）` : '体检中'}
         />
         <Stat
-          label="最近快照"
+          label="最近备份"
           value={String(snapshots.length)}
           unit="个"
-          sub={latestText ? `最近一次 ${latestText}` : '暂无快照，首次执行前会自动生成'}
+          sub={latestText ? `最近一次 ${latestText}` : '还没有备份，第一次修改前会自动备份'}
         />
       </div>
 
