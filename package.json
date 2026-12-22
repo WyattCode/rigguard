@@ -1,7 +1,7 @@
 {
   "name": "iguard",
   "productName": "iGuard",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "author": "Wyatt",
   "description": "iGuard - On-demand Windows performance auditor, guarded cleaner, and snapshot rollback utility",
   "main": "dist-electron/main.js",
