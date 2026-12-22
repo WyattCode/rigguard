@@ -13,10 +13,13 @@ import {
   RotateCcw,
   Monitor,
   Sun,
-  Moon
+  Moon,
+  Power,
+  Settings
 } from 'lucide-react';
 import type {
   ActionItem,
+  FocusState,
   SnapshotRecord,
   SystemScanReport,
   UserConfig
@@ -26,6 +29,8 @@ import { ServicesPage } from './pages/ServicesPage';
 import { TempCachePage } from './pages/TempCachePage';
 import { TuningPage } from './pages/TuningPage';
 import { RollbackPage } from './pages/RollbackPage';
+import { StartupPage } from './pages/StartupPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { DiffConfirmModal } from './components/DiffConfirmModal';
 import { CommandPalette, CommandEntry } from './components/CommandPalette';
 import { btnPrimary } from './components/ui';
@@ -33,7 +38,7 @@ import { useTheme, THEME_LABEL, THEME_ORDER, type ThemePref } from './theme';
 import { PAGE_LABEL, PAGE_PURPOSE, ADMIN_ONE, ADMIN_NONE } from './lib/labels';
 import appIcon from './assets/icon.png';
 
-export type NavPage = 'overview' | 'services' | 'temp' | 'tuning' | 'rollback';
+export type NavPage = 'overview' | 'services' | 'startup' | 'temp' | 'tuning' | 'rollback' | 'settings';
 
 export function computeHealthScore(report: SystemScanReport | null): number {
   if (!report) return 100;
@@ -49,6 +54,7 @@ export function computeHealthScore(report: SystemScanReport | null): number {
   if (safeMb > 500) score -= 5;
   else if (safeMb > 150) score -= 2;
   if (report.hardware.dpcPct > 2) score -= 8;
+  for (const al of report.alerts) score -= al.severity === 'high' ? 14 : 6;
   return Math.max(40, Math.min(100, score));
 }
 
@@ -80,6 +86,7 @@ export default function App() {
   const [diffModalOpen, setDiffModalOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
+  const [focus, setFocus] = useState<FocusState>({ active: false, paused: [] });
   const [isMaximized, setIsMaximized] = useState(false);
   const [toast, setToast] = useState<{ id: number; kind: 'success' | 'error'; text: string } | null>(null);
 
@@ -136,6 +143,11 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    window.iguard.focusState().then(setFocus).catch(() => {});
+    return window.iguard.onFocusChanged(setFocus);
+  }, []);
+
   // Global Ctrl+K shortcut for Command Palette
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -177,12 +189,18 @@ export default function App() {
     try {
       const res = await window.iguard.execute(list);
       setDiffModalOpen(false);
+      // A cancelled prompt or one failed item can still leave other changes made; show the real state.
+      const userLevel = list.some((a) => !a.requiresAdmin);
+      const changed = res.success || (Boolean(res.snapshotId) && (!res.uacCancelled || userLevel));
       if (res.success) {
         showToast('success', `已完成 ${list.length} 项更改，执行前已自动备份，可在「${PAGE_LABEL.rollback}」里撤销。正在重新检查…`);
+      } else {
+        const rest = res.uacCancelled && userLevel ? '其余不需要管理员权限的项目已经执行。' : '';
+        showToast('error', `${res.error || '执行未完成'}${rest}`);
+      }
+      if (changed) {
         setSelectedActions(new Map());
         await runScan();
-      } else {
-        showToast('error', res.error || '执行未完成');
       }
     } catch (e) {
       setDiffModalOpen(false);
@@ -201,6 +219,8 @@ export default function App() {
         await runScan();
       } else {
         showToast('error', res.error || '没有撤销成功');
+        // Per-user switches are restored before the administrator prompt, so refresh anyway.
+        await runScan();
       }
     } catch (e) {
       showToast('error', `撤销失败：${e instanceof Error ? e.message : String(e)}`);
@@ -210,11 +230,39 @@ export default function App() {
     }
   };
 
+  const saveSettings = async (patch: Partial<UserConfig>) => {
+    if (!config) return;
+    try {
+      setConfig(await window.iguard.saveConfig({ ...config, ...patch }));
+    } catch (e) {
+      showToast('error', `设置没有保存：${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   const handleUpdateWhitelist = async (nextList: string[]) => {
     if (!config) return;
-    const saved = await window.iguard.saveConfig({ ...config, whitelistProcesses: nextList });
-    setConfig(saved);
+    await saveSettings({ whitelistProcesses: nextList });
     showToast('success', '白名单已更新，正在重新检查…');
+    await runScan();
+  };
+
+  const handleFocusStart = async () => {
+    try {
+      const state = await window.iguard.focusStart(config?.focusList ?? []);
+      setFocus(state);
+      showToast(state.active ? 'success' : 'error', state.active ? `专注模式已开始，暂停了 ${state.paused.length} 个进程` : '名单里的程序现在没有在运行');
+    } catch (e) {
+      showToast('error', `专注模式没有启动：${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const handleFocusStop = async () => {
+    setFocus(await window.iguard.focusStop());
+    showToast('success', '专注模式已结束，程序已恢复');
+  };
+
+  const handleResetHistory = async () => {
+    await window.iguard.resetHistory();
     await runScan();
   };
 
@@ -232,7 +280,7 @@ export default function App() {
       {
         id: 'cmd_scan',
         label: '重新检查电脑',
-        hint: '约 3 秒，只读检查，不会改动任何东西',
+        hint: '约 10 秒，只读检查，不会改动任何东西',
         keywords: 'scan refresh 体检 检查 刷新 扫描 句柄',
         category: '快捷操作',
         icon: 'scan',
@@ -255,6 +303,24 @@ export default function App() {
         category: '页面跳转',
         icon: 'shield',
         run: () => setPage('services')
+      },
+      {
+        id: 'cmd_nav_startup',
+        label: `前往：${PAGE_LABEL.startup}`,
+        hint: PAGE_PURPOSE.startup,
+        keywords: 'startup autorun boot 开机 启动 自启 自启动 开机启动',
+        category: '页面跳转',
+        icon: 'sliders',
+        run: () => setPage('startup')
+      },
+      {
+        id: 'cmd_nav_settings',
+        label: `前往：${PAGE_LABEL.settings}`,
+        hint: PAGE_PURPOSE.settings,
+        keywords: 'settings guard tray schedule 设置 守护 托盘 定期 自动清理',
+        category: '页面跳转',
+        icon: 'sliders',
+        run: () => setPage('settings')
       },
       {
         id: 'cmd_nav_temp',
@@ -304,7 +370,7 @@ export default function App() {
       {
         id: 'cmd_quit',
         label: '退出 iGuard',
-        hint: '完全关闭，不会在后台留下任何进程',
+        hint: '完全关闭，包括托盘里的后台守护',
         keywords: 'quit exit close 退出 关闭',
         category: '系统',
         icon: 'quit',
@@ -332,6 +398,12 @@ export default function App() {
       warn: true
     },
     {
+      id: 'startup',
+      label: PAGE_LABEL.startup,
+      icon: <Power className="w-[18px] h-[18px]" />,
+      badge: report ? String(report.startup.filter((i) => i.enabled).length) : undefined
+    },
+    {
       id: 'temp',
       label: PAGE_LABEL.temp,
       icon: <Trash2 className="w-[18px] h-[18px]" />,
@@ -343,8 +415,10 @@ export default function App() {
       label: PAGE_LABEL.rollback,
       icon: <RotateCcw className="w-[18px] h-[18px]" />,
       badge: snapCount > 0 ? String(snapCount) : undefined
-    }
+    },
+    { id: 'settings', label: PAGE_LABEL.settings, icon: <Settings className="w-[18px] h-[18px]" /> }
   ];
+  const resident = Boolean(config?.guardEnabled) || focus.active;
 
   const hw = report?.hardware;
   const timeStr = report ? new Date(report.timestamp).toLocaleTimeString('zh-CN', { hour12: false }) : null;
@@ -417,7 +491,7 @@ export default function App() {
             <button
               onClick={() => window.iguard.winClose()}
               className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-[#e81123] hover:text-white transition cursor-pointer"
-              title="关闭并彻底退出（0 常驻）"
+              title={resident ? '关闭窗口，iGuard 留在托盘' : '关闭并彻底退出'}
               aria-label="关闭"
             >
               <X className="w-4 h-4" />
@@ -466,7 +540,7 @@ export default function App() {
             ) : (
               <div>读取硬件基线…</div>
             )}
-            <div>零托盘 · 零后台 · 关窗即退</div>
+            <div>{focus.active ? '专注模式中' : config?.guardEnabled ? '后台守护已开启 · 关窗进托盘' : '无后台常驻 · 关窗即退'}</div>
           </div>
         </nav>
 
@@ -487,8 +561,13 @@ export default function App() {
                 onScan={runScan}
                 onDailyClean={handleDailyClean}
                 onNavigate={setPage}
+                onResetHistory={handleResetHistory}
               />
             )}
+            {page === 'startup' && (
+              <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
+            )}
+            {page === 'settings' && <SettingsPage config={config} onChange={saveSettings} />}
             {page === 'services' && (
               <ServicesPage
                 report={report}
@@ -496,6 +575,10 @@ export default function App() {
                 selectedActions={selectedActions}
                 onToggleAction={handleToggleAction}
                 onUpdateWhitelist={handleUpdateWhitelist}
+                focus={focus}
+                onFocusStart={handleFocusStart}
+                onFocusStop={handleFocusStop}
+                onUpdateFocusList={(focusList) => saveSettings({ focusList })}
               />
             )}
             {page === 'temp' && (

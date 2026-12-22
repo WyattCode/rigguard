@@ -4,7 +4,8 @@ On-demand Windows 11 performance auditor, guarded temp/cache cleaner, desktop st
 
 ## Core Principles
 
-- **Zero Background Residency**: No startup entries, no background Windows services, no system tray residency. Closing the window immediately exits 100% of processes (`0 MB` RAM / `0%` CPU).
+- **Nothing in the background unless asked**: by default, closing the window exits every process. The optional guard keeps a tray icon (with the window destroyed), checks every five minutes and can start at sign-in; weekly cleaning is opt-in too.
+- **Everything reversible is reversible**: startup entries use the same switch as Task Manager, services are set to Manual rather than disabled, and blocked programs are never uninstalled.
 - **Stability-First Guardrails**:
   - Preserves Windows **Balanced** power plan on dual-CCD AMD X3D CPUs (so `amd3dvcacheSvc` core parking stays healthy).
   - Automatically detects active virtual audio endpoints (e.g. NVIDIA Broadcast) and protects fan control (`AsusFanControlService`), remote access, and peripheral drivers.
@@ -15,6 +16,15 @@ On-demand Windows 11 performance auditor, guarded temp/cache cleaner, desktop st
   - Batches privileged operations into a single Windows UAC prompt and supports whole-snapshot or per-module independent rollback.
 - **Fluent Mica Zen UI**:
   - Windows 11 frosted graphite UI with a live dynamic SVG health ring, native-style toggle switches, scaled frameless window controls (`Ctrl + = / - / 0`), and a global **`Ctrl + K`** command palette.
+
+## Features
+
+- What is using the computer, by memory and CPU
+- Startup apps, services and scheduled tasks, with undo
+- Third-party programs that restart themselves, discovered on each machine, with one-step blocking
+- Focus mode that freezes chosen programs and thaws them afterwards
+- Guarded temp/cache cleaning and a read-only look at what fills drive C
+- Before/after comparison, low-space and disk health warnings
 
 ## Development & Packaging
 

@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ActionItem, CacheItem, SystemScanReport } from '../../electron/engine/types';
 import { PAGE_LABEL } from '../lib/labels';
+import { SpaceAnalysis } from '../components/SpaceAnalysis';
 import { PageHead, SectionTitle, Mark, checkbox, panel } from '../components/ui';
 
 interface Props {
@@ -98,6 +99,8 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
         <SectionTitle aside={fmtSize(protectedTotal)}>建议保留 · 清掉后软件会变慢，默认不勾选</SectionTitle>
         <div className={`${panel} overflow-hidden`}>{protectedCaches.map(renderRow)}</div>
       </section>
+
+      <SpaceAnalysis />
     </div>
   );
 };

@@ -4,6 +4,14 @@ import path from 'path';
 import crypto from 'crypto';
 import { getRuntimeDir } from './config';
 
+/**
+ * PowerShell single-quoted literal. PowerShell also treats the typographic quotes
+ * U+2018-U+201B as single quotes, so those have to be doubled too.
+ */
+export function psq(value: string): string {
+  return `'${value.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`;
+}
+
 export interface PsRunResult {
   exitCode: number;
   stdout: string;

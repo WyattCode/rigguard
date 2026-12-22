@@ -5,7 +5,7 @@ import { anomalyToAction } from '../lib/actions';
 import { PAGE_LABEL } from '../lib/labels';
 import { PageHead, SectionTitle, Mark, btnGhost, btnPrimary, checkbox, panel } from '../components/ui';
 
-type NavTarget = 'overview' | 'services' | 'temp' | 'tuning' | 'rollback';
+type NavTarget = 'overview' | 'services' | 'startup' | 'temp' | 'tuning' | 'rollback';
 
 interface Props {
   report: SystemScanReport | null;
@@ -18,6 +18,7 @@ interface Props {
   onScan: () => void;
   onDailyClean: () => void;
   onNavigate: (page: NavTarget) => void;
+  onResetHistory: () => void;
 }
 
 const Stat: React.FC<{ label: string; value: string; unit: string; sub: React.ReactNode; children?: React.ReactNode }> = ({
@@ -48,19 +49,28 @@ export const OverviewPage: React.FC<Props> = ({
   onToggleAction,
   onScan,
   onDailyClean,
-  onNavigate
+  onNavigate,
+  onResetHistory
 }) => {
   const hw = report?.hardware;
   const anomalies = report?.anomalies ?? [];
-  const loud = anomalies.length >= 3 || anomalies.some((a) => a.severity === 'high');
+  const alerts = report?.alerts ?? [];
+  const issueCount = anomalies.length + alerts.length;
+  const loud = issueCount >= 3 || anomalies.some((a) => a.severity === 'high') || alerts.some((a) => a.severity === 'high');
   const busy = scanning || !report;
 
   const safeCaches = report ? report.caches.filter((c) => c.tier === 'safe') : [];
   const protectedCaches = report ? report.caches.filter((c) => c.tier === 'protected') : [];
   const safeCleanMb = safeCaches.filter((c) => !c.requiresAdmin).reduce((a, c) => a + c.sizeMb, 0);
   const protectedGb = protectedCaches.reduce((a, c) => a + c.sizeMb, 0) / 1024;
-  const cleanSealed = report ? report.sealedTargets.filter((t) => t.isClean).length : 0;
-  const totalSealed = report ? report.sealedTargets.length : 0;
+  const blocked = report ? report.sealedTargets.filter((t) => t.blocked) : [];
+  const cleanSealed = blocked.filter((t) => t.isClean).length;
+  const totalSealed = blocked.length;
+  // Same rule as the list on the background page, so the two counts agree.
+  const startsItself = report ? report.apps.length + report.sealedTargets.filter((t) => !t.blocked && !t.isClean).length : 0;
+  const history = report?.history ?? [];
+  const first = history[0];
+  const last = history[history.length - 1];
   const optimized = report ? report.tunings.filter((t) => t.isOptimized).length : 0;
   const totalTunings = report ? report.tunings.length : 0;
   const firstPending = report?.tunings.find((t) => !t.isOptimized);
@@ -78,14 +88,14 @@ export const OverviewPage: React.FC<Props> = ({
   if (busy) {
     tone = 'busy';
     headline = scanning && report ? '正在重新体检…' : '正在体检…';
-  } else if (anomalies.length > 0) {
+  } else if (issueCount > 0) {
     tone = 'warn';
-    headline = `有 ${anomalies.length} 项需要${loud ? '处理' : '注意'}`;
+    headline = `有 ${issueCount} 项需要${loud ? '处理' : '注意'}`;
   }
 
   const detailParts: string[] = [];
   if (!busy) {
-    if (anomalies.length === 0) detailParts.push('没有需要注意的项');
+    if (issueCount === 0) detailParts.push('没有需要注意的项');
     if (hw) detailParts.push(`电源计划：${hw.powerSchemeName}${hw.isBalancedPlan ? '（已锁定）' : ''}`);
     detailParts.push(`上次体检 ${new Date(report!.timestamp).toLocaleTimeString('zh-CN', { hour12: false }).slice(0, 5)}（${(report!.scanDurationMs / 1000).toFixed(1)} 秒）`);
   } else {
@@ -105,7 +115,17 @@ export const OverviewPage: React.FC<Props> = ({
 
   const rows: { page: NavTarget; label: string; value: string }[] = report
     ? [
-        { page: 'services', label: PAGE_LABEL.services, value: totalSealed > 0 && cleanSealed === totalSealed ? `${totalSealed} 个已拦住，没有再运行` : `${totalSealed - cleanSealed} 个又在后台运行` },
+        {
+          page: 'services',
+          label: PAGE_LABEL.services,
+          value:
+            totalSealed === 0
+              ? `${startsItself} 个程序会自己在后台启动`
+              : cleanSealed === totalSealed
+                ? `${totalSealed} 个已拦住，没有再运行`
+                : `${totalSealed - cleanSealed} 个又在后台运行`
+        },
+        { page: 'startup', label: PAGE_LABEL.startup, value: report.startupRead ? `${report.startup.filter((i) => i.enabled).length} 项开机自动启动` : '这次没有读到' },
         {
           page: 'tuning',
           label: PAGE_LABEL.tuning,
@@ -165,10 +185,16 @@ export const OverviewPage: React.FC<Props> = ({
       </div>
 
       {/* Needs attention: only when there is something to act on (the banner already says "all clear") */}
-      {report && anomalies.length > 0 && (
+      {report && issueCount > 0 && (
         <div className="mt-[22px]">
-          <SectionTitle aside={`${anomalies.length} 项`}>需要注意</SectionTitle>
+          <SectionTitle aside={`${issueCount} 项`}>需要注意</SectionTitle>
           <section className={`${panel} overflow-hidden`}>
+            {alerts.map((al, idx) => (
+              <div key={al.id} className={`px-[18px] py-3.5 ${idx > 0 ? 'border-t border-line' : ''}`}>
+                <Mark kind="warn">{al.title}</Mark>
+                <div className="mt-0.5 text-[13px] text-mute">{al.description}</div>
+              </div>
+            ))}
             {anomalies.map((an, idx) => {
               const action = anomalyToAction(an);
               const checked = selectedActions.has(action.id);
@@ -176,7 +202,7 @@ export const OverviewPage: React.FC<Props> = ({
                 <label
                   key={an.id}
                   className={`flex items-center gap-3.5 px-[18px] py-3.5 cursor-pointer transition ${
-                    idx > 0 ? 'border-t border-line' : ''
+                    idx > 0 || alerts.length > 0 ? 'border-t border-line' : ''
                   } ${checked ? 'bg-hover' : 'hover:bg-hover'}`}
                 >
                   <input
@@ -195,6 +221,36 @@ export const OverviewPage: React.FC<Props> = ({
                 </label>
               );
             })}
+          </section>
+        </div>
+      )}
+
+      {/* Before / after */}
+      {first && last && (
+        <div className="mt-[22px]">
+          <SectionTitle aside={history.length > 1 ? `从 ${new Date(first.t).toLocaleDateString('zh-CN')} 起` : '刚开始记录'}>前后对比</SectionTitle>
+          <section className={`${panel} px-[18px] py-3.5`}>
+            <div className="grid grid-cols-4 gap-3">
+              {([
+                ['开机启动项', first.startupOn, last.startupOn, '项'],
+                ['运行中的进程', first.processCount, last.processCount, '个'],
+                ['空闲内存', first.freeRamGb, last.freeRamGb, 'GB'],
+                ['C 盘剩余', first.cFreeGb, last.cFreeGb, 'GB']
+              ] as const).map(([label, before, now, unit]) => (
+                <div key={label}>
+                  <div className="text-xs text-mute">{label}</div>
+                  <div className="mt-1 tabular-nums">
+                    <span className="text-mute">{before} → </span>
+                    <span className="text-lg font-semibold">{now}</span>
+                    <span className="text-xs text-mute"> {unit}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2.5 flex items-center justify-between gap-3 text-xs text-mute">
+              <span>左边是第一次记录，右边是现在。内存和进程数会随你正在用的软件波动。</span>
+              <button onClick={onResetHistory} className="shrink-0 hover:text-fg underline cursor-pointer">从现在重新记录</button>
+            </div>
           </section>
         </div>
       )}

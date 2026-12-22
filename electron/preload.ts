@@ -3,7 +3,9 @@ import {
   ActionItem,
   DailyCleanResult,
   ExecuteResult,
+  FocusState,
   SnapshotRecord,
+  SpaceReport,
   SystemScanReport,
   UserConfig
 } from './engine/types';
@@ -17,6 +19,13 @@ export interface IGuardApi {
   getConfig: () => Promise<UserConfig>;
   saveConfig: (cfg: UserConfig) => Promise<UserConfig>;
   openSnapshotsDir: () => Promise<boolean>;
+  analyzeSpace: () => Promise<SpaceReport>;
+  showInFolder: (path: string) => Promise<boolean>;
+  focusState: () => Promise<FocusState>;
+  focusStart: (names: string[]) => Promise<FocusState>;
+  focusStop: () => Promise<FocusState>;
+  onFocusChanged: (cb: (state: FocusState) => void) => () => void;
+  resetHistory: () => Promise<boolean>;
   winMinimize: () => Promise<void>;
   winToggleMaximize: () => Promise<boolean>;
   winIsMaximized: () => Promise<boolean>;
@@ -36,6 +45,17 @@ const api: IGuardApi = {
   getConfig: () => ipcRenderer.invoke('iguard:get-config'),
   saveConfig: (cfg) => ipcRenderer.invoke('iguard:save-config', cfg),
   openSnapshotsDir: () => ipcRenderer.invoke('iguard:open-snapshots-dir'),
+  analyzeSpace: () => ipcRenderer.invoke('iguard:analyze-space'),
+  showInFolder: (target) => ipcRenderer.invoke('iguard:show-in-folder', target),
+  focusState: () => ipcRenderer.invoke('iguard:focus-state'),
+  focusStart: (names) => ipcRenderer.invoke('iguard:focus-start', names),
+  focusStop: () => ipcRenderer.invoke('iguard:focus-stop'),
+  onFocusChanged: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, state: FocusState) => cb(state);
+    ipcRenderer.on('iguard:focus-changed', listener);
+    return () => ipcRenderer.removeListener('iguard:focus-changed', listener);
+  },
+  resetHistory: () => ipcRenderer.invoke('iguard:reset-history'),
   winMinimize: () => ipcRenderer.invoke('iguard:win-minimize'),
   winToggleMaximize: () => ipcRenderer.invoke('iguard:win-toggle-maximize'),
   winIsMaximized: () => ipcRenderer.invoke('iguard:win-is-maximized'),

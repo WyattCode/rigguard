@@ -1,0 +1,303 @@
+import { psq, runPsReadOnly } from './powershell';
+import { isProtectedProgram, type StartupRef } from './config';
+import type { BackgroundApp, DiskInfo, ProcessMetric, StartupItem, StartupSource } from './types';
+
+/** Read-only sweep of everything that can start on its own, plus physical disk health. */
+
+interface RawRun { src: StartupSource; name: string; command: string; approved: string }
+interface RawTask { path: string; name: string; disabled: boolean; command: string; author: string }
+interface RawService { name: string; display: string; mode: string; state: string; command: string; company: string }
+
+export interface Inventory {
+  /** False when the sweep failed, so "nothing found" is not mistaken for "nothing there". */
+  ok: boolean;
+  startup: StartupItem[];
+  disks: DiskInfo[];
+}
+
+const APPROVED_ROOT = 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved';
+
+export function startupRef(item: { source: StartupSource; name: string }): StartupRef | null {
+  switch (item.source) {
+    case 'run_user': return { hive: 'HKCU', sub: 'Run', name: item.name };
+    case 'run_machine': return { hive: 'HKLM', sub: 'Run', name: item.name };
+    case 'run_machine32': return { hive: 'HKLM', sub: 'Run32', name: item.name };
+    case 'folder_user': return { hive: 'HKCU', sub: 'StartupFolder', name: item.name };
+    case 'folder_common': return { hive: 'HKLM', sub: 'StartupFolder', name: item.name };
+    default: return null;
+  }
+}
+
+export const approvedKey = (ref: StartupRef) => `${ref.hive}:\\${APPROVED_ROOT}\\${ref.sub}`;
+
+/** Pulls the program path out of a command line such as "C:\a b\x.exe" --flag */
+export function exeFromCommand(command: string): string {
+  const expanded = command.replace(/%([^%]+)%/g, (all, name) => process.env[name] ?? all).trim();
+  const quoted = expanded.match(/^"([^"]+)"/);
+  if (quoted) return quoted[1];
+  const exe = expanded.match(/^(.*?\.(?:exe|cmd|bat|com|vbs|ps1|lnk))(?:\s|$)/i);
+  return exe ? exe[1] : expanded.split(' ')[0];
+}
+
+// Short names need word boundaries: "preset" is not ESET and "Technologies" is not Logitech.
+const SECURITY_RE = /defender|securityhealth|antivirus|kaspersky|bitdefender|\beset\b|avast|\bavg\b|norton|mcafee|huorong|火绒|360safe|360tray|qqpcmgr|安全/i;
+const HARDWARE_RE = /nvidia|advanced micro|\bamd|\bintel(?!lig)|realtek|razer|logitech|\blogi\b|synaptics|\belan\b|dolby|nahimic|asus.*fan|fancontrol|\bwaves|audio|bluetooth|wacom/i;
+const LOCKED_SERVICES = new Set(['amd3dvcachesvc', 'asusfancontrolservice']);
+
+export const cautionFor = (text: string): string | undefined =>
+  HARDWARE_RE.test(text) ? '和硬件驱动有关，关掉后对应功能可能失效' : undefined;
+export const isSecurity = (text: string) => SECURITY_RE.test(text);
+
+function friendly(name: string): string {
+  return name.replace(/\.lnk$/i, '').replace(/_[0-9A-F]{8,}$/i, '').replace(/[-_]?\{[0-9A-F-]{30,}\}/i, '');
+}
+
+export async function runInventory(managedServices: string[]): Promise<Inventory> {
+  const ps = `
+$ErrorActionPreference = 'SilentlyContinue'
+$runs = New-Object System.Collections.ArrayList
+function Get-Approved($key, $name) {
+  $v = (Get-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue).$name
+  if ($null -eq $v) { return '' }
+  return (($v | ForEach-Object { $_.ToString('X2') }) -join '')
+}
+$root = 'Software\\Microsoft\\Windows\\CurrentVersion'
+$sources = @(
+  @{ src='run_user';      key="HKCU:\\$root\\Run";                               ok="HKCU:\\$root\\Explorer\\StartupApproved\\Run" },
+  @{ src='run_machine';   key="HKLM:\\$root\\Run";                               ok="HKLM:\\$root\\Explorer\\StartupApproved\\Run" },
+  @{ src='run_machine32'; key="HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run"; ok="HKLM:\\$root\\Explorer\\StartupApproved\\Run32" }
+)
+foreach ($s in $sources) {
+  $k = Get-Item -LiteralPath $s.key
+  if ($k) {
+    foreach ($n in $k.GetValueNames()) {
+      if (-not $n) { continue }
+      [void]$runs.Add(@{ src=$s.src; name=$n; command=[string]$k.GetValue($n); approved=(Get-Approved $s.ok $n) })
+    }
+  }
+}
+$shell = New-Object -ComObject WScript.Shell
+$folders = @(
+  @{ src='folder_user';   dir=[Environment]::GetFolderPath('Startup');       ok="HKCU:\\$root\\Explorer\\StartupApproved\\StartupFolder" },
+  @{ src='folder_common'; dir=[Environment]::GetFolderPath('CommonStartup'); ok="HKLM:\\$root\\Explorer\\StartupApproved\\StartupFolder" }
+)
+foreach ($f in $folders) {
+  foreach ($file in (Get-ChildItem -LiteralPath $f.dir -File)) {
+    if ($file.Name -eq 'desktop.ini') { continue }
+    $target = $file.FullName
+    if ($file.Extension -eq '.lnk') { $t = $shell.CreateShortcut($file.FullName).TargetPath; if ($t) { $target = '"' + $t + '"' } }
+    [void]$runs.Add(@{ src=$f.src; name=$file.Name; command=$target; approved=(Get-Approved $f.ok $file.Name) })
+  }
+}
+$tasks = @(Get-ScheduledTask | Where-Object {
+  $_.TaskPath -notlike '\\Microsoft\\*' -and ($_.Triggers | Where-Object { $_.CimClass.CimClassName -match 'LogonTrigger|BootTrigger' })
+} | ForEach-Object {
+  $a = $_.Actions | Where-Object { $_.Execute } | Select-Object -First 1
+  @{ path=$_.TaskPath; name=$_.TaskName; disabled=($_.State -eq 'Disabled'); command=[string]$a.Execute; author=[string]$_.Author }
+})
+$managed = @(${managedServices.map(psq).join(', ')})
+$services = @(Get-CimInstance Win32_Service | Where-Object {
+  ($_.StartMode -eq 'Auto' -or $managed -contains $_.Name) -and $_.PathName -and $_.PathName -notmatch '(?i)^"?[a-z]:\\\\windows\\\\'
+} | ForEach-Object {
+  $exe = if ($_.PathName -match '^"([^"]+)"') { $matches[1] } elseif ($_.PathName -match '^(.*?\\.exe)') { $matches[1] } else { $_.PathName }
+  $co = ''
+  if (Test-Path -LiteralPath $exe) { $co = [string](Get-Item -LiteralPath $exe).VersionInfo.CompanyName }
+  @{ name=$_.Name; display=$_.DisplayName; mode=$_.StartMode; state=$_.State; command=$_.PathName; company=$co }
+})
+$publishers = @{}
+foreach ($r in $runs) {
+  $c = [Environment]::ExpandEnvironmentVariables($r.command)
+  $exe = if ($c -match '^"([^"]+)"') { $matches[1] } elseif ($c -match '^(.*?\\.exe)') { $matches[1] } else { $c }
+  if (Test-Path -LiteralPath $exe -PathType Leaf) { $publishers[$exe] = [string](Get-Item -LiteralPath $exe).VersionInfo.CompanyName }
+}
+$disks = @(Get-PhysicalDisk | ForEach-Object { @{ name=[string]$_.FriendlyName; media=[string]$_.MediaType; health=[string]$_.HealthStatus; size=[math]::Round($_.Size / 1GB, 0) } })
+Write-Output '===INV_BEGIN==='
+@{ runs=@($runs); tasks=$tasks; services=$services; publishers=$publishers; disks=$disks } | ConvertTo-Json -Depth 4 -Compress
+Write-Output '===INV_END==='
+`;
+  const res = await runPsReadOnly(ps, 40000);
+  const match = res.stdout.match(/===INV_BEGIN===\s*([\s\S]*?)\s*===INV_END===/);
+  const failed: Inventory = { ok: false, startup: [], disks: [] };
+  if (!match) return failed;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(match[1]);
+  } catch {
+    return failed;
+  }
+  const raw = parsed as {
+    runs?: RawRun[]; tasks?: RawTask[]; services?: RawService[];
+    publishers?: Record<string, string>;
+    disks?: { name: string; media: string; health: string; size: number }[];
+  };
+  const publishers = new Map(Object.entries(raw.publishers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+  const startup: StartupItem[] = [];
+
+  const push = (item: Omit<StartupItem, 'id' | 'locked' | 'caution'> & { key: string; lockedExtra?: boolean }) => {
+    const { key, lockedExtra, ...rest } = item;
+    const text = `${rest.name} ${rest.label} ${rest.publisher} ${rest.command}`;
+    startup.push({
+      ...rest,
+      id: `${rest.source}|${key}`,
+      locked:
+        Boolean(lockedExtra) ||
+        isSecurity(text) ||
+        isProtectedProgram(rest.name) ||
+        isProtectedProgram(exeFromCommand(rest.command).split('\\').pop()!.replace(/\.exe$/i, '')),
+      caution: cautionFor(text)
+    });
+  };
+
+  for (const r of raw.runs || []) {
+    if (/^iguard$|^electron\.app\.iguard$|^com\.wyatt\.rigguard$/i.test(r.name)) continue; // iGuard's own switch lives in 设置
+    push({
+      key: r.name,
+      source: r.src,
+      name: r.name,
+      label: friendly(r.name),
+      command: r.command,
+      publisher: publishers.get(exeFromCommand(r.command).toLowerCase()) || '',
+      // Task Manager stores an odd first byte for "disabled".
+      enabled: !r.approved || (parseInt(r.approved.slice(0, 2), 16) & 1) === 0,
+      approvedHex: r.approved || undefined,
+      requiresAdmin: r.src === 'run_machine' || r.src === 'run_machine32' || r.src === 'folder_common'
+    });
+  }
+  for (const t of raw.tasks || []) {
+    const full = `${t.path}${t.name}`;
+    push({
+      key: full,
+      source: 'task',
+      name: full,
+      label: friendly(t.name),
+      command: t.command,
+      publisher: t.author && !t.author.includes('\\') ? t.author : '',
+      enabled: !t.disabled,
+      requiresAdmin: true
+    });
+  }
+  for (const s of raw.services || []) {
+    if (/microsoft/i.test(s.company)) continue;
+    push({
+      key: s.name,
+      source: 'service',
+      name: s.name,
+      label: s.display || s.name,
+      command: s.command,
+      publisher: s.company,
+      enabled: s.mode === 'Auto',
+      requiresAdmin: true,
+      lockedExtra: LOCKED_SERVICES.has(s.name.toLowerCase())
+    });
+  }
+  startup.sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.label.localeCompare(b.label, 'zh-CN'));
+
+  return {
+    ok: true,
+    startup,
+    disks: (raw.disks || []).map((d) => ({ name: d.name, mediaType: d.media, health: d.health, sizeGb: d.size }))
+  };
+}
+
+const lower = (s: string) => s.toLowerCase();
+
+const GENERIC_DIR = /^(bin|cmd|app|application|apps|resources|lib|libexec|usr|mingw32|mingw64|win32|win64|x86|x64|current|service|services|server|tools|v?\d+(\.\d+)*)$/i;
+
+// Folders shared by unrelated programs. Blocking one of these would stop everything inside it.
+const SHARED_DIR = /^(users|public|downloads|desktop|documents|videos|pictures|music|onedrive.*|appdata|local|roaming|locallow|temp|tmp|programs|packages|microsoft|common files)$/i;
+
+/** The folder that stands for "one program", e.g. C:\Program Files\Vendor or ...\AppData\Local\App */
+export function installFolder(exe: string): string | null {
+  const parts = exe.split('\\');
+  if (parts.length < 3 || !/^[a-z]:$/i.test(parts[0])) return null;
+  const low = parts.map(lower);
+  if (low[1] === 'windows') return null;
+  let depth: number;
+  if (low[1] === 'program files' || low[1] === 'program files (x86)' || low[1] === 'programdata') depth = 3;
+  else if (low[1] === 'users' && low[3] === 'appdata') depth = low[5] === 'programs' ? 7 : 6;
+  else depth = parts.length - 1;
+  if (parts.length <= depth) return null; // a loose exe directly in a shared folder
+  // Vendor folders often hold several unrelated products (Vendor\Product), so go one level deeper.
+  if (depth === 3 && low[1] !== 'programdata' && parts.length > 4 && !GENERIC_DIR.test(parts[3])) depth = 4;
+  const own = parts.slice(0, depth);
+  // A folder right under a drive, a user profile, or any shared folder is not "one program".
+  if (own.length < 3 || SHARED_DIR.test(own[own.length - 1]) || (low[1] === 'users' && own.length <= 3)) return null;
+  return own.join('\\');
+}
+
+function hash(s: string): string {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+/** Groups processes, services, tasks and startup entries into third-party programs. */
+export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cores: number, whitelist: Set<string>): BackgroundApp[] {
+  const apps = new Map<string, BackgroundApp>();
+  const get = (folder: string): BackgroundApp => {
+    const id = lower(folder);
+    let app = apps.get(id);
+    if (!app) {
+      app = {
+        key: `app_${hash(id)}`,
+        label: folder.split('\\').pop() || folder,
+        publisher: '',
+        folder,
+        processNames: [], serviceNames: [], taskNames: [], startupIds: [],
+        runningCount: 0, memMb: 0, cpuPct: 0, hasWindow: false
+      };
+      apps.set(id, app);
+    }
+    return app;
+  };
+
+  // Folders holding anything locked or protected are never offered: blocking acts on the whole folder.
+  const offLimits = new Set<string>();
+  for (const item of startup) {
+    const folder = installFolder(exeFromCommand(item.command));
+    if (folder && (item.locked || isProtectedProgram(item.name))) offLimits.add(lower(folder));
+  }
+  for (const p of procs) {
+    const folder = p.path ? installFolder(p.path) : null;
+    if (folder && isProtectedProgram(p.name)) offLimits.add(lower(folder));
+  }
+
+  for (const item of startup) {
+    const folder = installFolder(exeFromCommand(item.command));
+    if (!folder || !item.enabled) continue;
+    const app = get(folder);
+    if (item.source === 'service') app.serviceNames.push(item.name);
+    else if (item.source === 'task') app.taskNames.push(item.name);
+    else app.startupIds.push(item.id);
+    app.publisher ||= item.publisher;
+  }
+  for (const p of procs) {
+    const folder = p.path ? installFolder(p.path) : null;
+    if (!folder) continue;
+    const app = get(folder);
+    app.processNames.push(p.name);
+    app.runningCount += p.count;
+    app.memMb += p.wsMb;
+    app.cpuPct += p.cpuDeltaPct / Math.max(1, cores);
+    app.hasWindow ||= Boolean(p.hasWindow);
+    app.publisher ||= p.company || '';
+  }
+
+  const out: BackgroundApp[] = [];
+  for (const app of apps.values()) {
+    // A protected item may sit deeper or higher than this folder, so compare in both directions.
+    const own = lower(app.folder) + '\\';
+    if ([...offLimits].some((dir) => own.startsWith(dir + '\\') || (dir + '\\').startsWith(own))) continue;
+    const text = `${app.folder} ${app.label} ${app.publisher} ${app.serviceNames.join(' ')}`;
+    const wakesItself = app.serviceNames.length + app.taskNames.length + app.startupIds.length > 0;
+    // Leave out Windows itself, security software, ourselves, and anything the user is simply using.
+    if (/microsoft|windowsapps|\\windows /i.test(text) || isSecurity(text) || /iguard|rigguard/i.test(text)) continue;
+    // Only programs that bring themselves back can meaningfully be "blocked"; the rest show in the ranking.
+    if (!wakesItself || [app.label, ...app.processNames].some((n) => whitelist.has(lower(n)))) continue;
+    app.memMb = Math.round(app.memMb);
+    app.cpuPct = Math.round(app.cpuPct * 10) / 10;
+    app.caution = cautionFor(text);
+    out.push(app);
+  }
+  return out.sort((a, b) => b.memMb - a.memMb);
+}

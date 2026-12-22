@@ -1,10 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { getSnapshotsDir, SEALED_TARGET_DEFS, SealedTargetDef } from './config';
+import { findTarget, getSnapshotsDir, isProtectedProgram, saveCustomTarget, setBlocked, SealedTargetDef, StartupRef } from './config';
+import { approvedKey, startupRef } from './inventory';
 import { cleanUserCacheById } from './cleaner';
-import { runPsElevated, runPsReadOnly } from './powershell';
+import { psq, runPsElevated, runPsReadOnly } from './powershell';
 import { getCacheCatalog, CacheCatalogEntry } from './scanner';
-import { ActionItem, ExecuteResult, SnapshotItemRecord, SnapshotRecord } from './types';
+import { ActionItem, BackgroundApp, ExecuteResult, SnapshotItemRecord, SnapshotRecord, StartupItem } from './types';
 
 const SNAPSHOT_ID_RE = /^\d{8}_\d{6}$/;
 
@@ -12,10 +13,6 @@ function makeSnapshotId(): string {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-}
-
-function psSingleQuote(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`;
 }
 
 function normalizeStartMode(mode: string): string | null {
@@ -74,7 +71,7 @@ export function buildAdminCleanSnippet(entry: CacheCatalogEntry): string {
     `Write-Output ">>> Cleaning admin cache: ${entry.name}"`,
     `$script:rgDeleted = 0`,
     `$script:rgFreed = 0L`,
-    `Invoke-RgCleanDir -Dir ${psSingleQuote(entry.path)} -Cutoff (Get-Date).AddMinutes(-10) -IsRoot $true | Out-Null`,
+    `Invoke-RgCleanDir -Dir ${psq(entry.path)} -Cutoff (Get-Date).AddMinutes(-10) -IsRoot $true | Out-Null`,
     `Write-Output ">>> Cleaned admin cache: ${entry.name}: $($script:rgDeleted) files, $([math]::Round($script:rgFreed / 1MB, 1)) MB"`
   ].join('\n');
 }
@@ -98,7 +95,7 @@ export async function capturePrevStates(actions: ActionItem[]): Promise<Map<stri
   if (sealActions.length === 0 && tuningActions.length === 0) return result;
 
   const defs = sealActions
-    .map((a) => SEALED_TARGET_DEFS.find((t) => t.key === String(a.payload.targetKey || '')))
+    .map((a) => findTarget(String(a.payload.targetKey || '')))
     .filter((d): d is SealedTargetDef => Boolean(d));
   const svcNames = Array.from(new Set(defs.flatMap((d) => d.serviceNames)));
   const taskFilters = Array.from(new Set(defs.flatMap((d) => d.taskFilters)));
@@ -117,14 +114,14 @@ $out = @{
   powerSchemeGuid = ''
 }
 
-$svcWatch = @(${svcNames.map(psSingleQuote).join(', ')})
+$svcWatch = @(${svcNames.map(psq).join(', ')})
 if ($svcWatch.Count -gt 0) {
   Get-CimInstance Win32_Service | Where-Object { $svcWatch -contains $_.Name } | ForEach-Object {
     $out.services[$_.Name] = @{ startMode = $_.StartMode; running = ($_.State -eq 'Running') }
   }
 }
 
-$taskWatch = @(${taskFilters.map(psSingleQuote).join(', ')})
+$taskWatch = @(${taskFilters.map(psq).join(', ')})
 if ($taskWatch.Count -gt 0) {
   $allTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue)
   foreach ($tf in $taskWatch) {
@@ -147,7 +144,7 @@ if ($taskWatch.Count -gt 0) {
 }
 
 $saKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run'
-$runWatch = @(${runNames.map(psSingleQuote).join(', ')})
+$runWatch = @(${runNames.map(psq).join(', ')})
 foreach ($rn in $runWatch) {
   $item = Get-ItemProperty -Path $saKey -Name $rn -ErrorAction SilentlyContinue
   $val = $null
@@ -160,7 +157,7 @@ foreach ($rn in $runWatch) {
   }
 }
 
-$uwpWatch = @(${uwpPaths.map(psSingleQuote).join(', ')})
+$uwpWatch = @(${uwpPaths.map(psq).join(', ')})
 foreach ($up in $uwpWatch) {
   if (Test-Path -LiteralPath $up) {
     $item = Get-ItemProperty -LiteralPath $up -Name 'State' -ErrorAction SilentlyContinue
@@ -210,7 +207,7 @@ Write-Output '===PREV_END==='
     const raw = JSON.parse(match[1]) as RawPrevStateJson;
 
     for (const action of sealActions) {
-      const def = SEALED_TARGET_DEFS.find((t) => t.key === String(action.payload.targetKey || ''));
+      const def = findTarget(String(action.payload.targetKey || ''));
       if (!def) continue;
       const services: Record<string, unknown> = {};
       for (const sn of def.serviceNames) {
@@ -250,68 +247,89 @@ Write-Output '===PREV_END==='
   return result;
 }
 
+const APPROVED_OFF = '[byte[]](0x03,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00)';
+const APPROVED_ON = '[byte[]](0x02,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00)';
+
+/** Writes (or, with null, removes) a StartupApproved value - the same switch Task Manager flips. */
+function approvedPs(ref: StartupRef, bytes: string | null): string {
+  const key = psq(approvedKey(ref));
+  if (!bytes) return `Remove-ItemProperty -LiteralPath ${key} -Name ${psq(ref.name)} -ErrorAction SilentlyContinue`;
+  return `if (-not (Test-Path -LiteralPath ${key})) { New-Item -Path ${key} -Force | Out-Null }\nSet-ItemProperty -LiteralPath ${key} -Name ${psq(ref.name)} -Value (${bytes}) -Type Binary`;
+}
+
+function splitTask(full: string): { dir: string; name: string } {
+  const idx = full.lastIndexOf('\\');
+  return { dir: full.slice(0, idx + 1), name: full.slice(idx + 1) };
+}
+
 function buildSealTargetPs(targetKey: string): string {
-  const def = SEALED_TARGET_DEFS.find((t) => t.key === targetKey);
+  const def = findTarget(targetKey);
   if (!def) return '';
-  const lines: string[] = [`Write-Output ">>> Sealing target: ${def.label}"`];
+  const lines: string[] = [`Write-Output ${psq(`>>> Sealing target: ${def.label}`)}`];
+  const forEachTask = 'ForEach-Object { Stop-ScheduledTask -TaskPath $_.TaskPath -TaskName $_.TaskName -ErrorAction SilentlyContinue; Disable-ScheduledTask -TaskPath $_.TaskPath -TaskName $_.TaskName -ErrorAction SilentlyContinue | Out-Null }';
 
   for (const tf of def.taskFilters) {
-    if (tf.includes('*')) {
-      if (tf.startsWith('\\')) {
-        const prefix = tf.replace('*', '');
-        lines.push(
-          `Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -like '${prefix}*' } | ForEach-Object { Stop-ScheduledTask -TaskPath $_.TaskPath -TaskName $_.TaskName -ErrorAction SilentlyContinue; Disable-ScheduledTask -TaskPath $_.TaskPath -TaskName $_.TaskName -ErrorAction SilentlyContinue | Out-Null }`
-        );
-      } else {
-        lines.push(
-          `Get-ScheduledTask -TaskName '${tf}' -ErrorAction SilentlyContinue | ForEach-Object { Stop-ScheduledTask -TaskPath $_.TaskPath -TaskName $_.TaskName -ErrorAction SilentlyContinue; Disable-ScheduledTask -TaskPath $_.TaskPath -TaskName $_.TaskName -ErrorAction SilentlyContinue | Out-Null }`
-        );
-      }
+    if (tf.includes('*') && tf.startsWith('\\')) {
+      lines.push(`Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -like ${psq(tf)} } | ${forEachTask}`);
+    } else if (tf.includes('*') || !tf.includes('\\')) {
+      lines.push(`Get-ScheduledTask -TaskName ${psq(tf)} -ErrorAction SilentlyContinue | ${forEachTask}`);
     } else {
-      const idx = tf.lastIndexOf('\\');
-      const tp = tf.slice(0, idx + 1);
-      const tn = tf.slice(idx + 1);
-      lines.push(
-        `Stop-ScheduledTask -TaskPath '${tp}' -TaskName '${tn}' -ErrorAction SilentlyContinue; Disable-ScheduledTask -TaskPath '${tp}' -TaskName '${tn}' -ErrorAction SilentlyContinue | Out-Null`
-      );
+      const t = splitTask(tf);
+      lines.push(`Get-ScheduledTask -TaskPath ${psq(t.dir)} -TaskName ${psq(t.name)} -ErrorAction SilentlyContinue | ${forEachTask}`);
     }
   }
 
   for (const sn of def.serviceNames) {
     lines.push(
-      `if (Get-Service -Name '${sn}' -ErrorAction SilentlyContinue) { Set-Service -Name '${sn}' -StartupType ${def.serviceMode} -ErrorAction SilentlyContinue; Stop-Service -Name '${sn}' -Force -ErrorAction SilentlyContinue }`
+      `if (Get-Service -Name ${psq(sn)} -ErrorAction SilentlyContinue) { Set-Service -Name ${psq(sn)} -StartupType ${def.serviceMode} -ErrorAction SilentlyContinue; Stop-Service -Name ${psq(sn)} -Force -ErrorAction SilentlyContinue }`
     );
   }
 
-  if (def.startupRunNames && def.startupRunNames.length > 0) {
-    lines.push(`$__dis = [byte[]](0x03,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00)`);
-    for (const rn of def.startupRunNames) {
-      lines.push(
-        `Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run' -Name '${rn}' -Value $__dis -ErrorAction SilentlyContinue`
-      );
-    }
+  for (const rn of def.startupRunNames || []) lines.push(approvedPs({ hive: 'HKCU', sub: 'Run', name: rn }, APPROVED_OFF));
+  for (const ref of def.startupRefs || []) lines.push(approvedPs(ref, APPROVED_OFF));
+
+  for (const up of def.uwpPaths || []) {
+    lines.push(`if (Test-Path ${psq(up)}) { Set-ItemProperty -Path ${psq(up)} -Name 'State' -Value 1 -ErrorAction SilentlyContinue }`);
   }
 
-  if (def.uwpPaths && def.uwpPaths.length > 0) {
-    for (const up of def.uwpPaths) {
-      lines.push(
-        `if (Test-Path '${up}') { Set-ItemProperty -Path '${up}' -Name 'State' -Value 1 -ErrorAction SilentlyContinue }`
-      );
-    }
-  }
-
-  if (def.processNames.length > 0) {
-    const names = def.processNames.map((n) => `'${n}'`).join(',');
-    lines.push(`Stop-Process -Name ${names} -Force -ErrorAction SilentlyContinue`);
+  if (def.folder) {
+    lines.push(
+      `Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith(${psq(def.folder + '\\')}, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue`
+    );
+  } else if (def.processNames.length > 0) {
+    lines.push(`Stop-Process -Name ${def.processNames.map(psq).join(',')} -Force -ErrorAction SilentlyContinue`);
   }
 
   return lines.join('\n');
 }
 
+/** Turns one startup entry on or off. */
+function buildStartupPs(item: StartupItem, enable: boolean): string {
+  const ref = startupRef(item);
+  if (ref) return approvedPs(ref, enable ? APPROVED_ON : APPROVED_OFF);
+  if (item.source === 'task') {
+    const t = splitTask(item.name);
+    return `${enable ? 'Enable' : 'Disable'}-ScheduledTask -TaskPath ${psq(t.dir)} -TaskName ${psq(t.name)} -ErrorAction Stop | Out-Null`;
+  }
+  return `Set-Service -Name ${psq(item.name)} -StartupType ${enable ? 'Automatic' : 'Manual'} -ErrorAction Stop`;
+}
+
 export function buildRollbackPsForItem(item: SnapshotItemRecord): string {
+  if (item.kind === 'set_startup') {
+    const prev = item.prevState as { item?: StartupItem } | undefined;
+    const before = prev?.item;
+    if (!before) return '';
+    const ref = startupRef(before);
+    if (ref) {
+      const bytes = before.approvedHex ? hexToPsByteArray(before.approvedHex) : null;
+      return approvedPs(ref, bytes);
+    }
+    return buildStartupPs(before, before.enabled);
+  }
+
   if (item.kind === 'seal_target') {
     const targetKey = String(item.payload.targetKey || '');
-    const def = SEALED_TARGET_DEFS.find((t) => t.key === targetKey);
+    const def = findTarget(targetKey);
     if (!def) return '';
     const prev = (item.prevState || {}) as {
       services?: Record<string, { startMode?: string; running?: boolean }>;
@@ -319,19 +337,23 @@ export function buildRollbackPsForItem(item: SnapshotItemRecord): string {
       startupApproved?: Record<string, { exists?: boolean; hex?: string }>;
       uwp?: Record<string, { exists?: boolean; state?: number | null }>;
     };
-    const lines: string[] = [`Write-Output "<<< Rolling back target: ${def.label}"`];
+    const lines: string[] = [`Write-Output ${psq(`<<< Rolling back target: ${def.label}`)}`];
+    for (const ref of def.startupRefs || []) {
+      const prevHex = (def.startupPrevHex || {})[ref.name];
+      lines.push(approvedPs(ref, prevHex ? hexToPsByteArray(prevHex) : null));
+    }
 
     for (const sn of def.serviceNames) {
       const cap = prev.services?.[sn];
       const startMode = cap ? normalizeStartMode(String(cap.startMode || '')) : null;
       if (cap && startMode) {
-        const startClause = cap.running ? `; Start-Service -Name '${sn}' -ErrorAction SilentlyContinue` : '';
+        const startClause = cap.running ? `; Start-Service -Name ${psq(sn)} -ErrorAction SilentlyContinue` : '';
         lines.push(
-          `if (Get-Service -Name '${sn}' -ErrorAction SilentlyContinue) { Set-Service -Name '${sn}' -StartupType ${startMode} -ErrorAction SilentlyContinue${startClause} }`
+          `if (Get-Service -Name ${psq(sn)} -ErrorAction SilentlyContinue) { Set-Service -Name ${psq(sn)} -StartupType ${startMode} -ErrorAction SilentlyContinue${startClause} }`
         );
       } else {
         lines.push(
-          `if (Get-Service -Name '${sn}' -ErrorAction SilentlyContinue) { Set-Service -Name '${sn}' -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service -Name '${sn}' -ErrorAction SilentlyContinue }`
+          `if (Get-Service -Name ${psq(sn)} -ErrorAction SilentlyContinue) { Set-Service -Name ${psq(sn)} -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service -Name ${psq(sn)} -ErrorAction SilentlyContinue }`
         );
       }
     }
@@ -342,7 +364,7 @@ export function buildRollbackPsForItem(item: SnapshotItemRecord): string {
         for (const e of captured) {
           if (e.disabled || !e.name) continue;
           lines.push(
-            `Enable-ScheduledTask -TaskPath ${psSingleQuote(String(e.path || '\\'))} -TaskName ${psSingleQuote(String(e.name))} -ErrorAction SilentlyContinue | Out-Null`
+            `Enable-ScheduledTask -TaskPath ${psq(String(e.path || '\\'))} -TaskName ${psq(String(e.name))} -ErrorAction SilentlyContinue | Out-Null`
           );
         }
         continue;
@@ -351,18 +373,18 @@ export function buildRollbackPsForItem(item: SnapshotItemRecord): string {
         if (tf.startsWith('\\')) {
           const prefix = tf.replace('*', '');
           lines.push(
-            `Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -like '${prefix}*' } | Enable-ScheduledTask -ErrorAction SilentlyContinue | Out-Null`
+            `Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -like ${psq(prefix + '*')} } | Enable-ScheduledTask -ErrorAction SilentlyContinue | Out-Null`
           );
         } else {
           lines.push(
-            `Get-ScheduledTask -TaskName '${tf}' -ErrorAction SilentlyContinue | Enable-ScheduledTask -ErrorAction SilentlyContinue | Out-Null`
+            `Get-ScheduledTask -TaskName ${psq(tf)} -ErrorAction SilentlyContinue | Enable-ScheduledTask -ErrorAction SilentlyContinue | Out-Null`
           );
         }
       } else {
         const idx = tf.lastIndexOf('\\');
         const tp = tf.slice(0, idx + 1);
         const tn = tf.slice(idx + 1);
-        lines.push(`Enable-ScheduledTask -TaskPath '${tp}' -TaskName '${tn}' -ErrorAction SilentlyContinue | Out-Null`);
+        lines.push(`Enable-ScheduledTask -TaskPath ${psq(tp)} -TaskName ${psq(tn)} -ErrorAction SilentlyContinue | Out-Null`);
       }
     }
 
@@ -372,12 +394,12 @@ export function buildRollbackPsForItem(item: SnapshotItemRecord): string {
       for (const rn of def.startupRunNames) {
         const cap = prev.startupApproved?.[rn];
         if (cap && !cap.exists) {
-          lines.push(`Remove-ItemProperty -Path '${saKey}' -Name '${rn}' -ErrorAction SilentlyContinue`);
+          lines.push(`Remove-ItemProperty -Path '${saKey}' -Name ${psq(rn)} -ErrorAction SilentlyContinue`);
           continue;
         }
         const restoredBytes = cap?.exists && cap.hex ? hexToPsByteArray(cap.hex) : null;
         lines.push(
-          `Set-ItemProperty -Path '${saKey}' -Name '${rn}' -Value ${restoredBytes || '$__en'} -ErrorAction SilentlyContinue`
+          `Set-ItemProperty -Path '${saKey}' -Name ${psq(rn)} -Value ${restoredBytes || '$__en'} -ErrorAction SilentlyContinue`
         );
       }
     }
@@ -389,16 +411,16 @@ export function buildRollbackPsForItem(item: SnapshotItemRecord): string {
           if (!cap.exists) continue;
           if (typeof cap.state === 'number') {
             lines.push(
-              `if (Test-Path ${psSingleQuote(up)}) { Set-ItemProperty -Path ${psSingleQuote(up)} -Name 'State' -Value ${cap.state} -ErrorAction SilentlyContinue }`
+              `if (Test-Path ${psq(up)}) { Set-ItemProperty -Path ${psq(up)} -Name 'State' -Value ${cap.state} -ErrorAction SilentlyContinue }`
             );
           } else {
             lines.push(
-              `if (Test-Path ${psSingleQuote(up)}) { Remove-ItemProperty -Path ${psSingleQuote(up)} -Name 'State' -ErrorAction SilentlyContinue }`
+              `if (Test-Path ${psq(up)}) { Remove-ItemProperty -Path ${psq(up)} -Name 'State' -ErrorAction SilentlyContinue }`
             );
           }
         } else {
           lines.push(
-            `if (Test-Path '${up}') { Set-ItemProperty -Path '${up}' -Name 'State' -Value 2 -ErrorAction SilentlyContinue }`
+            `if (Test-Path ${psq(up)}) { Set-ItemProperty -Path ${psq(up)} -Name 'State' -Value 2 -ErrorAction SilentlyContinue }`
           );
         }
       }
@@ -432,12 +454,61 @@ export function buildRollbackPsForItem(item: SnapshotItemRecord): string {
   return '';
 }
 
-export async function executeActionPlan(actions: ActionItem[]): Promise<ExecuteResult> {
-  if (!actions || actions.length === 0) {
+/** What the last scan saw. Actions name things by id only; the details are looked up here. */
+export interface ExecuteContext {
+  apps: BackgroundApp[];
+  startup: StartupItem[];
+}
+
+/** Saves a definition for a discovered program so it can be blocked, watched and restored. */
+function defineAppTarget(app: BackgroundApp, startup: StartupItem[]): void {
+  const items = app.startupIds.map((id) => startup.find((s) => s.id === id)).filter((s): s is StartupItem => Boolean(s));
+  const startupRefs = items.map(startupRef).filter((r): r is StartupRef => Boolean(r));
+  const startupPrevHex: Record<string, string> = {};
+  for (const it of items) if (it.approvedHex) startupPrevHex[it.name] = it.approvedHex;
+  const def: SealedTargetDef = {
+    key: app.key,
+    label: app.label,
+    category: '扫描发现',
+    processNames: app.processNames,
+    serviceNames: app.serviceNames,
+    serviceMode: 'Manual',
+    taskFilters: app.taskNames,
+    folder: app.folder,
+    startupRefs,
+    startupPrevHex,
+    sideEffect: `结束 ${app.label} 的后台进程，并关掉它的开机自启、服务和计划任务；不会卸载软件，需要时仍可手动打开。`,
+    rollbackHint: '可在「更改记录」一键恢复它的服务、计划任务和开机自启。'
+  };
+  saveCustomTarget(def);
+}
+
+export async function executeActionPlan(requested: ActionItem[], ctx: ExecuteContext): Promise<ExecuteResult> {
+  if (!requested || requested.length === 0) {
     return { success: false, logs: [], error: '未选择任何待执行项' };
   }
 
+  const startupItems = new Map<string, StartupItem>();
+  const actions = requested.filter((a) => {
+    if (a.kind === 'set_startup') {
+      const item = ctx.startup.find((s) => s.id === String(a.payload.startupId || ''));
+      if (!item || item.locked) return false;
+      startupItems.set(a.id, item);
+    }
+    if (a.kind === 'seal_target') {
+      const key = String(a.payload.targetKey || '');
+      const app = ctx.apps.find((x) => x.key === key);
+      if (app) defineAppTarget(app, ctx.startup);
+      return Boolean(findTarget(key));
+    }
+    return true;
+  });
+  if (actions.length === 0) {
+    return { success: false, logs: [], error: '所选项目已经变化，请重新体检后再试' };
+  }
+
   const prevStates = await capturePrevStates(actions);
+  for (const [id, item] of startupItems) prevStates.set(id, { item });
 
   const snapshotId = makeSnapshotId();
   const snapDir = path.join(getSnapshotsDir(), snapshotId);
@@ -450,7 +521,7 @@ export async function executeActionPlan(actions: ActionItem[]): Promise<ExecuteR
       kind: a.kind,
       title: a.title,
       rollbackHint: a.rollbackNote,
-      reversible: a.kind === 'seal_target' || a.kind === 'set_tuning',
+      reversible: a.kind === 'seal_target' || a.kind === 'set_tuning' || a.kind === 'set_startup',
       prevState: prevStates.get(a.id),
       payload: a.payload
     };
@@ -480,6 +551,8 @@ export async function executeActionPlan(actions: ActionItem[]): Promise<ExecuteR
   // 2. Execute non-admin actions first (Zero UAC)
   const adminCleanSnippets: string[] = [];
   const adminSnippets: string[] = [];
+  const userSnippets: string[] = [];
+  const sealedKeys: string[] = [];
   const catalog = getCacheCatalog();
 
   for (const action of actions) {
@@ -494,11 +567,15 @@ export async function executeActionPlan(actions: ActionItem[]): Promise<ExecuteR
         adminCleanSnippets.push(buildAdminCleanSnippet(entry));
       }
     } else if (action.kind === 'kill_process') {
-      const pname = String(action.payload.processName || '').replace(/[^a-zA-Z0-9._\-\u4e00-\u9fa5 ]/g, '');
-      if (pname) {
+      // The name is quoted and wildcard-escaped, never rewritten: stripping characters would turn
+      // "notepad++" into "notepad" and end a different program.
+      const pname = String(action.payload.processName || '');
+      if (isProtectedProgram(pname)) {
+        logs.push(`>>> Error ${pname} 是受保护的程序，没有结束它`);
+      } else if (pname) {
         const killRes = await runPsReadOnly(`$ErrorActionPreference = 'Stop'
 try {
-  $targets = @(Get-Process -Name '${pname}' -ErrorAction SilentlyContinue)
+  $targets = @(Get-Process -Name ([WildcardPattern]::Escape(${psq(pname)})) -ErrorAction SilentlyContinue)
   if ($targets.Count -eq 0) { Write-Output 'RG_KILL=not_found'; exit 0 }
   $targets | Stop-Process -Force -ErrorAction Stop
   Write-Output 'RG_KILL=stopped'
@@ -512,13 +589,22 @@ try {
         } else if (km && km[1] === 'not_found') {
           logs.push(`[进程治理] ${pname} 当前未在运行，无需结束`);
         } else {
-          logs.push(`[进程治理] 结束 ${pname} 失败${km?.[2]?.trim() ? `：${km[2].trim()}` : ''}`);
+          logs.push(`>>> Error 结束 ${pname} 失败${km?.[2]?.trim() ? `：${km[2].trim()}` : ''}`);
         }
       }
     } else if (action.kind === 'seal_target') {
       const targetKey = String(action.payload.targetKey || '');
       const snippet = buildSealTargetPs(targetKey);
-      if (snippet) adminSnippets.push(snippet);
+      if (snippet) {
+        adminSnippets.push(snippet);
+        sealedKeys.push(targetKey);
+      }
+    } else if (action.kind === 'set_startup') {
+      const item = startupItems.get(action.id)!;
+      const enable = action.payload.enable === true;
+      // One try per entry so a single refusal does not stop the others.
+      const block = `try {\n$ErrorActionPreference = 'Stop'\n${buildStartupPs(item, enable)}\nWrite-Output ${psq(`>>> ${enable ? '开启' : '关闭'}开机启动: ${item.label}`)}\n} catch { Write-Output (${psq(`>>> Error 开机启动项 ${item.label}: `)} + $_.Exception.Message) } finally { $ErrorActionPreference = 'Continue' }`;
+      (item.requiresAdmin ? adminSnippets : userSnippets).push(block);
     } else if (action.kind === 'set_tuning') {
       const tid = String(action.payload.tuningId || '');
       const val = Number(action.payload.value ?? 0);
@@ -538,6 +624,11 @@ try {
         adminSnippets.push(`powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e`);
       }
     }
+  }
+
+  if (userSnippets.length > 0) {
+    const res = await runPsReadOnly(userSnippets.join('\n'), 30000);
+    logs.push(...res.stdout.split(/\r?\n/).filter((l) => l.startsWith('>>>')));
   }
 
   // 3. Merge all admin actions into ONE single UAC elevation
@@ -572,11 +663,15 @@ try {
     }
   }
 
+  for (const key of sealedKeys) setBlocked(key, true);
+
+  const failed = logs.filter((l) => l.startsWith('>>> Error'));
   return {
-    success: true,
+    success: failed.length === 0,
     snapshotId,
     snapshotPath: snapJsonPath,
-    logs
+    logs,
+    error: failed.length > 0 ? failed.map((l) => l.replace('>>> Error ', '')).join('；') : undefined
   };
 }
 
@@ -613,17 +708,28 @@ export async function rollbackSnapshot(snapshotId: string, actionIds?: string[])
     return { success: false, logs: [], error: '这次备份里没有可以撤销的系统设置（已清理的临时文件无法撤销）' };
   }
 
-  const psBlocks = targetItems.map(buildRollbackPsForItem).filter(Boolean);
-  const elev = await runPsElevated(psBlocks.join('\n\n'), 'iguard_rollback');
+  // Per-user startup switches are restored without elevation; everything else shares one prompt.
+  const isUserLevel = (it: SnapshotItemRecord) => it.kind === 'set_startup' && !(it.prevState as { item?: StartupItem } | undefined)?.item?.requiresAdmin;
+  const userBlocks = targetItems.filter(isUserLevel).map(buildRollbackPsForItem).filter(Boolean);
+  const adminBlocks = targetItems.filter((it) => !isUserLevel(it)).map(buildRollbackPsForItem).filter(Boolean);
+  let userOk = true;
+  if (userBlocks.length > 0) userOk = (await runPsReadOnly(["$ErrorActionPreference = 'Stop'", ...userBlocks].join('\n'), 30000)).exitCode === 0;
+  const elev = adminBlocks.length > 0
+    ? await runPsElevated(adminBlocks.join('\n\n'), 'iguard_rollback')
+    : { success: true, uacCancelled: false };
   if (elev.uacCancelled) {
     return { success: false, uacCancelled: true, logs: [], error: '已取消管理员确认，没有撤销。' };
   }
-  if (elev.success && (!actionIds || actionIds.length === 0)) {
+  const success = elev.success && userOk;
+  if (success) {
+    for (const it of targetItems) if (it.kind === 'seal_target') setBlocked(String(it.payload.targetKey || ''), false);
+  }
+  if (success && (!actionIds || actionIds.length === 0)) {
     record.restored = true;
     fs.writeFileSync(snapJsonPath, JSON.stringify(record, null, 2), 'utf8');
   }
   return {
-    success: elev.success,
+    success,
     snapshotId,
     logs: targetItems.map((t) => `已回滚: ${t.title}`)
   };

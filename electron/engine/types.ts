@@ -24,6 +24,12 @@ export interface HardwareBaseline {
 }
 
 export interface ProcessMetric {
+  path?: string;
+  company?: string;
+  description?: string;
+  hasWindow?: boolean;
+  /** Second CPU sample, taken only when the first one crossed the alert threshold. */
+  confirmPct?: number;
   name: string;
   count: number;
   cpuDeltaPct: number;
@@ -55,6 +61,8 @@ export interface SealedTargetStatus {
   serviceNames: string[];
   runningCount: number;
   activeServices: string[];
+  /** The user asked for this one to stay off. */
+  blocked: boolean;
   isClean: boolean;
   sideEffect: string;
   rollbackHint: string;
@@ -96,7 +104,107 @@ export interface TuningItem {
   targetValue: number;
 }
 
+/** One row of the "what is using my computer" ranking (processes grouped by name). */
+export interface ProcessRow {
+  name: string;
+  label: string;
+  count: number;
+  /** Share of the whole machine, 0-100. */
+  cpuPct: number;
+  memMb: number;
+  isSystem: boolean;
+  whitelisted: boolean;
+  /** Never ended or paused: remote access, input method, peripheral and cooling software. */
+  isProtected: boolean;
+}
+
+export type StartupSource = 'run_user' | 'run_machine' | 'run_machine32' | 'folder_user' | 'folder_common' | 'task' | 'service';
+
+export interface StartupItem {
+  id: string;
+  source: StartupSource;
+  name: string;
+  label: string;
+  command: string;
+  publisher: string;
+  enabled: boolean;
+  requiresAdmin: boolean;
+  /** Security software and iGuard's own protected services cannot be switched off. */
+  locked: boolean;
+  /** Set when switching it off deserves a second thought. */
+  caution?: string;
+  /** The StartupApproved bytes as found, so undo can put them back exactly. */
+  approvedHex?: string;
+}
+
+/** A third-party program that keeps running or waking up in the background. */
+export interface BackgroundApp {
+  key: string;
+  label: string;
+  publisher: string;
+  folder: string;
+  processNames: string[];
+  serviceNames: string[];
+  taskNames: string[];
+  startupIds: string[];
+  runningCount: number;
+  memMb: number;
+  cpuPct: number;
+  hasWindow: boolean;
+  caution?: string;
+}
+
+export interface DiskInfo {
+  name: string;
+  mediaType: string;
+  health: string;
+  sizeGb: number;
+}
+
+export interface SystemAlert {
+  id: string;
+  severity: 'high' | 'medium';
+  title: string;
+  description: string;
+}
+
+export interface MetricPoint {
+  t: string;
+  processCount: number;
+  freeRamGb: number;
+  cFreeGb: number;
+  startupOn: number;
+}
+
+export interface SpaceEntry {
+  path: string;
+  name: string;
+  sizeMb: number;
+  /** This folder was only partly measured, so the real size is larger. */
+  partial?: boolean;
+}
+
+export interface SpaceReport {
+  folders: SpaceEntry[];
+  files: SpaceEntry[];
+  /** True when the time budget ran out before everything was measured. */
+  partial: boolean;
+}
+
+export interface FocusState {
+  active: boolean;
+  since?: string;
+  paused: { pid: number; name: string; started: string }[];
+}
+
 export interface SystemScanReport {
+  processes: ProcessRow[];
+  apps: BackgroundApp[];
+  startup: StartupItem[];
+  startupRead: boolean;
+  disks: DiskInfo[];
+  alerts: SystemAlert[];
+  history: MetricPoint[];
   timestamp: string;
   scanDurationMs: number;
   hardware: HardwareBaseline;
@@ -111,7 +219,7 @@ export interface SystemScanReport {
 
 export interface ActionItem {
   id: string;
-  kind: 'clean_cache' | 'kill_process' | 'seal_target' | 'set_tuning';
+  kind: 'clean_cache' | 'kill_process' | 'seal_target' | 'set_tuning' | 'set_startup';
   title: string;
   impactNote: string;
   rollbackNote: string;
@@ -159,4 +267,13 @@ export interface UserConfig {
   whitelistProcesses: string[];
   handleLeakThreshold: number;
   cpuSpikeThresholdPct: number;
+  /** Opt-in: stay in the tray after the window closes and watch for trouble. */
+  guardEnabled: boolean;
+  launchAtLogin: boolean;
+  autoCleanWeekly: boolean;
+  lastAutoCleanAt: string;
+  /** Programs the user picked to pause in focus mode. */
+  focusList: string[];
+  /** Keys of background targets the user has blocked; only these can "come back". */
+  blockedKeys: string[];
 }

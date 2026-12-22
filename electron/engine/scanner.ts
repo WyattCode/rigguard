@@ -1,12 +1,16 @@
 import os from 'os';
 import path from 'path';
-import { runPsReadOnly } from './powershell';
-import { loadUserConfig, SEALED_TARGET_DEFS } from './config';
+import { psq, runPsReadOnly } from './powershell';
+import { allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
+import { discoverApps, exeFromCommand, runInventory } from './inventory';
+import { recordMetrics } from './history';
 import {
   AnomalyItem,
   CacheItem,
   HardwareBaseline,
   ProcessMetric,
+  ProcessRow,
+  SystemAlert,
   ProtectedItemStatus,
   SealedTargetStatus,
   SystemScanReport,
@@ -22,6 +26,7 @@ interface RawScanJson {
     freeRamGb: number;
     usedRamPct: number;
     cFreeGb: number;
+    cTotalGb: number;
     uptimeHours: number;
     processCount: number;
     handleCount: number;
@@ -40,6 +45,11 @@ interface RawScanJson {
     TotalCpuSec: number;
     WsMb: number;
     Handles: number;
+    Path: string;
+    Company: string;
+    Description: string;
+    HasWindow: boolean;
+    ConfirmPct: number | null;
   }>;
   services: Array<{
     Name: string;
@@ -183,14 +193,15 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
   ];
 }
 
-export async function runSystemScan(): Promise<SystemScanReport> {
+/** @param managedServices services the user switched off here, so they stay listed and can be switched back. */
+export async function runSystemScan(managedServices: string[] = []): Promise<SystemScanReport> {
   const startedAt = Date.now();
   const cfg = loadUserConfig();
   const catalog = getCacheCatalog();
 
   const watchedSvcNames = Array.from(
     new Set([
-      ...SEALED_TARGET_DEFS.flatMap((t) => t.serviceNames),
+      ...allTargets().flatMap((t) => t.serviceNames),
       'amd3dvcacheSvc',
       'AsusFanControlService',
       'GameViewerService',
@@ -227,8 +238,30 @@ foreach ($p in $p2List) {
   $deltaByName[$p.ProcessName] += $d
 }
 
+# A CPU alert needs two readings in a row, so a one-off burst is not reported.
+# Programs that can never raise an alert are not worth waiting four seconds for.
+$skip = @(${[...cfg.whitelistProcesses, 'Idle', 'powershell', 'WmiPrvSE'].map(psq).join(', ')})
+$hot = @($deltaByName.Keys | Where-Object { $skip -notcontains $_ -and ($deltaByName[$_] / 2.0) * 100.0 -ge ${cfg.cpuSpikeThresholdPct} })
+$confirm = @{}
+if ($hot.Count -gt 0) {
+  $c1 = @{}
+  foreach ($p in (Get-Process -Name $hot)) { if ($null -ne $p.CPU) { $c1[$p.Id] = $p.CPU } }
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+  Start-Sleep -Seconds 4
+  $c2 = @(Get-Process -Name $hot)
+  $secs = $watch.Elapsed.TotalSeconds
+  foreach ($p in $c2) {
+    if (-not $confirm.ContainsKey($p.ProcessName)) { $confirm[$p.ProcessName] = 0.0 }
+    if ($c1.ContainsKey($p.Id) -and $null -ne $p.CPU) { $confirm[$p.ProcessName] += [math]::Max(0.0, $p.CPU - $c1[$p.Id]) / $secs * 100.0 }
+  }
+}
+
 $procGroups = @($p2List | Group-Object ProcessName | ForEach-Object {
   $nm = $_.Name
+  $exe = ''
+  foreach ($one in $_.Group) { if ($one.Path) { $exe = $one.Path; break } }
+  # Version info is read once per program, not once per process.
+  $ver = if ($exe) { [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe) } else { $null }
   $dSec = if ($deltaByName.ContainsKey($nm)) { $deltaByName[$nm] } else { 0.0 }
   [PSCustomObject]@{
     Name        = $nm
@@ -237,6 +270,11 @@ $procGroups = @($p2List | Group-Object ProcessName | ForEach-Object {
     TotalCpuSec = [math]::Round(($_.Group | Measure-Object CPU -Sum).Sum, 1)
     WsMb        = [math]::Round(($_.Group | Measure-Object WorkingSet64 -Sum).Sum / 1MB, 1)
     Handles     = [int](($_.Group | Measure-Object Handles -Sum).Sum)
+    Path        = [string]$exe
+    Company     = [string]$ver.CompanyName
+    Description = [string]$ver.FileDescription
+    HasWindow   = [bool]($_.Group | Where-Object { $_.MainWindowHandle -ne 0 })
+    ConfirmPct  = if ($confirm.ContainsKey($nm)) { [math]::Round($confirm[$nm], 1) } else { $null }
   }
 })
 
@@ -300,6 +338,7 @@ $payload = [PSCustomObject]@{
     freeRamGb             = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
     usedRamPct            = [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100, 1)
     cFreeGb               = [math]::Round($cDisk.FreeSpace / 1GB, 2)
+    cTotalGb              = [math]::Round($cDisk.Size / 1GB, 2)
     uptimeHours           = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 2)
     processCount          = $p2List.Count
     handleCount           = [int](($p2List | Measure-Object Handles -Sum).Sum)
@@ -321,7 +360,7 @@ $payload | ConvertTo-Json -Depth 5 -Compress
 Write-Output "===JSON_END==="
 `;
 
-  const res = await runPsReadOnly(psScript, 30000);
+  const [res, inventory] = await Promise.all([runPsReadOnly(psScript, 45000), runInventory(managedServices)]);
   const match = res.stdout.match(/===JSON_BEGIN===\s*([\s\S]*?)\s*===JSON_END===/);
   if (!match) {
     throw new Error(`体检探针未返回有效数据: ${res.stderr || res.stdout.slice(0, 300)}`);
@@ -336,7 +375,12 @@ Write-Output "===JSON_END==="
       cpuDeltaPct: p.CpuDeltaPct,
       totalCpuSec: p.TotalCpuSec,
       wsMb: p.WsMb,
-      handles: p.Handles
+      handles: p.Handles,
+      path: p.Path || undefined,
+      company: p.Company || undefined,
+      description: p.Description || undefined,
+      hasWindow: p.HasWindow,
+      confirmPct: p.ConfirmPct ?? undefined
     });
   }
 
@@ -381,27 +425,33 @@ Write-Output "===JSON_END==="
     hasNvidiaVirtualAudio: raw.hw.hasNvidiaVirtualAudio
   };
 
-  // Sealed targets status
-  const sealedTargets: SealedTargetStatus[] = SEALED_TARGET_DEFS.map((def) => {
+  // Sealed targets: the ones the user blocked, plus built-in ones present on this machine.
+  const blockedKeys = new Set(cfg.blockedKeys);
+  const allProcs = Array.from(procMap.values());
+  const sealedTargets: SealedTargetStatus[] = allTargets().flatMap((def) => {
+    const blocked = blockedKeys.has(def.key);
     let runningCount = 0;
-    for (const pn of def.processNames) {
-      const m = procMap.get(pn.toLowerCase());
-      if (m) runningCount += m.count;
+    if (def.folder) {
+      const prefix = `${def.folder.toLowerCase()}\\`;
+      for (const m of allProcs) if (m.path?.toLowerCase().startsWith(prefix)) runningCount += m.count;
+    } else {
+      for (const pn of def.processNames) runningCount += procMap.get(pn.toLowerCase())?.count || 0;
     }
     const activeServices: string[] = [];
+    let installed = runningCount > 0;
     for (const sn of def.serviceNames) {
       const sv = svcMap.get(sn.toLowerCase());
-      if (sv && sv.State === 'Running') {
+      if (!sv) continue;
+      installed = true;
+      if (sv.State === 'Running') {
         // LightingService in Manual mode triggered on-demand by ArmouryCrateService with 0% CPU is benign
-        if (!(sn === 'LightingService' && sv.StartMode === 'Manual')) {
-          activeServices.push(sn);
-        }
+        if (!(sn === 'LightingService' && sv.StartMode === 'Manual')) activeServices.push(sn);
       }
-      if (sn === 'AndrowsSvr' && sv && sv.StartMode !== 'Disabled') {
-        activeServices.push(`${sn}(${sv.StartMode})`);
-      }
+      if (sn === 'AndrowsSvr' && sv.StartMode !== 'Disabled') activeServices.push(`${sn}(${sv.StartMode})`);
     }
-    return {
+    // A blocked program stays listed; anything else is only shown when this machine actually has it.
+    if (!blocked && (def.folder || !installed)) return [];
+    return [{
       key: def.key,
       label: def.label,
       category: def.category,
@@ -409,10 +459,11 @@ Write-Output "===JSON_END==="
       serviceNames: def.serviceNames,
       runningCount,
       activeServices,
+      blocked,
       isClean: runningCount === 0 && activeServices.length === 0,
       sideEffect: def.sideEffect,
       rollbackHint: def.rollbackHint
-    };
+    }];
   });
 
   // Detect anomalies
@@ -421,7 +472,7 @@ Write-Output "===JSON_END==="
   const seenAnomalyProcs = new Set<string>();
 
   for (const st of sealedTargets) {
-    if (!st.isClean) {
+    if (st.blocked && !st.isClean) {
       anomalies.push({
         id: `resurrect_${st.key}`,
         processName: st.processNames[0] || st.serviceNames[0] || st.key,
@@ -445,7 +496,7 @@ Write-Output "===JSON_END==="
 
   for (const pm of procMap.values()) {
     const lower = pm.name.toLowerCase();
-    if (whitelistSet.has(lower) || seenAnomalyProcs.has(lower) || lower === 'idle' || lower === 'powershell') {
+    if (whitelistSet.has(lower) || seenAnomalyProcs.has(lower) || lower === 'idle' || lower === 'powershell' || lower === 'wmiprvse') {
       continue;
     }
     if (pm.handles >= cfg.handleLeakThreshold) {
@@ -464,15 +515,15 @@ Write-Output "===JSON_END==="
         targetKey: pm.name
       });
       seenAnomalyProcs.add(lower);
-    } else if (pm.cpuDeltaPct >= cfg.cpuSpikeThresholdPct) {
+    } else if (pm.cpuDeltaPct >= cfg.cpuSpikeThresholdPct && (pm.confirmPct ?? 0) >= cfg.cpuSpikeThresholdPct) {
       anomalies.push({
         id: `cpu_${pm.name}`,
         processName: pm.name,
         reason: 'cpu_spike',
         severity: 'medium',
-        metricText: `单核 ${pm.cpuDeltaPct}%`,
+        metricText: `单核 ${pm.confirmPct}%`,
         title: `后台高 CPU 波动：${pm.name}`,
-        description: `2 秒实时差分采样占用单核 ${pm.cpuDeltaPct}%（内存 ${pm.wsMb} MB），非白名单常驻任务。`,
+        description: `连续两次采样都偏高（单核 ${pm.cpuDeltaPct}% → ${pm.confirmPct}%，内存 ${pm.wsMb} MB），且不在白名单里。`,
         sideEffect:
           lower === 'wetype_update'
             ? '仅重启微信输入法更新子进程，不影响打字本体（wetype_server）；根治建议在输入法内关闭自动更新。'
@@ -603,8 +654,10 @@ Write-Output "===JSON_END==="
     },
     {
       id: 'x3d_balanced_lock',
-      name: hardware.isX3DCpu ? '9950X3D 平衡电源计划（已锁定）' : 'Windows 平衡电源计划',
-      description: '双 CCD X3D 处理器必须维持“平衡”电源方案以支持 amd3dvcacheSvc 正常核心停靠，禁止切“卓越性能”',
+      name: hardware.isX3DCpu ? 'X3D 平衡电源计划' : 'Windows 平衡电源计划',
+      description: hardware.isX3DCpu
+        ? 'X3D 处理器需要“平衡”电源方案，核心调度服务才能正常工作，不要切到“卓越性能”'
+        : '日常使用推荐“平衡”电源方案：需要时全速，空闲时降频省电',
       currentValueLabel: hardware.isBalancedPlan ? `${hardware.powerSchemeName}（健康锁定）` : `${hardware.powerSchemeName}（建议切回平衡）`,
       isOptimized: hardware.isBalancedPlan,
       locked: hardware.isBalancedPlan,
@@ -614,7 +667,63 @@ Write-Output "===JSON_END==="
     }
   ];
 
-  const allProcs = Array.from(procMap.values());
+  const cores = os.cpus().length;
+  const whitelisted = (n: string) => whitelistSet.has(n.toLowerCase());
+  const processes: ProcessRow[] = allProcs
+    .filter((p) => !['idle', 'powershell', 'memory compression'].includes(p.name.toLowerCase()))
+    .map((p) => ({
+      name: p.name,
+      label: p.description || p.name,
+      count: p.count,
+      cpuPct: Math.round((p.cpuDeltaPct / cores) * 10) / 10,
+      memMb: Math.round(p.wsMb),
+      // No readable path means it runs under an account we cannot touch.
+      isSystem: !p.path || /^[a-z]:\\windows\\/i.test(p.path) || /^(iguard|electron)$/i.test(p.name),
+      whitelisted: whitelisted(p.name),
+      isProtected: isProtectedProgram(p.name)
+    }));
+
+  // Built-in entries already cover their programs, and blocked folders are listed as blocked.
+  const covered = new Set(sealedTargets.flatMap((t) => t.processNames.map((n) => n.toLowerCase())));
+  const blockedFolders = new Set(allTargets().filter((t) => t.folder && blockedKeys.has(t.key)).map((t) => t.folder!.toLowerCase()));
+  const apps = discoverApps(allProcs, inventory.startup, cores, whitelistSet).filter(
+    (a) => !blockedFolders.has(a.folder.toLowerCase()) && !a.processNames.some((n) => covered.has(n.toLowerCase()))
+  );
+
+  // Things the user told us to leave alone say so in the startup list too.
+  for (const item of inventory.startup) {
+    const exe = exeFromCommand(item.command).split('\\').pop()!.replace(/\.exe$/i, '').toLowerCase();
+    if (whitelistSet.has(exe) || whitelistSet.has(item.name.toLowerCase())) item.caution = '在你的白名单里';
+  }
+
+  const alerts: SystemAlert[] = [];
+  for (const d of inventory.disks) {
+    if (d.health && d.health !== 'Healthy') {
+      alerts.push({
+        id: `disk_${d.name}`,
+        severity: 'high',
+        title: `硬盘状态异常：${d.name}`,
+        description: `Windows 报告它的健康状态是 ${d.health}。请尽快备份重要文件，并考虑更换硬盘。`
+      });
+    }
+  }
+  if (hardware.cFreeGb < 20 || (raw.hw.cTotalGb > 0 && hardware.cFreeGb / raw.hw.cTotalGb < 0.08)) {
+    alerts.push({
+      id: 'low_space',
+      severity: 'medium',
+      title: `C 盘只剩 ${hardware.cFreeGb} GB`,
+      description: '空间太少会影响系统更新和运行速度。可以在「空间清理」里查看哪些文件最占地方。'
+    });
+  }
+
+  const history = recordMetrics({
+    t: new Date().toISOString(),
+    processCount: hardware.processCount,
+    freeRamGb: hardware.freeRamGb,
+    cFreeGb: hardware.cFreeGb,
+    startupOn: inventory.startup.filter((i) => i.enabled).length
+  }, inventory.ok);
+
   const topByCpu = [...allProcs]
     .filter((p) => p.name.toLowerCase() !== 'powershell')
     .sort((a, b) => b.cpuDeltaPct - a.cpuDeltaPct || b.totalCpuSec - a.totalCpuSec)
@@ -622,12 +731,20 @@ Write-Output "===JSON_END==="
   const topByHandles = [...allProcs].sort((a, b) => b.handles - a.handles).slice(0, 10);
 
   return {
+    processes,
+    apps,
+    startup: inventory.startup,
+    startupRead: inventory.ok,
+    disks: inventory.disks,
+    alerts,
+    history,
     timestamp: new Date().toISOString(),
     scanDurationMs: Date.now() - startedAt,
     hardware,
     anomalies,
     sealedTargets,
-    protectedItems,
+    // Only what this machine actually has.
+    protectedItems: protectedItems.filter((p) => p.isRunning || (p.kind === 'service' && svcMap.has(p.name.toLowerCase()))),
     caches,
     tunings,
     topByCpu,

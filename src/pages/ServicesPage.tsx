@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, Lock, Plus, X } from 'lucide-react';
 import type { ActionItem, SystemScanReport, UserConfig } from '../../electron/engine/types';
-import { anomalyToAction } from '../lib/actions';
+import { anomalyToAction, blockToAction } from '../lib/actions';
+import { ProcessRanking, fmtMb } from '../components/ProcessRanking';
+import type { FocusState } from '../../electron/engine/types';
 import { PAGE_LABEL } from '../lib/labels';
 import { PageHead, SectionTitle, Mark, btnSmall, checkbox, panel } from '../components/ui';
 
@@ -11,6 +13,10 @@ interface Props {
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
   onUpdateWhitelist: (nextList: string[]) => void;
+  focus: FocusState;
+  onFocusStart: () => void;
+  onFocusStop: () => void;
+  onUpdateFocusList: (nextList: string[]) => void;
 }
 
 export const ServicesPage: React.FC<Props> = ({
@@ -18,14 +24,35 @@ export const ServicesPage: React.FC<Props> = ({
   config,
   selectedActions,
   onToggleAction,
-  onUpdateWhitelist
+  onUpdateWhitelist,
+  focus,
+  onFocusStart,
+  onFocusStop,
+  onUpdateFocusList
 }) => {
   const [newWhite, setNewWhite] = useState('');
   const [showClean, setShowClean] = useState(false);
   if (!report) return null;
 
-  const dirtyTargets = report.sealedTargets.filter((t) => !t.isClean);
-  const cleanTargets = report.sealedTargets.filter((t) => t.isClean);
+  const blockedTargets = report.sealedTargets.filter((t) => t.blocked);
+  // Only the ones actually running: something already switched off needs no blocking.
+  const openTargets = report.sealedTargets.filter((t) => !t.blocked && !t.isClean);
+  const dirtyTargets = blockedTargets.filter((t) => !t.isClean);
+  const cleanTargets = blockedTargets.filter((t) => t.isClean);
+  const focusList = config?.focusList ?? [];
+  const toggleFocus = (name: string) =>
+    onUpdateFocusList(focusList.includes(name) ? focusList.filter((n) => n !== name) : [...focusList, name]);
+
+  const candidate = (action: ActionItem, title: string, sub: string, note: string | undefined, idx: number) => (
+    <label key={action.id} className={`px-[18px] py-3 flex items-start gap-3.5 cursor-pointer hover:bg-hover ${idx > 0 ? 'border-t border-line' : ''} ${selectedActions.has(action.id) ? 'bg-hover' : ''}`}>
+      <input type="checkbox" checked={selectedActions.has(action.id)} onChange={() => onToggleAction(action)} aria-label={`选择：${action.title}`} className={`${checkbox} mt-0.5`} />
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold truncate">{title}</div>
+        <div className="text-[13px] text-mute">{sub}</div>
+        {note && <Mark kind="warn">{note}</Mark>}
+      </div>
+    </label>
+  );
 
   const addWhitelist = (name: string) => {
     const trimmed = name.trim();
@@ -45,7 +72,7 @@ export const ServicesPage: React.FC<Props> = ({
       <PageHead
         compact
         title={PAGE_LABEL.services}
-        desc={`找出偷偷占用资源的后台程序并拦住它们。某个程序占用超过 ${config?.handleLeakThreshold.toLocaleString() ?? 15000} 个系统句柄，或 CPU 突然高于 ${config?.cpuSpikeThresholdPct ?? 12}% 时，会在这里提醒你。`}
+        desc={`找出偷偷占用资源的后台程序并拦住它们。某个程序占用超过 ${config?.handleLeakThreshold.toLocaleString() ?? 15000} 个系统句柄，或 CPU 持续高于 ${config?.cpuSpikeThresholdPct ?? 12}% 时，会在这里提醒你。`}
       />
 
       {/* Live anomalies */}
@@ -96,9 +123,54 @@ export const ServicesPage: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* Sealed targets: rows that need action stay in view, clean ones fold into one summary row */}
+      <ProcessRanking
+        processes={report.processes}
+        focusList={focusList}
+        selectedActions={selectedActions}
+        onToggleAction={onToggleAction}
+        onToggleFocus={toggleFocus}
+      />
+
       <section>
-        <SectionTitle aside={`${cleanTargets.length} / ${report.sealedTargets.length} 个没再运行`}>已拦住的后台程序</SectionTitle>
+        <SectionTitle aside={focus.active ? `已暂停 ${focus.paused.length} 个进程` : `名单里 ${focusList.length} 个`}>专注模式</SectionTitle>
+        <div className={`${panel} px-[18px] py-3.5 flex flex-wrap items-center justify-between gap-3`}>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] text-mute">
+              玩游戏或赶工时，暂时冻结名单里的程序；结束后原样恢复，不会关掉它们。暂停期间这些程序没有响应。
+            </div>
+            <div className="mt-1.5 text-[13px]">
+              {focusList.length ? focusList.join('、') : '名单还是空的：在上面的排行里点“专注时暂停”。'}
+            </div>
+          </div>
+          {focus.active ? (
+            <button onClick={onFocusStop} className={btnSmall}>结束专注，全部恢复</button>
+          ) : (
+            <button onClick={onFocusStart} disabled={focusList.length === 0} className={btnSmall}>开始专注</button>
+          )}
+        </div>
+      </section>
+
+      {(report.apps.length > 0 || openTargets.length > 0) && (
+        <section>
+          <SectionTitle aside={`${report.apps.length + openTargets.length} 个`}>会自己在后台启动的程序 · 勾选后可拦住</SectionTitle>
+          <div className={`${panel} overflow-hidden`}>
+            {openTargets.map((t, i) => candidate(blockToAction(t), t.label, t.sideEffect, undefined, i))}
+            {report.apps.map((a, i) => {
+              const ways = [
+                a.serviceNames.length ? `${a.serviceNames.length} 个服务` : '',
+                a.taskNames.length ? `${a.taskNames.length} 个计划任务` : '',
+                a.startupIds.length ? `${a.startupIds.length} 个启动项` : ''
+              ].filter(Boolean).join('、');
+              const now = a.runningCount ? `正在运行 ${a.runningCount} 个进程，占用 ${fmtMb(a.memMb)}` : '当前没在运行';
+              return candidate(blockToAction(a), a.publisher && a.publisher !== a.label ? `${a.label} · ${a.publisher}` : a.label, `${now} · 靠 ${ways} 启动`, a.caution, i + openTargets.length);
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Blocked targets: rows that need action stay in view, clean ones fold into one summary row */}
+      {blockedTargets.length > 0 && <section>
+        <SectionTitle aside={`${cleanTargets.length} / ${blockedTargets.length} 个没再运行`}>已拦住的后台程序</SectionTitle>
         <div className={`${panel} overflow-hidden`}>
           {dirtyTargets.map((st, idx) => {
             const action: ActionItem = {
@@ -166,7 +238,7 @@ export const ServicesPage: React.FC<Props> = ({
             </>
           )}
         </div>
-      </section>
+      </section>}
 
       {/* Protected core + whitelist */}
       <section>

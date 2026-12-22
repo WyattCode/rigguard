@@ -3,6 +3,13 @@ import path from 'path';
 import os from 'os';
 import { UserConfig } from './types';
 
+/** An entry under an Explorer\StartupApproved key, the switch Task Manager itself uses. */
+export interface StartupRef {
+  hive: 'HKCU' | 'HKLM';
+  sub: 'Run' | 'Run32' | 'StartupFolder';
+  name: string;
+}
+
 export function getDataDir(): string {
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
   const dir = path.join(appData, 'iGuard');
@@ -47,8 +54,16 @@ export const DEFAULT_CONFIG: UserConfig = {
     'electron'
   ],
   handleLeakThreshold: 15000,
-  cpuSpikeThresholdPct: 12
+  cpuSpikeThresholdPct: 12,
+  guardEnabled: false,
+  launchAtLogin: false,
+  autoCleanWeekly: false,
+  lastAutoCleanAt: '',
+  focusList: [],
+  blockedKeys: []
 };
+
+const strings = (v: unknown): string[] | null => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null);
 
 export function loadUserConfig(): UserConfig {
   const cfgPath = path.join(getDataDir(), 'config.json');
@@ -69,7 +84,15 @@ export function loadUserConfig(): UserConfig {
         cpuSpikeThresholdPct:
           typeof parsed.cpuSpikeThresholdPct === 'number'
             ? parsed.cpuSpikeThresholdPct
-            : DEFAULT_CONFIG.cpuSpikeThresholdPct
+            : DEFAULT_CONFIG.cpuSpikeThresholdPct,
+        guardEnabled: parsed.guardEnabled === true,
+        launchAtLogin: parsed.launchAtLogin === true,
+        autoCleanWeekly: parsed.autoCleanWeekly === true,
+        lastAutoCleanAt: typeof parsed.lastAutoCleanAt === 'string' ? parsed.lastAutoCleanAt : '',
+        focusList: strings(parsed.focusList) ?? [],
+        // A config written before this field existed belongs to someone who has been relying on the
+        // built-in targets being watched, so keep watching them. New installs start with none.
+        blockedKeys: strings(parsed.blockedKeys) ?? SEALED_TARGET_DEFS.map((t) => t.key)
       };
     }
   } catch {
@@ -79,11 +102,49 @@ export function loadUserConfig(): UserConfig {
   return { ...DEFAULT_CONFIG };
 }
 
+/** Blocked programs discovered on this machine, kept beside the built-in list. */
+export function loadCustomTargets(): SealedTargetDef[] {
+  try {
+    const list = JSON.parse(fs.readFileSync(path.join(getDataDir(), 'targets.json'), 'utf8'));
+    return Array.isArray(list) ? (list as SealedTargetDef[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomTarget(def: SealedTargetDef): void {
+  const list = loadCustomTargets().filter((t) => t.key !== def.key);
+  list.push(def);
+  fs.writeFileSync(path.join(getDataDir(), 'targets.json'), JSON.stringify(list, null, 2), 'utf8');
+}
+
+export function allTargets(): SealedTargetDef[] {
+  return [...SEALED_TARGET_DEFS, ...loadCustomTargets()];
+}
+
+export function findTarget(key: string): SealedTargetDef | undefined {
+  return allTargets().find((t) => t.key === key);
+}
+
+export function setBlocked(key: string, blocked: boolean): void {
+  const cfg = loadUserConfig();
+  const next = cfg.blockedKeys.filter((k) => k !== key);
+  if (blocked) next.push(key);
+  saveUserConfig({ ...cfg, blockedKeys: next });
+}
+
 export function saveUserConfig(cfg: UserConfig): UserConfig {
   const cfgPath = path.join(getDataDir(), 'config.json');
   fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
   return cfg;
 }
+
+/**
+ * Remote access, input method, peripherals, fan and CPU scheduling. The pages promise these are left
+ * alone, so ending, pausing and switching them off is refused everywhere.
+ */
+const PROTECTED_PROGRAM_RE = /^(gameviewer.*|wetype_server|razerappengine|nvidia broadcast|amd3dvcachesvc|asusfancontrolservice)$/i;
+export const isProtectedProgram = (name: string) => PROTECTED_PROGRAM_RE.test(name);
 
 export interface SealedTargetDef {
   key: string;
@@ -95,6 +156,11 @@ export interface SealedTargetDef {
   taskFilters: string[];
   startupRunNames?: string[];
   uwpPaths?: string[];
+  /** Install folder of a discovered program; its processes are matched by path, not just name. */
+  folder?: string;
+  startupRefs?: StartupRef[];
+  /** StartupApproved bytes as they were before blocking, by entry name. */
+  startupPrevHex?: Record<string, string>;
   sideEffect: string;
   rollbackHint: string;
 }
