@@ -8,7 +8,7 @@ import {
   UserConfig
 } from './engine/types';
 
-export interface RigGuardApi {
+export interface IGuardApi {
   scan: () => Promise<SystemScanReport>;
   dailyClean: () => Promise<DailyCleanResult>;
   execute: (actions: ActionItem[]) => Promise<ExecuteResult>;
@@ -27,31 +27,31 @@ export interface RigGuardApi {
   quit: () => Promise<void>;
 }
 
-const api: RigGuardApi = {
-  scan: () => ipcRenderer.invoke('rigguard:scan'),
-  dailyClean: () => ipcRenderer.invoke('rigguard:daily-clean'),
-  execute: (actions) => ipcRenderer.invoke('rigguard:execute', actions),
-  listSnapshots: () => ipcRenderer.invoke('rigguard:list-snapshots'),
-  rollback: (snapshotId, actionIds) => ipcRenderer.invoke('rigguard:rollback', snapshotId, actionIds),
-  getConfig: () => ipcRenderer.invoke('rigguard:get-config'),
-  saveConfig: (cfg) => ipcRenderer.invoke('rigguard:save-config', cfg),
-  openSnapshotsDir: () => ipcRenderer.invoke('rigguard:open-snapshots-dir'),
-  winMinimize: () => ipcRenderer.invoke('rigguard:win-minimize'),
-  winToggleMaximize: () => ipcRenderer.invoke('rigguard:win-toggle-maximize'),
-  winIsMaximized: () => ipcRenderer.invoke('rigguard:win-is-maximized'),
-  winClose: () => ipcRenderer.invoke('rigguard:win-close'),
-  setZoom: (pct) => ipcRenderer.invoke('rigguard:set-zoom', pct),
+const api: IGuardApi = {
+  scan: () => ipcRenderer.invoke('iguard:scan'),
+  dailyClean: () => ipcRenderer.invoke('iguard:daily-clean'),
+  execute: (actions) => ipcRenderer.invoke('iguard:execute', actions),
+  listSnapshots: () => ipcRenderer.invoke('iguard:list-snapshots'),
+  rollback: (snapshotId, actionIds) => ipcRenderer.invoke('iguard:rollback', snapshotId, actionIds),
+  getConfig: () => ipcRenderer.invoke('iguard:get-config'),
+  saveConfig: (cfg) => ipcRenderer.invoke('iguard:save-config', cfg),
+  openSnapshotsDir: () => ipcRenderer.invoke('iguard:open-snapshots-dir'),
+  winMinimize: () => ipcRenderer.invoke('iguard:win-minimize'),
+  winToggleMaximize: () => ipcRenderer.invoke('iguard:win-toggle-maximize'),
+  winIsMaximized: () => ipcRenderer.invoke('iguard:win-is-maximized'),
+  winClose: () => ipcRenderer.invoke('iguard:win-close'),
+  setZoom: (pct) => ipcRenderer.invoke('iguard:set-zoom', pct),
   onZoomChanged: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, pct: number) => cb(pct);
-    ipcRenderer.on('rigguard:zoom-changed', listener);
-    return () => ipcRenderer.removeListener('rigguard:zoom-changed', listener);
+    ipcRenderer.on('iguard:zoom-changed', listener);
+    return () => ipcRenderer.removeListener('iguard:zoom-changed', listener);
   },
   onMaximizeChanged: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, maximized: boolean) => cb(maximized);
-    ipcRenderer.on('rigguard:maximize-changed', listener);
-    return () => ipcRenderer.removeListener('rigguard:maximize-changed', listener);
+    ipcRenderer.on('iguard:maximize-changed', listener);
+    return () => ipcRenderer.removeListener('iguard:maximize-changed', listener);
   },
-  quit: () => ipcRenderer.invoke('rigguard:quit')
+  quit: () => ipcRenderer.invoke('iguard:quit')
 };
 
-contextBridge.exposeInMainWorld('rigguard', api);
+contextBridge.exposeInMainWorld('iguard', api);

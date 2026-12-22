@@ -3,7 +3,7 @@ import path from 'path';
 import { getCacheCatalog } from './scanner';
 import { DailyCleanResult } from './types';
 
-const PROTECTED_NAME_RE = /gemini|antigravity|claude|codex|rigguard/i;
+const PROTECTED_NAME_RE = /gemini|antigravity|claude|codex|rigguard|iguard/i;
 
 function safeCleanDirectory(dirPath: string, minAgeMinutes: number): { deletedFiles: number; freedBytes: number } {
   let deletedFiles = 0;

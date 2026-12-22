@@ -5,7 +5,7 @@ import { UserConfig } from './types';
 
 export function getDataDir(): string {
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-  const dir = path.join(appData, 'RigGuard');
+  const dir = path.join(appData, 'iGuard');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -43,7 +43,7 @@ export const DEFAULT_CONFIG: UserConfig = {
     'System',
     'MsMpEng',
     'language_server',
-    'RigGuard',
+    'iGuard',
     'electron'
   ],
   handleLeakThreshold: 15000,
@@ -55,10 +55,13 @@ export function loadUserConfig(): UserConfig {
   try {
     if (fs.existsSync(cfgPath)) {
       const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Partial<UserConfig>;
+      const whitelist = Array.isArray(parsed.whitelistProcesses)
+        ? parsed.whitelistProcesses
+        : DEFAULT_CONFIG.whitelistProcesses;
       return {
-        whitelistProcesses: Array.isArray(parsed.whitelistProcesses)
-          ? parsed.whitelistProcesses
-          : DEFAULT_CONFIG.whitelistProcesses,
+        // A list saved as RigGuard must keep protecting the app under its new name. Renaming the
+        // entry (rather than adding one) leaves the user free to remove it afterwards.
+        whitelistProcesses: [...new Set(whitelist.map((name) => (name === 'RigGuard' ? 'iGuard' : name)))],
         handleLeakThreshold:
           typeof parsed.handleLeakThreshold === 'number'
             ? parsed.handleLeakThreshold

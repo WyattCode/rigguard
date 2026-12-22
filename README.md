@@ -1,4 +1,4 @@
-# RigGuard
+# iGuard
 
 On-demand Windows 11 performance auditor, guarded temp/cache cleaner, desktop stability tuner, and snapshot rollback utility built with **Electron + React + TypeScript + Tailwind CSS**.
 
@@ -11,7 +11,7 @@ On-demand Windows 11 performance auditor, guarded temp/cache cleaner, desktop st
   - Strictly separates **Safe Temp Cleanup** (`%TEMP%`, `CrashDumps`, `WER`) from **Protected Functional Caches** (Playwright, NuGet, `uv`, `pip`, NVIDIA `DXCache`, browser cache).
 - **Pre-Flight Snapshots & Single-UAC Execution**:
   - Displays a full pre-execution Diff confirmation modal before making any system change.
-  - Automatically writes a JSON backup snapshot and standalone `rollback.ps1` script to `%APPDATA%\RigGuard\snapshots\` before execution.
+  - Automatically writes a JSON backup snapshot and standalone `rollback.ps1` script to `%APPDATA%\iGuard\snapshots\` before execution.
   - Batches privileged operations into a single Windows UAC prompt and supports whole-snapshot or per-module independent rollback.
 - **Fluent Mica Zen UI**:
   - Windows 11 frosted graphite UI with a live dynamic SVG health ring, native-style toggle switches, scaled frameless window controls (`Ctrl + = / - / 0`), and a global **`Ctrl + K`** command palette.
@@ -24,4 +24,4 @@ npm run build
 npm run pack:portable
 ```
 
-The standalone portable build outputs to `release/win-unpacked/RigGuard.exe` (zero temp extraction, zero registry installation).
+The standalone portable build outputs to `release/win-unpacked/iGuard.exe` (zero temp extraction, zero registry installation).

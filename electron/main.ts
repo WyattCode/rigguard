@@ -6,11 +6,15 @@ import { runSystemScan } from './engine/scanner';
 import { runSafeDailyClean } from './engine/cleaner';
 import { executeActionPlan, listSnapshots, rollbackSnapshot } from './engine/executor';
 import { ActionItem, UserConfig } from './engine/types';
+import { migrateLegacyData } from './engine/migrate';
 
 // Strict single-instance lock so we never spawn duplicate Chromium instances
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
+} else {
+  // Only the instance holding the lock may copy, and it must do so before Chromium opens its storage.
+  migrateLegacyData();
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -21,7 +25,7 @@ const ZOOM_STEP = 0.1;
 function applyZoom(win: BrowserWindow, factor: number): number {
   const clamped = Math.round(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, factor)) * 100) / 100;
   win.webContents.setZoomFactor(clamped);
-  win.webContents.send('rigguard:zoom-changed', Math.round(clamped * 100));
+  win.webContents.send('iguard:zoom-changed', Math.round(clamped * 100));
   return Math.round(clamped * 100);
 }
 
@@ -36,7 +40,7 @@ function createWindow(): void {
     minWidth: 940,
     minHeight: 620,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#202020' : '#f3f3f3',
-    title: 'RigGuard — Windows 11 静谧护航',
+    title: 'iGuard',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     frame: false,
     autoHideMenuBar: true,
@@ -70,10 +74,10 @@ function createWindow(): void {
   });
 
   mainWindow.on('maximize', () => {
-    mainWindow?.webContents.send('rigguard:maximize-changed', true);
+    mainWindow?.webContents.send('iguard:maximize-changed', true);
   });
   mainWindow.on('unmaximize', () => {
-    mainWindow?.webContents.send('rigguard:maximize-changed', false);
+    mainWindow?.webContents.send('iguard:maximize-changed', false);
   });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -106,44 +110,44 @@ app.on('window-all-closed', () => {
 });
 
 function registerIpcHandlers(): void {
-  ipcMain.handle('rigguard:scan', async () => {
+  ipcMain.handle('iguard:scan', async () => {
     return await runSystemScan();
   });
 
-  ipcMain.handle('rigguard:daily-clean', async () => {
+  ipcMain.handle('iguard:daily-clean', async () => {
     return runSafeDailyClean();
   });
 
-  ipcMain.handle('rigguard:execute', async (_event, actions: ActionItem[]) => {
+  ipcMain.handle('iguard:execute', async (_event, actions: ActionItem[]) => {
     return await executeActionPlan(actions);
   });
 
-  ipcMain.handle('rigguard:list-snapshots', async () => {
+  ipcMain.handle('iguard:list-snapshots', async () => {
     return listSnapshots();
   });
 
-  ipcMain.handle('rigguard:rollback', async (_event, snapshotId: string, actionIds?: string[]) => {
+  ipcMain.handle('iguard:rollback', async (_event, snapshotId: string, actionIds?: string[]) => {
     return await rollbackSnapshot(snapshotId, actionIds);
   });
 
-  ipcMain.handle('rigguard:get-config', async () => {
+  ipcMain.handle('iguard:get-config', async () => {
     return loadUserConfig();
   });
 
-  ipcMain.handle('rigguard:save-config', async (_event, cfg: UserConfig) => {
+  ipcMain.handle('iguard:save-config', async (_event, cfg: UserConfig) => {
     return saveUserConfig(cfg);
   });
 
-  ipcMain.handle('rigguard:open-snapshots-dir', async () => {
+  ipcMain.handle('iguard:open-snapshots-dir', async () => {
     await shell.openPath(getSnapshotsDir());
     return true;
   });
 
-  ipcMain.handle('rigguard:win-minimize', () => {
+  ipcMain.handle('iguard:win-minimize', () => {
     mainWindow?.minimize();
   });
 
-  ipcMain.handle('rigguard:win-toggle-maximize', () => {
+  ipcMain.handle('iguard:win-toggle-maximize', () => {
     if (!mainWindow) return false;
     if (mainWindow.isMaximized()) {
       mainWindow.unmaximize();
@@ -153,20 +157,20 @@ function registerIpcHandlers(): void {
     return true;
   });
 
-  ipcMain.handle('rigguard:win-is-maximized', () => {
+  ipcMain.handle('iguard:win-is-maximized', () => {
     return mainWindow?.isMaximized() ?? false;
   });
 
-  ipcMain.handle('rigguard:win-close', () => {
+  ipcMain.handle('iguard:win-close', () => {
     mainWindow?.close();
   });
 
-  ipcMain.handle('rigguard:set-zoom', (_event, pct: number) => {
+  ipcMain.handle('iguard:set-zoom', (_event, pct: number) => {
     if (!mainWindow) return 100;
     return applyZoom(mainWindow, pct / 100);
   });
 
-  ipcMain.handle('rigguard:quit', () => {
+  ipcMain.handle('iguard:quit', () => {
     app.quit();
   });
 }

@@ -49,7 +49,7 @@ function Invoke-RgCleanDir {
   param([string]$Dir, [datetime]$Cutoff, [bool]$IsRoot)
   $allEmpty = $true
   foreach ($it in @(Get-ChildItem -LiteralPath $Dir -Force -ErrorAction SilentlyContinue)) {
-    if ($IsRoot -and $it.Name -match '(?i)gemini|antigravity|claude|codex|rigguard') { $allEmpty = $false; continue }
+    if ($IsRoot -and $it.Name -match '(?i)gemini|antigravity|claude|codex|rigguard|iguard') { $allEmpty = $false; continue }
     try {
       if ($it.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $allEmpty = $false; continue }
       if ($it.PSIsContainer) {
@@ -463,7 +463,7 @@ export async function executeActionPlan(actions: ActionItem[]): Promise<ExecuteR
   // 1. Always write standalone rollback.ps1 and snapshot.json BEFORE changing system state
   const rollbackBlocks = snapItems.map(buildRollbackPsForItem).filter(Boolean);
   const rollbackScriptPath = path.join(snapDir, 'rollback.ps1');
-  const rollbackScript = `\uFEFF[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n# RigGuard Auto-Generated Rollback Script (${snapshotId})\n${rollbackBlocks.join('\n\n')}\nWrite-Output "Rollback completed for ${snapshotId}."\n`;
+  const rollbackScript = `\uFEFF[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n# iGuard Auto-Generated Rollback Script (${snapshotId})\n${rollbackBlocks.join('\n\n')}\nWrite-Output "Rollback completed for ${snapshotId}."\n`;
   fs.writeFileSync(rollbackScriptPath, rollbackScript, 'utf8');
 
   const record: SnapshotRecord = {
@@ -549,7 +549,7 @@ try {
     ]
       .filter(Boolean)
       .join('\n\n');
-    const elev = await runPsElevated(mergedAdminPs, 'rigguard_exec');
+    const elev = await runPsElevated(mergedAdminPs, 'iguard_exec');
     if (elev.uacCancelled) {
       return {
         success: false,
@@ -614,7 +614,7 @@ export async function rollbackSnapshot(snapshotId: string, actionIds?: string[])
   }
 
   const psBlocks = targetItems.map(buildRollbackPsForItem).filter(Boolean);
-  const elev = await runPsElevated(psBlocks.join('\n\n'), 'rigguard_rollback');
+  const elev = await runPsElevated(psBlocks.join('\n\n'), 'iguard_rollback');
   if (elev.uacCancelled) {
     return { success: false, uacCancelled: true, logs: [], error: '已取消管理员确认，没有撤销。' };
   }

@@ -1,8 +1,9 @@
 {
-  "name": "rigguard",
+  "name": "iguard",
+  "productName": "iGuard",
   "version": "1.2.2",
   "author": "Wyatt",
-  "description": "RigGuard - On-demand Windows performance auditor, guarded cleaner, and snapshot rollback utility",
+  "description": "iGuard - On-demand Windows performance auditor, guarded cleaner, and snapshot rollback utility",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev:renderer": "vite",
@@ -33,7 +34,7 @@
   },
   "build": {
     "appId": "com.wyatt.rigguard",
-    "productName": "RigGuard",
+    "productName": "iGuard",
     "electronDist": "node_modules/electron/dist",
     "directories": {
       "output": "release"

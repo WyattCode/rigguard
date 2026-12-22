@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
-import type { RigGuardApi } from '../electron/preload';
+import type { IGuardApi } from '../electron/preload';
 
 declare global {
   interface Window {
-    rigguard: RigGuardApi;
+    iguard: IGuardApi;
   }
 }

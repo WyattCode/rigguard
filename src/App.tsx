@@ -96,7 +96,7 @@ export default function App() {
 
   const refreshSnapshots = useCallback(async () => {
     try {
-      setSnapshots(await window.rigguard.listSnapshots());
+      setSnapshots(await window.iguard.listSnapshots());
     } catch {
       // ignore
     }
@@ -106,9 +106,9 @@ export default function App() {
     setScanning(true);
     try {
       const [scanRes, cfgRes, snapRes] = await Promise.all([
-        window.rigguard.scan(),
-        window.rigguard.getConfig(),
-        window.rigguard.listSnapshots()
+        window.iguard.scan(),
+        window.iguard.getConfig(),
+        window.iguard.listSnapshots()
       ]);
       setReport(scanRes);
       setConfig(cfgRes);
@@ -127,9 +127,9 @@ export default function App() {
 
   // Sync zoom & maximize state from Electron main process
   useEffect(() => {
-    window.rigguard.winIsMaximized().then(setIsMaximized).catch(() => {});
-    const offZoom = window.rigguard.onZoomChanged(setZoomPct);
-    const offMax = window.rigguard.onMaximizeChanged(setIsMaximized);
+    window.iguard.winIsMaximized().then(setIsMaximized).catch(() => {});
+    const offZoom = window.iguard.onZoomChanged(setZoomPct);
+    const offMax = window.iguard.onMaximizeChanged(setIsMaximized);
     return () => {
       offZoom();
       offMax();
@@ -151,7 +151,7 @@ export default function App() {
   const handleDailyClean = useCallback(async () => {
     setDailyCleaning(true);
     try {
-      const res = await window.rigguard.dailyClean();
+      const res = await window.iguard.dailyClean();
       showToast(res.success ? 'success' : 'error', res.message);
       await runScan();
     } catch (e) {
@@ -175,7 +175,7 @@ export default function App() {
     if (list.length === 0) return;
     setExecuting(true);
     try {
-      const res = await window.rigguard.execute(list);
+      const res = await window.iguard.execute(list);
       setDiffModalOpen(false);
       if (res.success) {
         showToast('success', `已完成 ${list.length} 项更改，执行前已自动备份，可在「${PAGE_LABEL.rollback}」里撤销。正在重新检查…`);
@@ -195,7 +195,7 @@ export default function App() {
   const handleRollback = async (snapshotId: string, actionIds?: string[]) => {
     setRollingBackId(snapshotId);
     try {
-      const res = await window.rigguard.rollback(snapshotId, actionIds);
+      const res = await window.iguard.rollback(snapshotId, actionIds);
       if (res.success) {
         showToast('success', '已撤销所选更改，正在重新检查…');
         await runScan();
@@ -212,7 +212,7 @@ export default function App() {
 
   const handleUpdateWhitelist = async (nextList: string[]) => {
     if (!config) return;
-    const saved = await window.rigguard.saveConfig({ ...config, whitelistProcesses: nextList });
+    const saved = await window.iguard.saveConfig({ ...config, whitelistProcesses: nextList });
     setConfig(saved);
     showToast('success', '白名单已更新，正在重新检查…');
     await runScan();
@@ -299,16 +299,16 @@ export default function App() {
         keywords: 'folder snapshots dir 快照目录 备份 文件夹',
         category: '系统',
         icon: 'folder',
-        run: () => window.rigguard.openSnapshotsDir()
+        run: () => window.iguard.openSnapshotsDir()
       },
       {
         id: 'cmd_quit',
-        label: '退出 RigGuard',
+        label: '退出 iGuard',
         hint: '完全关闭，不会在后台留下任何进程',
         keywords: 'quit exit close 退出 关闭',
         category: '系统',
         icon: 'quit',
-        run: () => window.rigguard.quit()
+        run: () => window.iguard.quit()
       }
     ],
     [handleDailyClean, runScan, setThemePref]
@@ -355,7 +355,7 @@ export default function App() {
     <div className="h-screen flex flex-col bg-bg text-fg font-sans">
       {/* Frameless titlebar */}
       <header
-        onDoubleClick={() => window.rigguard.winToggleMaximize()}
+        onDoubleClick={() => window.iguard.winToggleMaximize()}
         className="app-drag h-9 shrink-0 pl-3.5 flex items-center justify-between gap-3 text-xs"
       >
         <div className="flex items-center gap-4 min-w-0">
@@ -365,7 +365,7 @@ export default function App() {
             title="回到概览"
           >
             <img src={appIcon} alt="" className="w-4 h-4 shrink-0" draggable={false} />
-            RigGuard
+            iGuard
           </button>
           <span className="text-mute truncate">
             {timeStr ? `${timeStr} 复检 · ${(report!.scanDurationMs / 1000).toFixed(1)} 秒` : '正在体检…'}
@@ -375,7 +375,7 @@ export default function App() {
         <div className="flex items-center h-full shrink-0">
           {zoomPct !== 100 && (
             <button
-              onClick={() => window.rigguard.setZoom(100)}
+              onClick={() => window.iguard.setZoom(100)}
               className="app-no-drag mr-2 px-2.5 h-6 rounded-[5px] border border-line2 text-fg tabular-nums cursor-pointer hover:bg-sel"
               title="点击或按 Ctrl+0 恢复 100% 缩放"
             >
@@ -399,7 +399,7 @@ export default function App() {
           </button>
           <div className="app-no-drag flex items-center h-full">
             <button
-              onClick={() => window.rigguard.winMinimize()}
+              onClick={() => window.iguard.winMinimize()}
               className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-sel transition cursor-pointer"
               title="最小化"
               aria-label="最小化"
@@ -407,7 +407,7 @@ export default function App() {
               <Minus className="w-3.5 h-3.5" />
             </button>
             <button
-              onClick={() => window.rigguard.winToggleMaximize()}
+              onClick={() => window.iguard.winToggleMaximize()}
               className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-sel transition cursor-pointer"
               title={isMaximized ? '向下还原' : '最大化'}
               aria-label={isMaximized ? '向下还原' : '最大化'}
@@ -415,7 +415,7 @@ export default function App() {
               {isMaximized ? <Copy className="w-3 h-3" /> : <Square className="w-3 h-3" />}
             </button>
             <button
-              onClick={() => window.rigguard.winClose()}
+              onClick={() => window.iguard.winClose()}
               className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-[#e81123] hover:text-white transition cursor-pointer"
               title="关闭并彻底退出（0 常驻）"
               aria-label="关闭"
@@ -509,7 +509,7 @@ export default function App() {
                 snapshots={snapshots}
                 rollingBackId={rollingBackId}
                 onRollback={handleRollback}
-                onOpenFolder={() => window.rigguard.openSnapshotsDir()}
+                onOpenFolder={() => window.iguard.openSnapshotsDir()}
               />
             )}
               </div>

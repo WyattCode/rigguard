@@ -3,12 +3,13 @@ import { useCallback, useEffect, useState } from 'react';
 /** 'system' follows the OS light/dark setting (the default). */
 export type ThemePref = 'system' | 'light' | 'dark';
 
-const KEY = 'rigguard.theme';
+const KEY = 'iguard.theme';
+const LEGACY_KEY = 'rigguard.theme';
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 export function readThemePref(): ThemePref {
   try {
-    const v = window.localStorage.getItem(KEY);
+    const v = window.localStorage.getItem(KEY) ?? window.localStorage.getItem(LEGACY_KEY);
     return v === 'light' || v === 'dark' ? v : 'system';
   } catch {
     return 'system';
@@ -46,8 +47,10 @@ export function useTheme() {
 
   const setPref = useCallback((next: ThemePref) => {
     try {
-      if (next === 'system') window.localStorage.removeItem(KEY);
-      else window.localStorage.setItem(KEY, next);
+      if (next === 'system') {
+        window.localStorage.removeItem(KEY);
+        window.localStorage.removeItem(LEGACY_KEY);
+      } else window.localStorage.setItem(KEY, next);
     } catch {
       // storage unavailable: the choice still applies for this session
     }
