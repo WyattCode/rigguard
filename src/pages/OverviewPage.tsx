@@ -78,14 +78,14 @@ export const OverviewPage: React.FC<Props> = ({
   if (busy) {
     tone = 'busy';
     headline = scanning && report ? '正在重新体检…' : '正在体检…';
-  } else if (loud) {
+  } else if (anomalies.length > 0) {
     tone = 'warn';
-    headline = '有项目需要处理';
+    headline = `有 ${anomalies.length} 项需要${loud ? '处理' : '注意'}`;
   }
 
   const detailParts: string[] = [];
   if (!busy) {
-    detailParts.push(anomalies.length > 0 ? `有 ${anomalies.length} 项需要注意` : '没有需要注意的项');
+    if (anomalies.length === 0) detailParts.push('没有需要注意的项');
     if (hw) detailParts.push(`电源计划：${hw.powerSchemeName}${hw.isBalancedPlan ? '（已锁定）' : ''}`);
     detailParts.push(`上次体检 ${new Date(report!.timestamp).toLocaleTimeString('zh-CN', { hour12: false }).slice(0, 5)}（${(report!.scanDurationMs / 1000).toFixed(1)} 秒）`);
   } else {
@@ -144,7 +144,7 @@ export const OverviewPage: React.FC<Props> = ({
           label="健康分"
           value={String(score)}
           unit="/ 100"
-          sub={score >= 90 ? '各项指标都正常' : score >= 75 ? '有少量可优化项' : '建议先处理下方的项目'}
+          sub={loud || score < 75 ? '建议先处理下方的项目' : score < 100 ? '有少量可优化项' : '各项指标都正常'}
         >
           <div className="mt-2.5 h-1 rounded-sm bg-track" role="img" aria-label={`健康分 ${score}，满分 100`}>
             <div className={`h-full rounded-sm ${loud ? 'bg-warn' : 'bg-accent'}`} style={{ width: `${score}%` }} />
