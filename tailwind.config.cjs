@@ -7,6 +7,7 @@ module.exports = {
     extend: {
       // Semantic tokens: values live in src/index.css and flip with the theme.
       colors: {
+        win: c('win'),
         bg: c('bg'),
         card: c('card'),
         sel: c('sel'),
@@ -16,6 +17,7 @@ module.exports = {
         fg: c('fg'),
         mute: c('mute'),
         accent: c('accent'),
+        tint: c('tint'),
         onaccent: c('onaccent'),
         ok: c('ok'),
         okbg: c('okbg'),
@@ -25,9 +27,11 @@ module.exports = {
       },
       boxShadow: {
         pop: 'var(--shadow-pop)',
-        bar: 'var(--shadow-bar)'
+        bar: 'var(--shadow-bar)',
+        card: 'var(--shadow-card)'
       },
       fontFamily: {
+        display: ['"Segoe UI Variable Display"', '"Segoe UI"', '"Microsoft YaHei UI"', 'system-ui', 'sans-serif'],
         sans: ['"Segoe UI Variable Text"', '"Segoe UI"', '"Microsoft YaHei UI"', 'system-ui', 'sans-serif'],
         mono: ['"Cascadia Mono"', 'Consolas', '"Microsoft YaHei UI"', 'monospace']
       }

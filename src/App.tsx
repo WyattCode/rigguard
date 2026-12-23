@@ -1,30 +1,8 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import {
-  CheckCircle2,
-  AlertCircle,
-  X,
-  Minus,
-  Square,
-  Copy,
-  Home,
-  ShieldCheck,
-  Trash2,
-  SlidersHorizontal,
-  RotateCcw,
-  Monitor,
-  Sun,
-  Moon,
-  Power,
-  Settings
-} from 'lucide-react';
-import type {
-  ActionItem,
-  FocusState,
-  SnapshotRecord,
-  SystemScanReport,
-  UserConfig
-} from '../electron/engine/types';
-import { OverviewPage } from './pages/OverviewPage';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { CheckCircle2, AlertCircle, X, Minus, Square, Copy, Home, ChevronLeft, LayoutGrid, RotateCcw, Settings } from 'lucide-react';
+import type { ActionItem, FocusState, SnapshotRecord, SystemScanReport, UserConfig } from '../electron/engine/types';
+import { HomePage, type Run } from './pages/HomePage';
+import { ToolboxPage } from './pages/ToolboxPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { TempCachePage } from './pages/TempCachePage';
 import { TuningPage } from './pages/TuningPage';
@@ -33,48 +11,27 @@ import { StartupPage } from './pages/StartupPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { DiffConfirmModal } from './components/DiffConfirmModal';
 import { CommandPalette, CommandEntry } from './components/CommandPalette';
-import { btnPrimary } from './components/ui';
-import { useTheme, THEME_LABEL, THEME_ORDER, type ThemePref } from './theme';
-import { PAGE_LABEL, PAGE_PURPOSE, ADMIN_ONE, ADMIN_NONE } from './lib/labels';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { btnGhost, btnPrimary } from './components/ui';
+import { useTheme, THEME_LABEL, THEME_ORDER } from './theme';
+import { PAGE_LABEL, PAGE_PURPOSE, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
+import { diagnose, planOf } from './lib/diagnose';
 import appIcon from './assets/icon.png';
 
-export type NavPage = 'overview' | 'services' | 'startup' | 'temp' | 'tuning' | 'rollback' | 'settings';
-
-export function computeHealthScore(report: SystemScanReport | null): number {
-  if (!report) return 100;
-  let score = 100;
-  for (const an of report.anomalies) {
-    score -= an.severity === 'high' ? 14 : 6;
-  }
-  const unoptimizedTunings = report.tunings.filter((t) => !t.isOptimized).length;
-  score -= unoptimizedTunings * 4;
-  const safeMb = report.caches
-    .filter((c) => c.tier === 'safe' && !c.requiresAdmin)
-    .reduce((a, b) => a + b.sizeMb, 0);
-  if (safeMb > 500) score -= 5;
-  else if (safeMb > 150) score -= 2;
-  if (report.hardware.dpcPct > 2) score -= 8;
-  for (const al of report.alerts) score -= al.severity === 'high' ? 14 : 6;
-  return Math.max(40, Math.min(100, score));
-}
-
-interface NavEntry {
-  id: NavPage;
-  label: string;
-  icon: React.ReactNode;
-  badge?: string;
-  warn?: boolean;
-}
-
-const THEME_ICON: Record<ThemePref, React.ReactNode> = {
-  system: <Monitor className="w-3.5 h-3.5" />,
-  light: <Sun className="w-3.5 h-3.5" />,
-  dark: <Moon className="w-3.5 h-3.5" />
-};
+export type NavPage = PageId;
 
 export default function App() {
-  const { pref: themePref, setPref: setThemePref, cycle: cycleTheme } = useTheme();
+  const { pref: themePref, setPref: setThemePref } = useTheme();
   const [page, setPage] = useState<NavPage>('overview');
+  /** The home page only shows a verdict after the user asked for a check. */
+  const [checked, setChecked] = useState(false);
+  const [run, setRun] = useState<Run | null>(null);
+  const [unticked, setUnticked] = useState<Set<string>>(new Set());
+  const [clean, setClean] = useState(false);
+  const [scanFailed, setScanFailed] = useState(false);
+  const [restartAsked, setRestartAsked] = useState(false);
+  /** A ref, so commands built earlier still see that a run is in progress. */
+  const working = useRef(false);
   const [report, setReport] = useState<SystemScanReport | null>(null);
   const [config, setConfig] = useState<UserConfig | null>(null);
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
@@ -109,28 +66,36 @@ export default function App() {
     }
   }, []);
 
-  const runScan = useCallback(async () => {
+  const runScan = useCallback(async (): Promise<SystemScanReport | null> => {
     setScanning(true);
+    setScanFailed(false);
     try {
-      const [scanRes, cfgRes, snapRes] = await Promise.all([
-        window.iguard.scan(),
-        window.iguard.getConfig(),
-        window.iguard.listSnapshots()
-      ]);
+      const [scanRes, cfgRes, snapRes] = await Promise.all([window.iguard.scan(), window.iguard.getConfig(), window.iguard.listSnapshots()]);
       setReport(scanRes);
       setConfig(cfgRes);
       setSnapshots(snapRes);
       setSelectedActions(new Map());
+      return scanRes;
     } catch (e) {
+      setScanFailed(true);
       showToast('error', `体检失败：${e instanceof Error ? e.message : String(e)}`);
+      return null;
     } finally {
       setScanning(false);
     }
   }, [showToast]);
 
+  // Opening the app only reads the settings and past changes; checking the computer is the user's call.
   useEffect(() => {
-    runScan();
-  }, [runScan]);
+    window.iguard.getConfig().then(setConfig).catch(() => {});
+    refreshSnapshots();
+  }, [refreshSnapshots]);
+
+  // The tool pages and the before/after figures need a report, so read one when they are opened.
+  const needsReport = TOOL_PAGES.includes(page) || page === 'rollback';
+  useEffect(() => {
+    if (needsReport && !report && !scanning && !scanFailed) runScan();
+  }, [needsReport, report, scanning, scanFailed, runScan]);
 
   // Sync zoom & maximize state from Electron main process
   useEffect(() => {
@@ -214,21 +179,95 @@ export default function App() {
     setRollingBackId(snapshotId);
     try {
       const res = await window.iguard.rollback(snapshotId, actionIds);
-      if (res.success) {
-        showToast('success', '已撤销所选更改，正在重新检查…');
-        await runScan();
-      } else {
-        showToast('error', res.error || '没有撤销成功');
-        // Per-user switches are restored before the administrator prompt, so refresh anyway.
-        await runScan();
-      }
+      if (res.success) showToast('success', '已撤销所选更改，正在重新检查…');
+      else showToast('error', res.error || '没有撤销成功');
+      // Per-user switches are restored before the administrator prompt, so refresh either way.
+      await runScan();
+      return res.success;
     } catch (e) {
       showToast('error', `撤销失败：${e instanceof Error ? e.message : String(e)}`);
+      return false;
     } finally {
       setRollingBackId(null);
       await refreshSnapshots();
     }
   };
+
+  const startCheck = () => {
+    if (working.current) return;
+    setRun(null);
+    setUnticked(new Set());
+    setClean(false);
+    setChecked(true);
+    runScan().then((r) => {
+      if (!r) setChecked(false);
+    });
+  };
+
+  /** The home page's one button: carry out the ticked plan, check again, show what changed. */
+  const executePlan = async () => {
+    if (!report || run || executing) return;
+    const d = diagnose(report);
+    const plan = planOf(d, unticked, clean);
+    if (plan.actions.length === 0) return;
+    const started: Run = { before: report, groups: plan.groups, cleaned: clean && d.cleanActions.length > 0, step: 'backup' };
+    working.current = true;
+    setRun(started);
+    setExecuting(true);
+    const off = window.iguard.onExecStep((step) => setRun((r) => (r ? { ...r, step } : r)));
+    let result: NonNullable<Run['result']>;
+    try {
+      const res = await window.iguard.execute(plan.actions);
+      result = {
+        snapshotId: res.snapshotId,
+        error: res.success
+          ? undefined
+          : res.uacCancelled
+            ? '你在 Windows 的确认框里点了「否」，需要管理员权限的部分没有执行。可以重新体检后再试。'
+            : res.error || '有一部分没有执行成功。'
+      };
+    } catch (e) {
+      result = { error: `执行时出错：${e instanceof Error ? e.message : String(e)}` };
+    } finally {
+      off();
+    }
+    setRun((r) => (r ? { ...r, step: 'done' } : r));
+    const after = await runScan();
+    working.current = false;
+    setExecuting(false);
+    if (!after) {
+      // Without a second check there is nothing honest to compare.
+      setRun(null);
+      setChecked(false);
+      showToast('error', '处理已经执行，但没能重新检查。请到「更改记录」核对。');
+      return;
+    }
+    setRun((r) => (r ? { ...r, result } : r));
+  };
+
+  const finishRun = () => {
+    setRun(null);
+    setChecked(false);
+  };
+
+  const undoRun = async (snapshotId: string) => {
+    if (await handleRollback(snapshotId)) finishRun();
+  };
+
+  const restart = async () => {
+    setRestartAsked(false);
+    await window.iguard.restart();
+  };
+
+  const tick = (ids: string[], on: boolean) =>
+    setUnticked((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
 
   const saveSettings = async (patch: Partial<UserConfig>) => {
     if (!config) return;
@@ -284,7 +323,19 @@ export default function App() {
         keywords: 'scan refresh 体检 检查 刷新 扫描 句柄',
         category: '快捷操作',
         icon: 'scan',
-        run: () => runScan()
+        run: () => {
+          setPage('overview');
+          startCheck();
+        }
+      },
+      {
+        id: 'cmd_nav_toolbox',
+        label: `前往：${PAGE_LABEL.toolbox}`,
+        hint: PAGE_PURPOSE.toolbox,
+        keywords: 'toolbox tools 工具 工具箱',
+        category: '页面跳转',
+        icon: 'sliders',
+        run: () => setPage('toolbox')
       },
       {
         id: 'cmd_nav_overview',
@@ -380,71 +431,31 @@ export default function App() {
     [handleDailyClean, runScan, setThemePref]
   );
 
-  const score = computeHealthScore(report);
   const actionList = Array.from(selectedActions.values());
-
-  const safeTempMb = report
-    ? report.caches.filter((c) => c.tier === 'safe' && !c.requiresAdmin).reduce((a, b) => a + b.sizeMb, 0)
-    : 0;
-  const snapCount = snapshots.length;
-
-  const navItems: NavEntry[] = [
-    { id: 'overview', label: PAGE_LABEL.overview, icon: <Home className="w-[18px] h-[18px]" /> },
-    {
-      id: 'services',
-      label: PAGE_LABEL.services,
-      icon: <ShieldCheck className="w-[18px] h-[18px]" />,
-      badge: report && report.anomalies.length > 0 ? `▲ ${report.anomalies.length}` : undefined,
-      warn: true
-    },
-    {
-      id: 'startup',
-      label: PAGE_LABEL.startup,
-      icon: <Power className="w-[18px] h-[18px]" />,
-      badge: report ? String(report.startup.filter((i) => i.enabled).length) : undefined
-    },
-    {
-      id: 'temp',
-      label: PAGE_LABEL.temp,
-      icon: <Trash2 className="w-[18px] h-[18px]" />,
-      badge: report ? `${safeTempMb.toFixed(0)} MB` : undefined
-    },
-    { id: 'tuning', label: PAGE_LABEL.tuning, icon: <SlidersHorizontal className="w-[18px] h-[18px]" /> },
-    {
-      id: 'rollback',
-      label: PAGE_LABEL.rollback,
-      icon: <RotateCcw className="w-[18px] h-[18px]" />,
-      badge: snapCount > 0 ? String(snapCount) : undefined
-    },
-    { id: 'settings', label: PAGE_LABEL.settings, icon: <Settings className="w-[18px] h-[18px]" /> }
-  ];
   const resident = Boolean(config?.guardEnabled) || focus.active;
+  const inTools = TOOL_PAGES.includes(page);
+  const showQueue = inTools && actionList.length > 0;
 
-  const hw = report?.hardware;
-  const timeStr = report ? new Date(report.timestamp).toLocaleTimeString('zh-CN', { hour12: false }) : null;
-  const showQueue = page === 'overview' || actionList.length > 0;
-  const nextTheme = THEME_ORDER[(THEME_ORDER.indexOf(themePref) + 1) % THEME_ORDER.length];
+  const navItem = (id: NavPage, icon: React.ReactNode, active: boolean) => (
+    <button
+      onClick={() => setPage(id)}
+      aria-current={active ? 'page' : undefined}
+      className={`relative flex items-center gap-3 h-10 px-3 rounded-md text-left text-sm transition cursor-pointer ${active ? 'bg-sel font-semibold' : 'hover:bg-sel/70'}`}
+    >
+      {active && <span className="absolute left-0 top-3 bottom-3 w-[3px] rounded-sm bg-accent" aria-hidden="true" />}
+      {icon}
+      {PAGE_LABEL[id]}
+    </button>
+  );
 
   return (
-    <div className="h-screen flex flex-col bg-bg text-fg font-sans">
+    <div className="h-screen flex flex-col bg-win text-fg font-sans">
       {/* Frameless titlebar */}
-      <header
-        onDoubleClick={() => window.iguard.winToggleMaximize()}
-        className="app-drag h-9 shrink-0 pl-3.5 flex items-center justify-between gap-3 text-xs"
-      >
-        <div className="flex items-center gap-4 min-w-0">
-          <button
-            onClick={() => setPage('overview')}
-            className="app-no-drag inline-flex items-center gap-2 cursor-pointer"
-            title="回到概览"
-          >
-            <img src={appIcon} alt="" className="w-4 h-4 shrink-0" draggable={false} />
-            iGuard
-          </button>
-          <span className="text-mute truncate">
-            {timeStr ? `${timeStr} 复检 · ${(report!.scanDurationMs / 1000).toFixed(1)} 秒` : '正在体检…'}
-          </span>
-        </div>
+      <header onDoubleClick={() => window.iguard.winToggleMaximize()} className="app-drag h-10 shrink-0 pl-4 flex items-center justify-between gap-3 text-xs">
+        <span className="inline-flex items-center gap-2">
+          <img src={appIcon} alt="" className="w-4 h-4 shrink-0" draggable={false} />
+          iGuard
+        </span>
 
         <div className="flex items-center h-full shrink-0">
           {zoomPct !== 100 && (
@@ -456,21 +467,6 @@ export default function App() {
               {zoomPct}% ↺
             </button>
           )}
-          <button
-            onClick={() => setPaletteOpen(true)}
-            className="app-no-drag mr-2 hidden sm:inline-flex items-center h-6 px-2.5 rounded-[5px] border border-line2 text-mute hover:text-fg hover:bg-sel transition cursor-pointer"
-          >
-            Ctrl K · 搜索功能
-          </button>
-          <button
-            onClick={cycleTheme}
-            className="app-no-drag mr-2 inline-flex items-center gap-1.5 h-6 px-2.5 rounded-[5px] border border-line2 text-mute hover:text-fg hover:bg-sel transition cursor-pointer"
-            title={`外观：${THEME_LABEL[themePref]}（点击切换为${THEME_LABEL[nextTheme]}）`}
-            aria-label={`外观：${THEME_LABEL[themePref]}，点击切换为${THEME_LABEL[nextTheme]}`}
-          >
-            {THEME_ICON[themePref]}
-            {THEME_LABEL[themePref]}
-          </button>
           <div className="app-no-drag flex items-center h-full">
             <button
               onClick={() => window.iguard.winMinimize()}
@@ -502,127 +498,115 @@ export default function App() {
 
       <div className="flex-1 min-h-0 flex">
         {/* Left navigation */}
-        <nav aria-label="主导航" className="w-60 shrink-0 px-2.5 py-1.5 flex flex-col gap-0.5">
-          {navItems.map((item) => {
-            const active = page === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setPage(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`relative flex items-center gap-3 px-3 py-2.5 rounded-md text-left text-sm transition cursor-pointer ${
-                  active ? 'bg-sel' : 'hover:bg-sel/70'
-                }`}
-              >
-                {active && <span className="absolute left-0 top-[11px] bottom-[11px] w-[3px] rounded-sm bg-accent" aria-hidden="true" />}
-                {item.icon}
-                <span className="flex-1">{item.label}</span>
-                {item.badge && (
-                  <span className={`text-xs font-normal tabular-nums ${item.warn ? 'text-warn font-semibold' : 'text-mute'}`}>
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-          <div className="mt-auto px-3 py-3 text-xs text-mute leading-[1.7]">
-            {hw ? (
-              <>
-                <div className="truncate" title={hw.cpuName}>
-                  {hw.cpuName}
-                </div>
-                <div className="truncate" title={hw.gpuName}>
-                  {hw.gpuName}
-                </div>
-                <div className="tabular-nums">DPC {hw.dpcPct}% · 开机 {hw.uptimeHours} h</div>
-                <div className="tabular-nums">空闲内存 {hw.freeRamGb} GB</div>
-              </>
-            ) : (
-              <div>读取硬件基线…</div>
-            )}
-            <div>{focus.active ? '专注模式中' : config?.guardEnabled ? '后台守护已开启 · 关窗进托盘' : '无后台常驻 · 关窗即退'}</div>
+        <nav aria-label="主导航" className="w-[184px] shrink-0 px-2 py-2 flex flex-col gap-0.5">
+          {navItem('overview', <Home className="w-[18px] h-[18px]" />, page === 'overview')}
+          {navItem('toolbox', <LayoutGrid className="w-[18px] h-[18px]" />, page === 'toolbox' || inTools)}
+          {navItem('rollback', <RotateCcw className="w-[18px] h-[18px]" />, page === 'rollback')}
+          <div className="mt-auto flex flex-col gap-0.5">
+            {focus.active && <span className="px-3 pb-1 text-xs text-warn">专注模式中</span>}
+            {navItem('settings', <Settings className="w-[18px] h-[18px]" />, page === 'settings')}
           </div>
         </nav>
 
         {/* Content */}
-        <div className="flex-1 min-w-0 flex flex-col">
-          <main className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable] pl-[22px] pr-[30px] pb-4">
-            <div className="max-w-[1070px] min-h-full flex flex-col">
-              <div className="flex-1">
-            {page === 'overview' && (
-              <OverviewPage
-                report={report}
-                snapshots={snapshots}
-                scanning={scanning}
-                dailyCleaning={dailyCleaning}
-                score={score}
-                selectedActions={selectedActions}
-                onToggleAction={handleToggleAction}
-                onScan={runScan}
-                onDailyClean={handleDailyClean}
-                onNavigate={setPage}
-                onResetHistory={handleResetHistory}
-              />
-            )}
-            {page === 'startup' && (
-              <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
-            )}
-            {page === 'settings' && <SettingsPage config={config} onChange={saveSettings} />}
-            {page === 'services' && (
-              <ServicesPage
-                report={report}
-                config={config}
-                selectedActions={selectedActions}
-                onToggleAction={handleToggleAction}
-                onUpdateWhitelist={handleUpdateWhitelist}
-                focus={focus}
-                onFocusStart={handleFocusStart}
-                onFocusStop={handleFocusStop}
-                onUpdateFocusList={(focusList) => saveSettings({ focusList })}
-              />
-            )}
-            {page === 'temp' && (
-              <TempCachePage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
-            )}
-            {page === 'tuning' && (
-              <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />
-            )}
-            {page === 'rollback' && (
-              <RollbackPage
-                snapshots={snapshots}
-                rollingBackId={rollingBackId}
-                onRollback={handleRollback}
-                onOpenFolder={() => window.iguard.openSnapshotsDir()}
-              />
-            )}
-              </div>
-
-              {/* Queue bar: always on the overview, elsewhere only once something is selected.
-                  Sticky inside the scroll area so it shares the exact content width. */}
-          {showQueue && (
-            <div className="sticky bottom-4 z-10 mt-3 bg-card border border-line rounded-lg shadow-bar pl-[18px] pr-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13px] text-mute">
-                已选 <b className="text-fg tabular-nums">{actionList.length}</b> 项 ·{' '}
-                {actionList.length === 0
-                  ? '勾选要处理的项目；执行前会先自动备份'
-                  : `${actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE} · 执行前自动备份`}
-              </span>
-              <div className="flex items-center gap-2">
-                {actionList.length > 0 && (
-                  <button onClick={() => setSelectedActions(new Map())} className="px-3 h-8 text-[13px] text-mute hover:text-fg cursor-pointer">
-                    清空
+        <div className="flex-1 min-w-0 flex flex-col bg-bg border-l border-t border-line rounded-tl-[10px] overflow-hidden">
+          <main className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable] pl-10 pr-[30px] pb-4">
+            <div className="max-w-[1000px] min-h-full mx-auto flex flex-col">
+              <div className="flex-1 flex flex-col">
+                {inTools && (
+                  <button
+                    onClick={() => setPage('toolbox')}
+                    className="self-start mt-3 -ml-1 inline-flex items-center gap-1 h-8 px-1 text-[13px] text-mute hover:text-fg cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                    {PAGE_LABEL.toolbox}
                   </button>
                 )}
-                <button
-                  onClick={() => setDiffModalOpen(true)}
-                  disabled={actionList.length === 0}
-                  className={`${btnPrimary} !h-8 !px-4 !text-[13px]`}
-                >
-                  查看更改并执行
-                </button>
+                {inTools && !report && (
+                  <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center" role="status">
+                    <p className="text-base">{scanFailed ? '没能读到电脑的状态' : '正在读取电脑状态，约 10 秒…'}</p>
+                    {scanFailed && (
+                      <button onClick={() => runScan()} className={btnGhost}>
+                        再试一次
+                      </button>
+                    )}
+                  </div>
+                )}
+                {page === 'overview' && (
+                  <HomePage
+                    report={checked ? report : null}
+                    scanning={checked && scanning}
+                    run={run}
+                    snapshots={snapshots}
+                    undoing={rollingBackId !== null}
+                    unticked={unticked}
+                    clean={clean}
+                    onTick={tick}
+                    onClean={setClean}
+                    onCheck={startCheck}
+                    onExecute={executePlan}
+                    onUndo={undoRun}
+                    onDone={finishRun}
+                    onRestart={() => setRestartAsked(true)}
+                    onOpen={setPage}
+                  />
+                )}
+                {page === 'toolbox' && <ToolboxPage report={report} onOpen={setPage} />}
+                {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
+                {page === 'settings' && <SettingsPage config={config} onChange={saveSettings} theme={themePref} onTheme={setThemePref} />}
+                {page === 'services' && (
+                  <ServicesPage
+                    report={report}
+                    config={config}
+                    selectedActions={selectedActions}
+                    onToggleAction={handleToggleAction}
+                    onUpdateWhitelist={handleUpdateWhitelist}
+                    focus={focus}
+                    onFocusStart={handleFocusStart}
+                    onFocusStop={handleFocusStop}
+                    onUpdateFocusList={(focusList) => saveSettings({ focusList })}
+                  />
+                )}
+                {page === 'temp' && (
+                  <TempCachePage
+                    report={report}
+                    selectedActions={selectedActions}
+                    onToggleAction={handleToggleAction}
+                    onDailyClean={handleDailyClean}
+                    cleaning={dailyCleaning}
+                  />
+                )}
+                {page === 'tuning' && <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
+                {page === 'rollback' && (
+                  <RollbackPage
+                    snapshots={snapshots}
+                    history={report?.history ?? []}
+                    rollingBackId={rollingBackId}
+                    onRollback={handleRollback}
+                    onResetHistory={handleResetHistory}
+                    onOpenFolder={() => window.iguard.openSnapshotsDir()}
+                  />
+                )}
               </div>
-            </div>
-          )}
+
+              {/* Queue bar for the tool pages, once something is selected.
+                  Sticky inside the scroll area so it shares the exact content width. */}
+              {showQueue && (
+                <div className="sticky bottom-4 z-10 mt-3 bg-card border border-line rounded-[10px] shadow-bar pl-[18px] pr-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-[13px] text-mute">
+                    已选 <b className="text-fg tabular-nums">{actionList.length}</b> 项 ·{' '}
+                    {actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE} · 执行前自动备份
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setSelectedActions(new Map())} className="px-3 h-8 text-[13px] text-mute hover:text-fg cursor-pointer">
+                      清空
+                    </button>
+                    <button onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)} className={`${btnPrimary} !h-8 !px-4 !text-[13px]`}>
+                      查看更改并执行
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </main>
         </div>
@@ -656,6 +640,14 @@ export default function App() {
         executing={executing}
         onCancel={() => setDiffModalOpen(false)}
         onConfirm={handleConfirmExecute}
+      />
+      <ConfirmDialog
+        open={restartAsked}
+        title="现在重启电脑？"
+        text="请先保存正在编辑的文件。点「重启」后 5 秒开始重启。"
+        confirm="重启"
+        onCancel={() => setRestartAsked(false)}
+        onConfirm={restart}
       />
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
     </div>

@@ -1,18 +1,21 @@
 import React from 'react';
 import type { ActionItem, CacheItem, SystemScanReport } from '../../electron/engine/types';
 import { PAGE_LABEL } from '../lib/labels';
+import { cacheToAction } from '../lib/actions';
 import { SpaceAnalysis } from '../components/SpaceAnalysis';
-import { PageHead, SectionTitle, Mark, checkbox, panel } from '../components/ui';
+import { PageHead, SectionTitle, Mark, btnSmall, checkbox, panel } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
+  onDailyClean: () => void;
+  cleaning: boolean;
 }
 
 const fmtSize = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`);
 
-export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onToggleAction }) => {
+export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onToggleAction, onDailyClean, cleaning }) => {
   if (!report) return null;
 
   const safeCaches = report.caches.filter((c) => c.tier === 'safe');
@@ -23,18 +26,8 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
   const safeUac = safeTotal - safeNoUac;
   const protectedTotal = protectedCaches.reduce((a, c) => a + c.sizeMb, 0);
 
-  const makeCacheAction = (c: CacheItem): ActionItem => ({
-    id: `cache_${c.id}`,
-    kind: 'clean_cache',
-    title: `清理 ${c.name} (${c.sizeMb} MB)`,
-    impactNote: c.riskNote,
-    rollbackNote: '文件清理不可撤销（不影响软件本体与账号登录态）',
-    requiresAdmin: c.requiresAdmin,
-    payload: { cacheId: c.id }
-  });
-
   const renderRow = (c: CacheItem, idx: number) => {
-    const action = makeCacheAction(c);
+    const action = cacheToAction(c);
     const checked = selectedActions.has(action.id);
     const empty = c.sizeMb < 0.1 && c.fileCount === 0;
     return (
@@ -81,6 +74,9 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
         desc={`C 盘还剩 ${report.hardware.cFreeGb} GB。空间够用时，只清上面能放心删的，下面的缓存留着能让软件更快。`}
         right={
           <div className="text-right">
+            <button onClick={onDailyClean} disabled={cleaning || safeNoUac < 1} className={`${btnSmall} mb-2`}>
+              {cleaning ? '清理中…' : '一键清理'}
+            </button>
             <div className="text-[28px] leading-none font-semibold tabular-nums">{fmtSize(safeNoUac)}</div>
             <div className="text-xs text-mute mt-1">
               可放心清理（无需管理员权限）

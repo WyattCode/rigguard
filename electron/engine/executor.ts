@@ -1,11 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import { findTarget, getSnapshotsDir, isProtectedProgram, saveCustomTarget, setBlocked, SealedTargetDef, StartupRef } from './config';
-import { approvedKey, startupRef } from './inventory';
+import { approvedKey, startupRef, STORE_ROOT } from './inventory';
 import { cleanUserCacheById } from './cleaner';
 import { psq, runPsElevated, runPsReadOnly } from './powershell';
 import { getCacheCatalog, CacheCatalogEntry } from './scanner';
-import { ActionItem, BackgroundApp, ExecuteResult, SnapshotItemRecord, SnapshotRecord, StartupItem } from './types';
+import { ActionItem, BackgroundApp, ExecStep, ExecuteResult, SnapshotItemRecord, SnapshotRecord, StartupItem } from './types';
 
 const SNAPSHOT_ID_RE = /^\d{8}_\d{6}$/;
 
@@ -257,6 +257,11 @@ function approvedPs(ref: StartupRef, bytes: string | null): string {
   return `if (-not (Test-Path -LiteralPath ${key})) { New-Item -Path ${key} -Force | Out-Null }\nSet-ItemProperty -LiteralPath ${key} -Name ${psq(ref.name)} -Value (${bytes}) -Type Binary`;
 }
 
+/** StartupTaskState: 2 is enabled, 1 is "disabled by the user", which Task Manager and Settings both show. */
+function storePs(item: StartupItem, state: number): string {
+  return `Set-ItemProperty -LiteralPath ${psq(`${STORE_ROOT}\\${item.name}`)} -Name 'State' -Value ${Math.trunc(state)} -Type DWord -ErrorAction Stop`;
+}
+
 function splitTask(full: string): { dir: string; name: string } {
   const idx = full.lastIndexOf('\\');
   return { dir: full.slice(0, idx + 1), name: full.slice(idx + 1) };
@@ -307,6 +312,7 @@ function buildSealTargetPs(targetKey: string): string {
 function buildStartupPs(item: StartupItem, enable: boolean): string {
   const ref = startupRef(item);
   if (ref) return approvedPs(ref, enable ? APPROVED_ON : APPROVED_OFF);
+  if (item.source === 'store') return storePs(item, enable ? 2 : 1);
   if (item.source === 'task') {
     const t = splitTask(item.name);
     return `${enable ? 'Enable' : 'Disable'}-ScheduledTask -TaskPath ${psq(t.dir)} -TaskName ${psq(t.name)} -ErrorAction Stop | Out-Null`;
@@ -324,6 +330,7 @@ export function buildRollbackPsForItem(item: SnapshotItemRecord): string {
       const bytes = before.approvedHex ? hexToPsByteArray(before.approvedHex) : null;
       return approvedPs(ref, bytes);
     }
+    if (before.source === 'store') return before.storeState === undefined ? '' : storePs(before, before.storeState);
     return buildStartupPs(before, before.enabled);
   }
 
@@ -483,7 +490,11 @@ function defineAppTarget(app: BackgroundApp, startup: StartupItem[]): void {
   saveCustomTarget(def);
 }
 
-export async function executeActionPlan(requested: ActionItem[], ctx: ExecuteContext): Promise<ExecuteResult> {
+export async function executeActionPlan(
+  requested: ActionItem[],
+  ctx: ExecuteContext,
+  onStep: (step: ExecStep) => void = () => {}
+): Promise<ExecuteResult> {
   if (!requested || requested.length === 0) {
     return { success: false, logs: [], error: '未选择任何待执行项' };
   }
@@ -507,6 +518,7 @@ export async function executeActionPlan(requested: ActionItem[], ctx: ExecuteCon
     return { success: false, logs: [], error: '所选项目已经变化，请重新体检后再试' };
   }
 
+  onStep('backup');
   const prevStates = await capturePrevStates(actions);
   for (const [id, item] of startupItems) prevStates.set(id, { item });
 
@@ -548,6 +560,7 @@ export async function executeActionPlan(requested: ActionItem[], ctx: ExecuteCon
   fs.writeFileSync(snapJsonPath, JSON.stringify(record, null, 2), 'utf8');
   logs.push(`已生成回滚快照: ${snapJsonPath}`);
 
+  onStep('user');
   // 2. Execute non-admin actions first (Zero UAC)
   const adminCleanSnippets: string[] = [];
   const adminSnippets: string[] = [];
@@ -640,12 +653,23 @@ try {
     ]
       .filter(Boolean)
       .join('\n\n');
+    onStep('admin');
     const elev = await runPsElevated(mergedAdminPs, 'iguard_exec');
     if (elev.uacCancelled) {
+      // The backup must not claim changes that were never made: keep only what ran without the prompt.
+      const ran = new Set(actions.filter((a) => !a.requiresAdmin).map((a) => a.id));
+      const kept = record.items.filter((i) => ran.has(i.actionId));
+      if (kept.length === 0) {
+        fs.rmSync(snapDir, { recursive: true, force: true });
+      } else {
+        record.items = kept;
+        record.summary = kept.map((i) => i.title).slice(0, 3).join(' · ') + (kept.length > 3 ? ` 等 ${kept.length} 项` : '');
+        fs.writeFileSync(snapJsonPath, JSON.stringify(record, null, 2), 'utf8');
+      }
       return {
         success: false,
-        snapshotId,
-        snapshotPath: snapJsonPath,
+        snapshotId: kept.length > 0 ? snapshotId : undefined,
+        snapshotPath: kept.length > 0 ? snapJsonPath : undefined,
         uacCancelled: true,
         logs,
         error: '已取消 Windows 管理员权限确认（UAC），系统级更改未执行。'
@@ -663,6 +687,7 @@ try {
     }
   }
 
+  onStep('done');
   for (const key of sealedKeys) setBlocked(key, true);
 
   const failed = logs.filter((l) => l.startsWith('>>> Error'));

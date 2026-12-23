@@ -21,6 +21,9 @@ export interface HardwareBaseline {
   usbSuspendAc: number;
   fastStartup: number;
   hasNvidiaVirtualAudio: boolean;
+  cTotalGb: number;
+  /** Windows animation effects are switched on. */
+  animationsOn: boolean;
 }
 
 export interface ProcessMetric {
@@ -30,6 +33,7 @@ export interface ProcessMetric {
   hasWindow?: boolean;
   /** Second CPU sample, taken only when the first one crossed the alert threshold. */
   confirmPct?: number;
+  ioMbps?: number;
   name: string;
   count: number;
   cpuDeltaPct: number;
@@ -54,6 +58,7 @@ export interface AnomalyItem {
 }
 
 export interface SealedTargetStatus {
+  iconPath?: string;
   key: string;
   label: string;
   category: string;
@@ -61,6 +66,8 @@ export interface SealedTargetStatus {
   serviceNames: string[];
   runningCount: number;
   activeServices: string[];
+  memMb: number;
+  hasWindow: boolean;
   /** The user asked for this one to stay off. */
   blocked: boolean;
   isClean: boolean;
@@ -111,14 +118,17 @@ export interface ProcessRow {
   count: number;
   /** Share of the whole machine, 0-100. */
   cpuPct: number;
+  /** Private working set, the figure Task Manager shows. */
   memMb: number;
+  /** File data read and written per second during the check. */
+  ioMbps: number;
   isSystem: boolean;
   whitelisted: boolean;
   /** Never ended or paused: remote access, input method, peripheral and cooling software. */
   isProtected: boolean;
 }
 
-export type StartupSource = 'run_user' | 'run_machine' | 'run_machine32' | 'folder_user' | 'folder_common' | 'task' | 'service';
+export type StartupSource = 'run_user' | 'run_machine' | 'run_machine32' | 'folder_user' | 'folder_common' | 'task' | 'service' | 'store';
 
 export interface StartupItem {
   id: string;
@@ -135,10 +145,21 @@ export interface StartupItem {
   caution?: string;
   /** The StartupApproved bytes as found, so undo can put them back exactly. */
   approvedHex?: string;
+  /** Store apps only: the StartupTask state as found. */
+  storeState?: number;
+  /** Lower-case folder (or exe) that stands for the program; empty when it cannot be told apart. */
+  programKey: string;
+  /** Memory the whole program holds right now, shared by all of its entries. */
+  memMb: number;
+  running: boolean;
+  hasWindow: boolean;
+  /** The program's exe, for its icon. */
+  iconPath?: string;
 }
 
 /** A third-party program that keeps running or waking up in the background. */
 export interface BackgroundApp {
+  iconPath?: string;
   key: string;
   label: string;
   publisher: string;
@@ -159,6 +180,8 @@ export interface DiskInfo {
   mediaType: string;
   health: string;
   sizeGb: number;
+  /** Windows runs from this disk. */
+  system: boolean;
 }
 
 export interface SystemAlert {
@@ -195,6 +218,17 @@ export interface FocusState {
   active: boolean;
   since?: string;
   paused: { pid: number; name: string; started: string }[];
+}
+
+/** Stages of carrying out a plan, in the order they happen. */
+export type ExecStep = 'backup' | 'user' | 'admin' | 'done';
+
+export interface QuickFacts {
+  totalRamGb: number;
+  freeRamGb: number;
+  cFreeGb: number;
+  cTotalGb: number;
+  uptimeHours: number;
 }
 
 export interface SystemScanReport {

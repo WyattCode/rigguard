@@ -13,13 +13,13 @@ interface Props {
 
 export const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 
-/** "What is using my computer": the busiest programs right now, by memory or CPU. */
+/** "What is using my computer": the busiest programs right now, by memory, CPU or file traffic. */
 export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selectedActions, onToggleAction, onToggleFocus }) => {
-  const [by, setBy] = useState<'memMb' | 'cpuPct'>('memMb');
+  const [by, setBy] = useState<'memMb' | 'cpuPct' | 'ioMbps'>('memMb');
   const [all, setAll] = useState(false);
   const sorted = [...processes].sort((a, b) => b[by] - a[by] || b.memMb - a.memMb);
   const rows = sorted.slice(0, all ? 30 : 8);
-  const tab = (key: 'memMb' | 'cpuPct', text: string) => (
+  const tab = (key: 'memMb' | 'cpuPct' | 'ioMbps', text: string) => (
     <button onClick={() => setBy(key)} aria-pressed={by === key} className={`${btnSmall} ${by === key ? '!bg-sel font-semibold' : ''}`}>
       {text}
     </button>
@@ -31,6 +31,8 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
       <div className="flex gap-2 pb-2">
         {tab('memMb', '按内存')}
         {tab('cpuPct', '按 CPU')}
+        {tab('ioMbps', '按读写')}
+        {by === 'ioMbps' && <span className="self-center text-xs text-mute">体检那几秒里读写文件的速度，含硬盘缓存</span>}
       </div>
       <div className={`${panel} overflow-hidden`}>
         {rows.map((p, idx) => {
@@ -60,6 +62,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
               </div>
               <div className="w-20 text-right tabular-nums">{fmtMb(p.memMb)}</div>
               <div className="w-16 text-right tabular-nums text-mute">{p.cpuPct}%</div>
+              <div className="w-20 text-right tabular-nums text-mute">{p.ioMbps >= 0.05 ? `${p.ioMbps.toFixed(1)} MB/s` : '—'}</div>
               <button onClick={() => onToggleFocus(p.name)} disabled={offLimits} title={offLimits ? why : undefined} className={`${btnSmall} w-[104px]`}>
                 {inFocus ? '移出专注' : '专注时暂停'}
               </button>

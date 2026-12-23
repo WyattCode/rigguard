@@ -1,21 +1,25 @@
 import React, { useState } from 'react';
 import { RotateCcw, FolderOpen } from 'lucide-react';
-import type { SnapshotRecord } from '../../electron/engine/types';
+import type { MetricPoint, SnapshotRecord } from '../../electron/engine/types';
 import { PAGE_LABEL } from '../lib/labels';
-import { PageHead, Mark, btnGhost, btnSmall, btnPrimary, panel } from '../components/ui';
+import { PageHead, SectionTitle, Mark, btnGhost, btnSmall, btnPrimary, panel } from '../components/ui';
 
 interface Props {
   snapshots: SnapshotRecord[];
+  history: MetricPoint[];
+  onResetHistory: () => void;
   rollingBackId: string | null;
   onRollback: (snapshotId: string, actionIds?: string[]) => void;
   onOpenFolder: () => void;
 }
 
-export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRollback, onOpenFolder }) => {
+export const RollbackPage: React.FC<Props> = ({ snapshots, history, rollingBackId, onRollback, onOpenFolder, onResetHistory }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const first = history[0];
+  const last = history[history.length - 1];
 
   return (
-    <div className="space-y-6 pb-2">
+    <div className="space-y-6 pt-4 pb-2">
       <PageHead
         compact
         title={PAGE_LABEL.rollback}
@@ -27,6 +31,35 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRoll
           </button>
         }
       />
+
+      {first && last && (
+        <div>
+          <SectionTitle aside={history.length > 1 ? `从 ${new Date(first.t).toLocaleDateString('zh-CN')} 起` : '刚开始记录'}>前后对比</SectionTitle>
+          <section className={`${panel} px-[18px] py-3.5`}>
+            <div className="grid grid-cols-4 gap-3">
+              {([
+                ['开机启动项', first.startupOn, last.startupOn, '项'],
+                ['运行中的进程', first.processCount, last.processCount, '个'],
+                ['空闲内存', first.freeRamGb, last.freeRamGb, 'GB'],
+                ['C 盘剩余', first.cFreeGb, last.cFreeGb, 'GB']
+              ] as const).map(([label, before, now, unit]) => (
+                <div key={label}>
+                  <div className="text-xs text-mute">{label}</div>
+                  <div className="mt-1 tabular-nums">
+                    <span className="text-mute">{before} → </span>
+                    <span className="text-lg font-semibold">{now}</span>
+                    <span className="text-xs text-mute"> {unit}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2.5 flex items-center justify-between gap-3 text-xs text-mute">
+              <span>左边是第一次记录，右边是现在。内存和进程数会随你正在用的软件波动。</span>
+              <button onClick={onResetHistory} className="shrink-0 hover:text-fg underline cursor-pointer">从现在重新记录</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {snapshots.length === 0 ? (
         <section className={`${panel} py-14 text-center space-y-1.5`}>
@@ -51,7 +84,7 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRoll
                     </div>
                     <div className="font-semibold truncate">{snap.summary}</div>
                     <div className="text-[13px] text-mute">
-                      共 {snap.items.length} 项更改，其中 {reversibleItems.length} 项可以撤销
+                      共 {snap.items.length} 项更改，{snap.restored ? '已经撤销' : `其中 ${reversibleItems.length} 项可以撤销`}
                     </div>
                   </div>
 
@@ -63,7 +96,7 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRoll
                     >
                       {isExpanded ? '收起' : '逐项查看'}
                     </button>
-                    {reversibleItems.length > 0 && (
+                    {reversibleItems.length > 0 && !snap.restored && (
                       <button onClick={() => onRollback(snap.id)} disabled={isBusy} className={`${btnPrimary} !h-8 !px-3.5 !text-[13px]`}>
                         <RotateCcw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
                         {isBusy ? '撤销中…' : '整次撤销'}
@@ -83,7 +116,9 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, rollingBackId, onRoll
                           <div className="font-semibold truncate">{it.title}</div>
                           <div className="text-[13px] text-mute">{it.rollbackHint}</div>
                         </div>
-                        {it.reversible ? (
+                        {it.reversible && snap.restored ? (
+                          <Mark kind="ok">已还原</Mark>
+                        ) : it.reversible ? (
                           <button onClick={() => onRollback(snap.id, [it.actionId])} disabled={isBusy} className={btnSmall}>
                             只撤销这项
                           </button>

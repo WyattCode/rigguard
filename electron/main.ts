@@ -1,4 +1,6 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell } from 'electron';
+import os from 'os';
+import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { getSnapshotsDir, loadCustomTargets, loadUserConfig, saveUserConfig } from './engine/config';
@@ -9,8 +11,9 @@ import { applyBackgroundSettings, initBackground, staysResident } from './backgr
 import { runSystemScan } from './engine/scanner';
 import { runSafeDailyClean } from './engine/cleaner';
 import { executeActionPlan, listSnapshots, rollbackSnapshot } from './engine/executor';
-import { ActionItem, SpaceReport, StartupItem, SystemScanReport, UserConfig } from './engine/types';
+import { ActionItem, SpaceReport, StartupItem, SystemScanReport, UserConfig, QuickFacts } from './engine/types';
 import { migrateLegacyData } from './engine/migrate';
+import { psq, runPsReadOnly } from './engine/powershell';
 
 // A settings-style window gains nothing from the GPU, and the GPU process is the largest thing left
 // in memory while iGuard sits in the tray.
@@ -49,7 +52,7 @@ function createWindow(): void {
     height: 780,
     minWidth: 940,
     minHeight: 620,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#202020' : '#f3f3f3',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1d1f' : '#eef0f2',
     title: 'iGuard',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     frame: false,
@@ -211,8 +214,70 @@ function registerIpcHandlers(): void {
     return runSafeDailyClean();
   });
 
-  ipcMain.handle('iguard:execute', async (_event, actions: ActionItem[]) => {
-    return await executeActionPlan(actions, { apps: lastReport?.apps || [], startup: lastReport?.startup || [] });
+  ipcMain.handle('iguard:execute', async (event, actions: ActionItem[]) => {
+    return await executeActionPlan(actions, { apps: lastReport?.apps || [], startup: lastReport?.startup || [] }, (step) => {
+      if (!event.sender.isDestroyed()) event.sender.send('iguard:exec-step', step);
+    });
+  });
+
+  // The icons Windows shows for these programs. Electron's getFileIcon hands back the blank default
+  // for some exes that do have one, so ask Windows' own extractor. Only exe paths are looked at.
+  ipcMain.handle('iguard:program-icons', async (_event, paths: unknown): Promise<Record<string, string>> => {
+    const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string' && /^[a-z]:\\.+\.exe$/i.test(p)).slice(0, 60) : [];
+    if (list.length === 0) return {};
+    const res = await runPsReadOnly(
+      [
+        "$ErrorActionPreference = 'SilentlyContinue'",
+        'Add-Type -AssemblyName System.Drawing',
+        `$icons = foreach ($p in @(${list.map(psq).join(',')})) {`,
+        "  $data = ''",
+        '  try { if (Test-Path -LiteralPath $p -PathType Leaf) {',
+        '    $ms = New-Object System.IO.MemoryStream',
+        '    [System.Drawing.Icon]::ExtractAssociatedIcon($p).ToBitmap().Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)',
+        '    $data = [Convert]::ToBase64String($ms.ToArray())',
+        '  } } catch {}',
+        "  $data",
+        '}',
+        // One line per path, in order, so no path has to survive the trip back.
+        "foreach ($d in $icons) { 'ICON:' + $d }"
+      ].join('\n'),
+      15000
+    );
+    const data = res.stdout.split(/\r?\n/).filter((l) => l.startsWith('ICON:'));
+    const out: Record<string, string> = {};
+    list.forEach((p, i) => {
+      const png = data[i]?.slice(5);
+      if (png) out[p] = `data:image/png;base64,${png}`;
+    });
+    return out;
+  });
+
+  // Cheap figures for the home page before a check has run.
+  ipcMain.handle('iguard:quick-facts', (): QuickFacts => {
+    const gb = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
+    let cFreeGb = 0;
+    let cTotalGb = 0;
+    try {
+      const disk = fs.statfsSync(`${process.env.SystemDrive || 'C:'}\\`);
+      cFreeGb = gb(disk.bavail * disk.bsize);
+      cTotalGb = gb(disk.blocks * disk.bsize);
+    } catch {
+      // Leave the drive figures out rather than guess.
+    }
+    return { totalRamGb: gb(os.totalmem()), freeRamGb: gb(os.freemem()), cFreeGb, cTotalGb, uptimeHours: os.uptime() / 3600 };
+  });
+
+  // Only these two Windows settings pages can be opened from a page.
+  ipcMain.handle('iguard:open-settings', async (_event, which: string) => {
+    const uri = which === 'power' ? 'ms-settings:powersleep' : which === 'animations' ? 'ms-settings:easeofaccess-visualeffects' : '';
+    if (uri) await shell.openExternal(uri);
+    return Boolean(uri);
+  });
+
+  // The page asks the user first; Windows itself still lets programs object to closing.
+  ipcMain.handle('iguard:restart', () => {
+    execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'shutdown.exe'), ['/r', '/t', '5'], { windowsHide: true });
+    return true;
   });
 
   ipcMain.handle('iguard:list-snapshots', async () => {

@@ -8,10 +8,14 @@
  *   封印 -> 禁止后台运行 / 已拦住 · 护栏 -> 性能优化 · 快照 -> 备份 · 回滚 -> 撤销
  *   UAC -> 管理员确认 · Diff -> 更改内容
  */
-export type PageId = 'overview' | 'services' | 'startup' | 'temp' | 'tuning' | 'rollback' | 'settings';
+export type PageId = 'overview' | 'toolbox' | 'services' | 'startup' | 'temp' | 'tuning' | 'rollback' | 'settings';
+
+/** The pages kept inside the toolbox. */
+export const TOOL_PAGES: PageId[] = ['services', 'startup', 'temp', 'tuning'];
 
 export const PAGE_LABEL: Record<PageId, string> = {
   overview: '首页',
+  toolbox: '工具箱',
   services: '后台程序',
   startup: '开机启动',
   temp: '空间清理',
@@ -22,13 +26,14 @@ export const PAGE_LABEL: Record<PageId, string> = {
 
 /** One short sentence per page: what is this for? (shown under the page title and in Ctrl K) */
 export const PAGE_PURPOSE: Record<PageId, string> = {
-  overview: '看一眼电脑现在的状态，需要时一键清理',
+  overview: '体检一次，找出慢在哪里，一键处理',
+  toolbox: '想自己动手时，从这里进',
   services: '看谁在占用电脑，让不需要的程序别再偷偷运行',
   startup: '决定哪些程序开机时自动启动',
   temp: '清掉能放心删的垃圾文件，保留能让电脑更快的缓存',
   tuning: '调整 Windows 自带的省电和休眠设置，让台式机更稳',
   rollback: '看改过什么；每次修改前都会自动备份，改错了随时撤销',
-  settings: '后台守护和定期清理的开关'
+  settings: '外观、后台守护和定期清理'
 };
 
 /** Windows asks for administrator approval; we batch these into a single prompt. */

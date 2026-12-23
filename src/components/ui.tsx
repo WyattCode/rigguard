@@ -15,7 +15,7 @@ export const checkbox =
   'w-[18px] h-[18px] shrink-0 accent-accent cursor-pointer disabled:cursor-not-allowed disabled:opacity-40';
 
 /** White (or dark-grey) panel with the thin Fluent border. */
-export const panel = 'bg-card border border-line rounded-lg';
+export const panel = 'bg-card border border-line rounded-[10px] shadow-card';
 
 interface PageHeadProps {
   title: string;
@@ -28,7 +28,7 @@ interface PageHeadProps {
 export const PageHead: React.FC<PageHeadProps> = ({ title, desc, right, compact }) => (
   <div className={`flex flex-wrap items-end justify-between gap-4 pt-1.5 ${compact ? 'pb-2' : 'pb-5'}`}>
     <div className="min-w-0">
-      <h1 className="text-[26px] leading-[1.2] font-semibold">{title}</h1>
+      <h1 className="font-display text-[28px] leading-[1.2] font-bold">{title}</h1>
       {desc && <p className="mt-1.5 text-[13px] text-mute max-w-[70ch] leading-relaxed">{desc}</p>}
     </div>
     {right}

@@ -2,7 +2,7 @@ import os from 'os';
 import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
 import { allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
-import { discoverApps, exeFromCommand, runInventory } from './inventory';
+import { discoverApps, exeFromCommand, runInventory, type Inventory } from './inventory';
 import { recordMetrics } from './history';
 import {
   AnomalyItem,
@@ -37,7 +37,9 @@ interface RawScanJson {
     usbSuspendAc: number;
     fastStartup: number;
     hasNvidiaVirtualAudio: boolean;
+    animationsOn: boolean;
   };
+  mem: { i: number; p: string; m: number; w: boolean }[];
   procs: Array<{
     Name: string;
     Count: number;
@@ -50,6 +52,7 @@ interface RawScanJson {
     Description: string;
     HasWindow: boolean;
     ConfirmPct: number | null;
+    IoMbps: number;
   }>;
   services: Array<{
     Name: string;
@@ -193,6 +196,79 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
   ];
 }
 
+const NT_PROBE = String.raw`# Task Manager's own source for private memory and file traffic; one call, no elevation.
+try {
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class IgProc {
+  [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int need);
+  // One row per process: id, private working set, bytes read and written so far.
+  public static List<long[]> Snapshot() {
+    int size = 1 << 20;
+    for (;;) {
+      IntPtr buf = Marshal.AllocHGlobal(size);
+      try {
+        int need;
+        int status = NtQuerySystemInformation(5, buf, size, out need);
+        if (status == unchecked((int)0xC0000004)) { size = Math.Max(need, size) + 65536; continue; }
+        if (status != 0) throw new Exception("NtQuerySystemInformation 0x" + status.ToString("X8"));
+        var rows = new List<long[]>();
+        long at = 0;
+        for (;;) {
+          IntPtr p = new IntPtr(buf.ToInt64() + at);
+          rows.Add(new long[] { Marshal.ReadIntPtr(p, 80).ToInt64(), Marshal.ReadInt64(p, 8), Marshal.ReadInt64(p, 232) + Marshal.ReadInt64(p, 240) });
+          int next = Marshal.ReadInt32(p, 0);
+          if (next == 0) break;
+          at += next;
+        }
+        return rows;
+      } finally { Marshal.FreeHGlobal(buf); }
+    }
+  }
+}
+'@
+} catch {}
+# The structure above is the 64-bit layout.
+function Get-ProcRows { $m = @{}; if ([IntPtr]::Size -eq 8) { try { foreach ($r in [IgProc]::Snapshot()) { $m[[int]$r[0]] = $r } } catch {} }; return $m }
+`;
+
+/**
+ * Memory behind each startup entry, counting every process once. A program started from the Run key,
+ * a folder, a task or the Store owns what runs from its folder. A service only owns its own process:
+ * the app around it (opened by the user) is not something that "starts at boot".
+ */
+function attributeMemory(inventory: Inventory, procs: { i: number; p: string; m: number; w: boolean }[]): void {
+  const own = inventory.startup.filter((s) => s.source !== 'service');
+  // Longest key first, so a program installed inside another one's folder keeps its own processes.
+  const keys = [...new Set(own.map((s) => s.programKey).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const totals = new Map<string, { mb: number; window: boolean }>();
+  const byPid = new Map(procs.map((p) => [p.i, p]));
+  for (const proc of procs) {
+    const exe = proc.p.toLowerCase();
+    const key = exe ? keys.find((k) => exe === k || exe.startsWith(`${k}\\`)) : undefined;
+    if (!key) continue;
+    const sum = totals.get(key) ?? { mb: 0, window: false };
+    sum.mb += proc.m;
+    sum.window ||= proc.w;
+    totals.set(key, sum);
+  }
+  for (const item of inventory.startup) {
+    if (item.source === 'service') {
+      // Other accounts' processes have no readable path, so go by the pid the service manager reports.
+      const proc = byPid.get(inventory.servicePids.get(item.id) ?? -1);
+      item.memMb = Math.round(proc?.m ?? 0);
+      item.running = Boolean(proc);
+      continue;
+    }
+    const sum = totals.get(item.programKey);
+    item.memMb = Math.round(sum?.mb ?? 0);
+    item.running = Boolean(sum);
+    item.hasWindow = Boolean(sum?.window);
+  }
+}
+
 /** @param managedServices services the user switched off here, so they stay listed and can be switched back. */
 export async function runSystemScan(managedServices: string[] = []): Promise<SystemScanReport> {
   const startedAt = Date.now();
@@ -217,7 +293,10 @@ export async function runSystemScan(managedServices: string[] = []): Promise<Sys
   const psScript = `
 $ErrorActionPreference = 'SilentlyContinue'
 
+${NT_PROBE}
 # 1. Start 2-second CPU snapshot
+$io1 = Get-ProcRows
+$ioWatch = [System.Diagnostics.Stopwatch]::StartNew()
 $p1Map = @{}
 foreach ($p in (Get-Process)) {
   if ($null -ne $p.CPU) { $p1Map[$p.Id] = $p.CPU }
@@ -228,6 +307,18 @@ $intPct = [math]::Round($cPerf[-1].CounterSamples[1].CookedValue, 2)
 
 # 2. Second process sample
 $p2List = Get-Process
+$io2 = Get-ProcRows
+$ioSecs = [math]::Max(0.5, $ioWatch.Elapsed.TotalSeconds)
+$privMb = @{}
+$ioByName = @{}
+foreach ($p in $p2List) {
+  $now = $io2[$p.Id]
+  $privMb[$p.Id] = if ($now) { $now[1] / 1MB } else { $p.WorkingSet64 / 1MB }
+  if ($now -and $io1.ContainsKey($p.Id)) {
+    if (-not $ioByName.ContainsKey($p.ProcessName)) { $ioByName[$p.ProcessName] = 0.0 }
+    $ioByName[$p.ProcessName] += [math]::Max(0.0, $now[2] - $io1[$p.Id][2]) / 1MB / $ioSecs
+  }
+}
 $deltaByName = @{}
 foreach ($p in $p2List) {
   $d = 0.0
@@ -268,7 +359,8 @@ $procGroups = @($p2List | Group-Object ProcessName | ForEach-Object {
     Count       = $_.Count
     CpuDeltaPct = [math]::Round(($dSec / 2.0) * 100.0, 1)
     TotalCpuSec = [math]::Round(($_.Group | Measure-Object CPU -Sum).Sum, 1)
-    WsMb        = [math]::Round(($_.Group | Measure-Object WorkingSet64 -Sum).Sum / 1MB, 1)
+    WsMb        = [math]::Round(($_.Group | ForEach-Object { $privMb[$_.Id] } | Measure-Object -Sum).Sum, 1)
+    IoMbps      = if ($ioByName.ContainsKey($nm)) { [math]::Round($ioByName[$nm], 1) } else { 0.0 }
     Handles     = [int](($_.Group | Measure-Object Handles -Sum).Sum)
     Path        = [string]$exe
     Company     = [string]$ver.CompanyName
@@ -349,7 +441,9 @@ $payload = [PSCustomObject]@{
     usbSuspendAc          = Parse-PowerIdx $usbRaw
     fastStartup           = if ($null -ne $hb) { [int]$hb } else { 1 }
     hasNvidiaVirtualAudio = $nvAudio
+    animationsOn          = ((Get-ItemProperty 'HKCU:\\Control Panel\\Desktop\\WindowMetrics').MinAnimate -ne '0')
   }
+  mem      = @($p2List | ForEach-Object { @{ i = $_.Id; p = [string]$_.Path; m = [math]::Round($privMb[$_.Id], 1); w = [bool]($_.MainWindowHandle -ne 0) } })
   procs    = $procGroups
   services = $svcsOut
   caches   = $cachesOut
@@ -380,9 +474,11 @@ Write-Output "===JSON_END==="
       company: p.Company || undefined,
       description: p.Description || undefined,
       hasWindow: p.HasWindow,
-      confirmPct: p.ConfirmPct ?? undefined
+      confirmPct: p.ConfirmPct ?? undefined,
+      ioMbps: p.IoMbps
     });
   }
+  attributeMemory(inventory, raw.mem || []);
 
   const svcMap = new Map<string, { StartMode: string; State: string }>();
   for (const s of raw.services || []) {
@@ -407,6 +503,8 @@ Write-Output "===JSON_END==="
     gpuName: raw.hw.gpuName || 'Unknown GPU',
     displayMode: raw.hw.displayMode,
     totalRamGb: raw.hw.totalRamGb,
+    cTotalGb: raw.hw.cTotalGb,
+    animationsOn: raw.hw.animationsOn,
     freeRamGb: raw.hw.freeRamGb,
     usedRamPct: raw.hw.usedRamPct,
     cFreeGb: raw.hw.cFreeGb,
@@ -431,6 +529,9 @@ Write-Output "===JSON_END==="
   const sealedTargets: SealedTargetStatus[] = allTargets().flatMap((def) => {
     const blocked = blockedKeys.has(def.key);
     let runningCount = 0;
+    const iconPath = def.folder
+      ? allProcs.find((m) => m.path?.toLowerCase().startsWith(`${def.folder!.toLowerCase()}\\`))?.path
+      : def.processNames.map((pn) => procMap.get(pn.toLowerCase())?.path).find(Boolean);
     if (def.folder) {
       const prefix = `${def.folder.toLowerCase()}\\`;
       for (const m of allProcs) if (m.path?.toLowerCase().startsWith(prefix)) runningCount += m.count;
@@ -459,6 +560,9 @@ Write-Output "===JSON_END==="
       serviceNames: def.serviceNames,
       runningCount,
       activeServices,
+      memMb: Math.round(def.processNames.reduce((sum, pn) => sum + (procMap.get(pn.toLowerCase())?.wsMb || 0), 0)),
+      hasWindow: def.processNames.some((pn) => procMap.get(pn.toLowerCase())?.hasWindow),
+      iconPath,
       blocked,
       isClean: runningCount === 0 && activeServices.length === 0,
       sideEffect: def.sideEffect,
@@ -677,6 +781,7 @@ Write-Output "===JSON_END==="
       count: p.count,
       cpuPct: Math.round((p.cpuDeltaPct / cores) * 10) / 10,
       memMb: Math.round(p.wsMb),
+      ioMbps: p.ioMbps || 0,
       // No readable path means it runs under an account we cannot touch.
       isSystem: !p.path || /^[a-z]:\\windows\\/i.test(p.path) || /^(iguard|electron)$/i.test(p.name),
       whitelisted: whitelisted(p.name),

@@ -2,7 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   ActionItem,
   DailyCleanResult,
+  ExecStep,
   ExecuteResult,
+  QuickFacts,
   FocusState,
   SnapshotRecord,
   SpaceReport,
@@ -34,6 +36,11 @@ export interface IGuardApi {
   onZoomChanged: (cb: (pct: number) => void) => () => void;
   onMaximizeChanged: (cb: (maximized: boolean) => void) => () => void;
   quit: () => Promise<void>;
+  programIcons: (paths: string[]) => Promise<Record<string, string>>;
+  quickFacts: () => Promise<QuickFacts>;
+  openSettings: (which: 'power' | 'animations') => Promise<boolean>;
+  restart: () => Promise<boolean>;
+  onExecStep: (cb: (step: ExecStep) => void) => () => void;
 }
 
 const api: IGuardApi = {
@@ -71,7 +78,16 @@ const api: IGuardApi = {
     ipcRenderer.on('iguard:maximize-changed', listener);
     return () => ipcRenderer.removeListener('iguard:maximize-changed', listener);
   },
-  quit: () => ipcRenderer.invoke('iguard:quit')
+  quit: () => ipcRenderer.invoke('iguard:quit'),
+  programIcons: (paths) => ipcRenderer.invoke('iguard:program-icons', paths),
+  quickFacts: () => ipcRenderer.invoke('iguard:quick-facts'),
+  openSettings: (which) => ipcRenderer.invoke('iguard:open-settings', which),
+  restart: () => ipcRenderer.invoke('iguard:restart'),
+  onExecStep: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, step: ExecStep) => cb(step);
+    ipcRenderer.on('iguard:exec-step', listener);
+    return () => ipcRenderer.removeListener('iguard:exec-step', listener);
+  }
 };
 
 contextBridge.exposeInMainWorld('iguard', api);

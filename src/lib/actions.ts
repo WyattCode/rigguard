@@ -1,4 +1,4 @@
-import type { ActionItem, AnomalyItem, BackgroundApp, ProcessRow, SealedTargetStatus, StartupItem, StartupSource } from '../../electron/engine/types';
+import type { ActionItem, AnomalyItem, BackgroundApp, CacheItem, ProcessRow, SealedTargetStatus, StartupItem, StartupSource } from '../../electron/engine/types';
 
 /**
  * Turns a live anomaly into the queueable action the executor understands.
@@ -34,8 +34,21 @@ export const STARTUP_SOURCE_LABEL: Record<StartupSource, string> = {
   folder_user: '启动文件夹',
   folder_common: '启动文件夹 · 所有用户',
   task: '计划任务',
-  service: '系统服务'
+  service: '系统服务',
+  store: '应用商店应用'
 };
+
+export function cacheToAction(c: CacheItem): ActionItem {
+  return {
+    id: `cache_${c.id}`,
+    kind: 'clean_cache',
+    title: `清理 ${c.name} (${c.sizeMb} MB)`,
+    impactNote: c.riskNote,
+    rollbackNote: '文件清理不可撤销（不影响软件本体与账号登录态）',
+    requiresAdmin: c.requiresAdmin,
+    payload: { cacheId: c.id }
+  };
+}
 
 export function startupToAction(item: StartupItem): ActionItem {
   const enable = !item.enabled;

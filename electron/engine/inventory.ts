@@ -6,14 +6,20 @@ import type { BackgroundApp, DiskInfo, ProcessMetric, StartupItem, StartupSource
 
 interface RawRun { src: StartupSource; name: string; command: string; approved: string }
 interface RawTask { path: string; name: string; disabled: boolean; command: string; author: string }
-interface RawService { name: string; display: string; mode: string; state: string; command: string; company: string }
+interface RawService { name: string; display: string; mode: string; state: string; command: string; company: string; pid: number }
+interface RawStore { family: string; task: string; state: number; label: string; folder: string; exe: string }
 
 export interface Inventory {
   /** False when the sweep failed, so "nothing found" is not mistaken for "nothing there". */
   ok: boolean;
   startup: StartupItem[];
   disks: DiskInfo[];
+  /** Process id of each running third-party service, keyed by the startup item id. */
+  servicePids: Map<string, number>;
 }
+
+/** Where Windows keeps the on/off state of Store app startup tasks. */
+export const STORE_ROOT = 'HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData';
 
 const APPROVED_ROOT = 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved';
 
@@ -29,6 +35,20 @@ export function startupRef(item: { source: StartupSource; name: string }): Start
 }
 
 export const approvedKey = (ref: StartupRef) => `${ref.hive}:\\${APPROVED_ROOT}\\${ref.sub}`;
+
+/** The folder (or, for a loose exe, the exe itself) that stands for the program behind a command line. */
+export function programKeyOf(command: string): string {
+  const exe = exeFromCommand(command);
+  // Hosts such as rundll32 or cmd run many unrelated things; their memory belongs to none of them.
+  if (!/^[a-z]:\\/i.test(exe) || /^[a-z]:\\windows\\/i.test(exe)) return '';
+  return (installFolder(exe) ?? exe).toLowerCase();
+}
+
+/** The exe whose icon stands for a command line, if it names one outright. */
+export function iconOf(command: string): string | undefined {
+  const exe = exeFromCommand(command);
+  return /^[a-z]:\\.+\.exe$/i.test(exe) && !/^[a-z]:\\windows\\/i.test(exe) ? exe : undefined;
+}
 
 /** Pulls the program path out of a command line such as "C:\a b\x.exe" --flag */
 export function exeFromCommand(command: string): string {
@@ -49,7 +69,8 @@ export const cautionFor = (text: string): string | undefined =>
 export const isSecurity = (text: string) => SECURITY_RE.test(text);
 
 function friendly(name: string): string {
-  return name.replace(/\.lnk$/i, '').replace(/_[0-9A-F]{8,}$/i, '').replace(/[-_]?\{[0-9A-F-]{30,}\}/i, '');
+  // Some installers register themselves as "Name.Name".
+  return name.replace(/\.lnk$/i, '').replace(/^(.+)\.\1$/i, '$1').replace(/_[0-9A-F]{8,}$/i, '').replace(/[-_]?\{[0-9A-F-]{30,}\}/i, '');
 }
 
 export async function runInventory(managedServices: string[]): Promise<Inventory> {
@@ -102,22 +123,50 @@ $services = @(Get-CimInstance Win32_Service | Where-Object {
   $exe = if ($_.PathName -match '^"([^"]+)"') { $matches[1] } elseif ($_.PathName -match '^(.*?\\.exe)') { $matches[1] } else { $_.PathName }
   $co = ''
   if (Test-Path -LiteralPath $exe) { $co = [string](Get-Item -LiteralPath $exe).VersionInfo.CompanyName }
-  @{ name=$_.Name; display=$_.DisplayName; mode=$_.StartMode; state=$_.State; command=$_.PathName; company=$co }
+  @{ name=$_.Name; display=$_.DisplayName; mode=$_.StartMode; state=$_.State; command=$_.PathName; company=$co; pid=[int]$_.ProcessId }
 })
+
+# Store apps keep their own switch, the same one Task Manager flips.
+$store = New-Object System.Collections.ArrayList
+$states = @(foreach ($pkg in Get-ChildItem -LiteralPath '${STORE_ROOT}') {
+  foreach ($t in Get-ChildItem -LiteralPath $pkg.PSPath) {
+    $s = (Get-ItemProperty -LiteralPath $t.PSPath).State
+    if ($null -ne $s) { @{ family=$pkg.PSChildName; task=$t.PSChildName; state=[int]$s } }
+  }
+})
+if ($states.Count -gt 0) {
+  $pkgs = @{}
+  foreach ($p in Get-AppxPackage) { $pkgs[$p.PackageFamilyName] = $p }
+  $startApps = @(Get-StartApps)
+  foreach ($st in $states) {
+    $p = $pkgs[$st.family]
+    if (-not $p -or -not $p.InstallLocation) { continue }
+    [xml]$m = Get-Content -LiteralPath (Join-Path $p.InstallLocation 'AppxManifest.xml') -Encoding UTF8
+    $declared = @($m.Package.Applications.Application.Extensions.Extension | Where-Object { $_.Category -eq 'windows.startupTask' } | ForEach-Object { $_.StartupTask.TaskId })
+    if ($declared -notcontains $st.task) { continue }
+    $label = [string](@($startApps | Where-Object { $_.AppID -like "$($st.family)!*" })[0].Name)
+    if (-not $label) { $label = [string]$m.Package.Properties.DisplayName }
+    if (-not $label -or $label -like 'ms-resource:*') { $label = [string]$p.Name }
+    $main = [string](@($m.Package.Applications.Application)[0].Executable)
+    $exe = if ($main) { Join-Path $p.InstallLocation $main } else { '' }
+    [void]$store.Add(@{ family=$st.family; task=$st.task; state=$st.state; label=$label; folder=[string]$p.InstallLocation; exe=$exe })
+  }
+}
 $publishers = @{}
 foreach ($r in $runs) {
   $c = [Environment]::ExpandEnvironmentVariables($r.command)
   $exe = if ($c -match '^"([^"]+)"') { $matches[1] } elseif ($c -match '^(.*?\\.exe)') { $matches[1] } else { $c }
   if (Test-Path -LiteralPath $exe -PathType Leaf) { $publishers[$exe] = [string](Get-Item -LiteralPath $exe).VersionInfo.CompanyName }
 }
-$disks = @(Get-PhysicalDisk | ForEach-Object { @{ name=[string]$_.FriendlyName; media=[string]$_.MediaType; health=[string]$_.HealthStatus; size=[math]::Round($_.Size / 1GB, 0) } })
+$sysDisk = [string](Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':'))).DiskNumber
+$disks = @(Get-PhysicalDisk | ForEach-Object { @{ name=[string]$_.FriendlyName; media=[string]$_.MediaType; health=[string]$_.HealthStatus; size=[math]::Round($_.Size / 1GB, 0); system=([string]$_.DeviceId -eq $sysDisk) } })
 Write-Output '===INV_BEGIN==='
-@{ runs=@($runs); tasks=$tasks; services=$services; publishers=$publishers; disks=$disks } | ConvertTo-Json -Depth 4 -Compress
+@{ runs=@($runs); tasks=$tasks; services=$services; publishers=$publishers; disks=$disks; store=@($store) } | ConvertTo-Json -Depth 4 -Compress
 Write-Output '===INV_END==='
 `;
   const res = await runPsReadOnly(ps, 40000);
   const match = res.stdout.match(/===INV_BEGIN===\s*([\s\S]*?)\s*===INV_END===/);
-  const failed: Inventory = { ok: false, startup: [], disks: [] };
+  const failed: Inventory = { ok: false, startup: [], disks: [], servicePids: new Map() };
   if (!match) return failed;
   let parsed: unknown;
   try {
@@ -126,19 +175,26 @@ Write-Output '===INV_END==='
     return failed;
   }
   const raw = parsed as {
-    runs?: RawRun[]; tasks?: RawTask[]; services?: RawService[];
+    runs?: RawRun[]; tasks?: RawTask[]; services?: RawService[]; store?: RawStore[];
     publishers?: Record<string, string>;
-    disks?: { name: string; media: string; health: string; size: number }[];
+    disks?: { name: string; media: string; health: string; size: number; system: boolean }[];
   };
   const publishers = new Map(Object.entries(raw.publishers || {}).map(([k, v]) => [k.toLowerCase(), v]));
   const startup: StartupItem[] = [];
+  const servicePids = new Map<string, number>();
 
-  const push = (item: Omit<StartupItem, 'id' | 'locked' | 'caution'> & { key: string; lockedExtra?: boolean }) => {
-    const { key, lockedExtra, ...rest } = item;
+  type Draft = Omit<StartupItem, 'id' | 'locked' | 'caution' | 'memMb' | 'running' | 'hasWindow' | 'programKey'>;
+  const push = (item: Draft & { key: string; lockedExtra?: boolean; programKey?: string }) => {
+    const { key, lockedExtra, programKey, ...rest } = item;
     const text = `${rest.name} ${rest.label} ${rest.publisher} ${rest.command}`;
     startup.push({
       ...rest,
+      iconPath: rest.iconPath ?? iconOf(rest.command),
       id: `${rest.source}|${key}`,
+      programKey: programKey ?? programKeyOf(rest.command),
+      memMb: 0,
+      running: false,
+      hasWindow: false,
       locked:
         Boolean(lockedExtra) ||
         isSecurity(text) ||
@@ -178,6 +234,7 @@ Write-Output '===INV_END==='
   }
   for (const s of raw.services || []) {
     if (/microsoft/i.test(s.company)) continue;
+    if (s.pid > 0) servicePids.set(`service|${s.name}`, s.pid);
     push({
       key: s.name,
       source: 'service',
@@ -190,12 +247,30 @@ Write-Output '===INV_END==='
       lockedExtra: LOCKED_SERVICES.has(s.name.toLowerCase())
     });
   }
+  for (const s of raw.store || []) {
+    push({
+      key: `${s.family}\\${s.task}`,
+      source: 'store',
+      name: `${s.family}\\${s.task}`,
+      label: s.label,
+      command: s.folder,
+      programKey: s.folder.toLowerCase(),
+      iconPath: s.exe || undefined,
+      publisher: '',
+      // StartupTaskState: 0 disabled, 1 disabled by user, 2 enabled, 3 and 4 are set by policy.
+      enabled: s.state === 2 || s.state === 4,
+      storeState: s.state,
+      requiresAdmin: false,
+      lockedExtra: s.state >= 3
+    });
+  }
   startup.sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.label.localeCompare(b.label, 'zh-CN'));
 
   return {
     ok: true,
     startup,
-    disks: (raw.disks || []).map((d) => ({ name: d.name, mediaType: d.media, health: d.health, sizeGb: d.size }))
+    disks: (raw.disks || []).map((d) => ({ name: d.name, mediaType: d.media, health: d.health, sizeGb: d.size, system: d.system === true })),
+    servicePids
   };
 }
 
@@ -281,6 +356,12 @@ export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cor
     app.cpuPct += p.cpuDeltaPct / Math.max(1, cores);
     app.hasWindow ||= Boolean(p.hasWindow);
     app.publisher ||= p.company || '';
+    app.iconPath ||= p.path;
+  }
+  for (const item of startup) {
+    const folder = installFolder(exeFromCommand(item.command));
+    const app = folder ? apps.get(lower(folder)) : undefined;
+    if (app) app.iconPath ||= item.iconPath;
   }
 
   const out: BackgroundApp[] = [];
