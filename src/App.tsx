@@ -15,7 +15,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { btnGhost, btnPrimary } from './components/ui';
 import { useTheme, THEME_LABEL, THEME_ORDER } from './theme';
 import { PAGE_LABEL, PAGE_PURPOSE, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
-import { diagnose, planOf } from './lib/diagnose';
+import { diagnose, planOf, type Choices } from './lib/diagnose';
 import appIcon from './assets/icon.png';
 
 export type NavPage = PageId;
@@ -26,7 +26,7 @@ export default function App() {
   /** The home page only shows a verdict after the user asked for a check. */
   const [checked, setChecked] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
-  const [unticked, setUnticked] = useState<Set<string>>(new Set());
+  const [choices, setChoices] = useState<Choices>({});
   const [clean, setClean] = useState(false);
   const [scanFailed, setScanFailed] = useState(false);
   const [restartAsked, setRestartAsked] = useState(false);
@@ -196,7 +196,7 @@ export default function App() {
   const startCheck = () => {
     if (working.current) return;
     setRun(null);
-    setUnticked(new Set());
+    setChoices({});
     setClean(false);
     setChecked(true);
     runScan().then((r) => {
@@ -208,7 +208,7 @@ export default function App() {
   const executePlan = async () => {
     if (!report || run || executing) return;
     const d = diagnose(report);
-    const plan = planOf(d, unticked, clean);
+    const plan = planOf(d, choices, clean);
     if (plan.actions.length === 0) return;
     const started: Run = { before: report, groups: plan.groups, cleaned: clean && d.cleanActions.length > 0, step: 'backup' };
     working.current = true;
@@ -260,14 +260,7 @@ export default function App() {
   };
 
   const tick = (ids: string[], on: boolean) =>
-    setUnticked((prev) => {
-      const next = new Set(prev);
-      for (const id of ids) {
-        if (on) next.delete(id);
-        else next.add(id);
-      }
-      return next;
-    });
+    setChoices((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, on])) }));
 
   const saveSettings = async (patch: Partial<UserConfig>) => {
     if (!config) return;
@@ -539,7 +532,7 @@ export default function App() {
                     run={run}
                     snapshots={snapshots}
                     undoing={rollingBackId !== null}
-                    unticked={unticked}
+                    choices={choices}
                     clean={clean}
                     onTick={tick}
                     onClean={setClean}

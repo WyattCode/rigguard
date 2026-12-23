@@ -2,7 +2,7 @@ import os from 'os';
 import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
 import { allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
-import { discoverApps, exeFromCommand, runInventory, type Inventory } from './inventory';
+import { discoverApps, exeFromCommand, hasTrayIcon, runInventory, type Inventory } from './inventory';
 import { recordMetrics } from './history';
 import {
   AnomalyItem,
@@ -374,8 +374,11 @@ $procGroups = @($p2List | Group-Object ProcessName | ForEach-Object {
 $os  = Get-CimInstance Win32_OperatingSystem
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 $gpus = @(Get-CimInstance Win32_VideoController)
-$mainGpu = ($gpus | Where-Object { $_.CurrentHorizontalResolution -gt 0 } | Select-Object -First 1)
-if (-not $mainGpu) { $mainGpu = $gpus | Select-Object -First 1 }
+# Remote-desktop and emulator tools add virtual adapters; a real card sits on the PCI bus.
+$real = @($gpus | Where-Object { $_.PNPDeviceID -like 'PCI\\*' })
+if (-not $real.Count) { $real = $gpus }
+$mainGpu = ($real | Where-Object { $_.CurrentHorizontalResolution -gt 0 } | Select-Object -First 1)
+if (-not $mainGpu) { $mainGpu = $real | Select-Object -First 1 }
 $cDisk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
 $hb = (Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power').HiberbootEnabled
 $schemeLine = (powercfg /getactivescheme | Out-String).Trim()
@@ -529,9 +532,14 @@ Write-Output "===JSON_END==="
   const sealedTargets: SealedTargetStatus[] = allTargets().flatMap((def) => {
     const blocked = blockedKeys.has(def.key);
     let runningCount = 0;
-    const iconPath = def.folder
+    const starter = inventory.startup.find((i) => {
+      if (i.source === 'service' || i.source === 'task' || !i.iconPath) return false;
+      const p = i.iconPath.toLowerCase();
+      return def.folder ? p.startsWith(`${def.folder.toLowerCase()}\\`) : def.processNames.some((pn) => p.endsWith(`\\${pn.toLowerCase()}.exe`));
+    });
+    const iconPath = starter?.iconPath || (def.folder
       ? allProcs.find((m) => m.path?.toLowerCase().startsWith(`${def.folder!.toLowerCase()}\\`))?.path
-      : def.processNames.map((pn) => procMap.get(pn.toLowerCase())?.path).find(Boolean);
+      : def.processNames.map((pn) => procMap.get(pn.toLowerCase())?.path).find(Boolean));
     if (def.folder) {
       const prefix = `${def.folder.toLowerCase()}\\`;
       for (const m of allProcs) if (m.path?.toLowerCase().startsWith(prefix)) runningCount += m.count;
@@ -563,6 +571,7 @@ Write-Output "===JSON_END==="
       memMb: Math.round(def.processNames.reduce((sum, pn) => sum + (procMap.get(pn.toLowerCase())?.wsMb || 0), 0)),
       hasWindow: def.processNames.some((pn) => procMap.get(pn.toLowerCase())?.hasWindow),
       iconPath,
+      tray: hasTrayIcon(inventory.trayPaths, def.folder, def.processNames),
       blocked,
       isClean: runningCount === 0 && activeServices.length === 0,
       sideEffect: def.sideEffect,
@@ -791,7 +800,7 @@ Write-Output "===JSON_END==="
   // Built-in entries already cover their programs, and blocked folders are listed as blocked.
   const covered = new Set(sealedTargets.flatMap((t) => t.processNames.map((n) => n.toLowerCase())));
   const blockedFolders = new Set(allTargets().filter((t) => t.folder && blockedKeys.has(t.key)).map((t) => t.folder!.toLowerCase()));
-  const apps = discoverApps(allProcs, inventory.startup, cores, whitelistSet).filter(
+  const apps = discoverApps(allProcs, inventory.startup, cores, whitelistSet, inventory.trayPaths).filter(
     (a) => !blockedFolders.has(a.folder.toLowerCase()) && !a.processNames.some((n) => covered.has(n.toLowerCase()))
   );
 

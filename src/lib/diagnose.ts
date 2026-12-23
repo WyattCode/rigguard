@@ -12,7 +12,15 @@ import { anomalyToAction, blockToAction, cacheToAction, startupToAction } from '
 const KEEP_RE =
   /输入法|wetype|sogou|搜狗|pinyin|onedrive|dropbox|坚果云|nutstore|icloud|google ?drive|百度网盘|阿里云盘|syncthing|resilio|clash|v2ray|sing-box|shadowsocks|vpn|tailscale|zerotier|wireguard|forticlient|dingtalk|钉钉|企业微信|wxwork|feishu|飞书|\blark\b|teams|todesk|sunlogin|向日葵|teamviewer|anydesk|rustdesk|gameviewer|uu远程|vnc|1password|bitwarden|keepass|lastpass|snipaste|pixpin|ditto|powertoys|everything|translucenttb|utools|quicker|autohotkey|listary|docker|postgres|mysql|mariadb|mongo|redis|sql ?server|vmware|virtualbox|nginx|apache|tomcat|ollama/i;
 
-export const shouldKeep = (...texts: string[]) => KEEP_RE.test(texts.join(' '));
+/** Chat and meeting apps sit in the tray waiting for messages; stopping one means missing them. */
+const CHAT_RE = /微信|wechat|weixin|腾讯会议|wemeet|voov|telegram|discord|slack|whatsapp|skype|[\\/](qq|tim)\.exe/i;
+// Names too short or too ordinary to search for inside a path, so they must match exactly.
+const CHAT_NAMES = new Set(['qq', 'qqnt', 'tim', 'signal', 'line', 'zoom']);
+
+export const shouldKeep = (...texts: string[]) => {
+  const all = texts.join(' ');
+  return KEEP_RE.test(all) || CHAT_RE.test(all) || texts.some((t) => CHAT_NAMES.has(t.toLowerCase()));
+};
 
 export type PlanKind = 'runaway' | 'background' | 'startup';
 
@@ -26,6 +34,8 @@ export interface PlanProgram {
   programKey: string;
   iconPath?: string;
   note?: string;
+  /** Listed but not ticked: the user may be using it, so choosing it is up to them. */
+  optional?: boolean;
   actions: ActionItem[];
 }
 
@@ -80,6 +90,9 @@ function startPrograms(startup: StartupItem[]): Map<string, StartupItem[]> {
   return programs;
 }
 
+const trayNote = (tray: boolean | undefined) =>
+  tray === false ? undefined : tray ? '有托盘图标，你可能在用，默认不勾选' : '分不清你是否在用，默认不勾选';
+
 /** The programs the check would block: running unseen, coming back by themselves, safe to stop. */
 function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
   const found: PlanProgram[] = report.apps
@@ -93,7 +106,8 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       hasWindow: false,
       programKey: a.folder.toLowerCase(),
       iconPath: a.iconPath,
-      note: a.publisher || a.folder,
+      note: trayNote(a.tray) || a.publisher || a.folder,
+      optional: a.tray !== false,
       actions: [blockToAction(a)]
     }));
   for (const t of report.sealedTargets) {
@@ -109,7 +123,8 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       hasWindow: t.hasWindow,
       programKey: `builtin:${t.key}`,
       iconPath: t.iconPath,
-      note: back ? '你拦住过它，现在又跑起来了' : undefined,
+      note: back ? (t.hasWindow ? '你拦住过它，现在它开着窗口，默认不勾选' : '你拦住过它，现在又跑起来了') : trayNote(t.tray),
+      optional: back ? t.hasWindow : t.tray !== false,
       actions: [back ? anomalyToAction(back) : blockToAction(t)]
     });
   }
@@ -142,8 +157,10 @@ export function diagnose(report: SystemScanReport): Diagnosis {
   }
   startup.sort((a, b) => b.memMb - a.memMb || a.name.localeCompare(b.name, 'zh-CN'));
 
+  // Ending a process cannot be undone and loses unsaved work, so these are never ticked in advance.
+  // Windows' own processes are not offered at all.
   const runaway: PlanProgram[] = report.anomalies
-    .filter((a) => a.reason !== 'resurrected')
+    .filter((a) => a.reason !== 'resurrected' && !report.processes.find((p) => p.name === a.processName)?.isSystem)
     .map((a) => {
       const row = report.processes.find((p) => p.name === a.processName);
       return {
@@ -154,6 +171,7 @@ export function diagnose(report: SystemScanReport): Diagnosis {
         hasWindow: false,
         programKey: `proc:${a.processName.toLowerCase()}`,
         note: a.metricText,
+        optional: true,
         actions: [anomalyToAction(a)]
       };
     });
@@ -192,7 +210,9 @@ export function diagnose(report: SystemScanReport): Diagnosis {
   const startCount = programs.size;
   const disk = report.alerts.find((a) => a.id.startsWith('disk_'));
   const lowSpace = report.alerts.some((a) => a.id === 'low_space');
-  const suggestions = startup.length + background.length;
+  // The verdict speaks only for what is ticked; optional programs are the user's call.
+  const sure = background.filter((b) => !b.optional);
+  const suggestions = startup.length + sure.length;
   const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
 
   let cause: Cause;
@@ -205,7 +225,7 @@ export function diagnose(report: SystemScanReport): Diagnosis {
   } else if (runaway.length > 0) {
     cause = 'runaway';
     headline = runaway.length === 1 ? `${runaway[0].name} 一直在占着电脑` : `有 ${runaway.length} 个程序占用一直偏高`;
-    sub = '检查时它的占用偏高。结束它不会卸载软件，需要时重新打开就行。';
+    sub = '结束会丢掉没保存的内容，所以没有替你勾选。确认不用了，点「明细」勾上。';
   } else if (total > 0 && free / total < 0.15) {
     cause = 'memory';
     headline = '内存快用满了';
@@ -217,19 +237,23 @@ export function diagnose(report: SystemScanReport): Diagnosis {
   } else if (suggestions >= 3 && startCount >= 3) {
     cause = 'startup';
     // Only claim they are a burden when the memory they hold says so.
-    const heavy = [...startup, ...background].reduce((a, p) => a + p.memMb, 0) >= 500;
+    const heavy = [...startup, ...sure].reduce((a, p) => a + p.memMb, 0) >= 500;
     headline = `开机时有 ${startCount} 个程序${heavy ? '抢着启动' : '自动启动'}`;
     sub = heavy
       ? '这是现在最值得处理的一项。开机后它们大多不退出，一直占着内存。'
       : `其中 ${suggestions} 个不必开机就启动。内存现在还够用，关掉它们主要是让开机少等一些。`;
-  } else if (background.length > 0) {
+  } else if (sure.length > 0) {
     cause = 'background';
-    headline = `有 ${background.length} 个程序一直在后台运行`;
+    headline = `有 ${sure.length} 个程序一直在后台运行`;
     sub = '你没有打开它们，它们也在占内存。';
   } else if (startup.length > 0) {
     cause = 'fewStartup';
     headline = `有 ${startup.length} 个程序不必开机就启动`;
     sub = '关掉之后，要用时照常打开就行。';
+  } else if (background.length > 0) {
+    cause = 'background';
+    headline = `有 ${background.length} 个程序在后台运行，用不用由你定`;
+    sub = '你可能正在用，所以没有替你勾选。用不着的，点「明细」勾上就能拦住。';
   } else {
     cause = 'none';
     headline = '没有发现拖慢电脑的东西';
@@ -268,9 +292,14 @@ export function diagnose(report: SystemScanReport): Diagnosis {
   };
 }
 
+/** What the user has ticked or unticked by hand; anything not in here follows its default. */
+export type Choices = Record<string, boolean>;
+
+export const isTicked = (p: PlanProgram, choices: Choices) => choices[p.id] ?? !p.optional;
+
 /** What the ticked programs add up to, for the "after" panel and the button. */
-export function planOf(d: Diagnosis, unticked: Set<string>, clean: boolean) {
-  const chosen = d.groups.map((g) => ({ kind: g.kind, programs: g.programs.filter((p) => !unticked.has(p.id)) })).filter((g) => g.programs.length > 0);
+export function planOf(d: Diagnosis, choices: Choices, clean: boolean) {
+  const chosen = d.groups.map((g) => ({ kind: g.kind, programs: g.programs.filter((p) => isTicked(p, choices)) })).filter((g) => g.programs.length > 0);
   const programs = chosen.flatMap((g) => g.programs.map((p) => ({ ...p, kind: g.kind })));
   const stopping = new Set(programs.filter((p) => p.kind !== 'runaway').map((p) => p.programKey));
   return {

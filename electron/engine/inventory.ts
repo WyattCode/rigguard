@@ -16,6 +16,8 @@ export interface Inventory {
   disks: DiskInfo[];
   /** Process id of each running third-party service, keyed by the startup item id. */
   servicePids: Map<string, number>;
+  /** Executables that have shown a tray icon. */
+  trayPaths: string[];
 }
 
 /** Where Windows keeps the on/off state of Store app startup tasks. */
@@ -160,13 +162,15 @@ foreach ($r in $runs) {
 }
 $sysDisk = [string](Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':'))).DiskNumber
 $disks = @(Get-PhysicalDisk | ForEach-Object { @{ name=[string]$_.FriendlyName; media=[string]$_.MediaType; health=[string]$_.HealthStatus; size=[math]::Round($_.Size / 1GB, 0); system=([string]$_.DeviceId -eq $sysDisk) } })
+# Programs that have shown an icon by the clock. Windows keeps the list for its own settings page.
+$tray = @(Get-ChildItem -LiteralPath 'HKCU:\\Control Panel\\NotifyIconSettings' | ForEach-Object { [string](Get-ItemProperty -LiteralPath $_.PSPath).ExecutablePath } | Where-Object { $_ })
 Write-Output '===INV_BEGIN==='
-@{ runs=@($runs); tasks=$tasks; services=$services; publishers=$publishers; disks=$disks; store=@($store) } | ConvertTo-Json -Depth 4 -Compress
+@{ runs=@($runs); tasks=$tasks; services=$services; publishers=$publishers; disks=$disks; store=@($store); tray=$tray } | ConvertTo-Json -Depth 4 -Compress
 Write-Output '===INV_END==='
 `;
   const res = await runPsReadOnly(ps, 40000);
   const match = res.stdout.match(/===INV_BEGIN===\s*([\s\S]*?)\s*===INV_END===/);
-  const failed: Inventory = { ok: false, startup: [], disks: [], servicePids: new Map() };
+  const failed: Inventory = { ok: false, startup: [], disks: [], servicePids: new Map(), trayPaths: [] };
   if (!match) return failed;
   let parsed: unknown;
   try {
@@ -177,6 +181,7 @@ Write-Output '===INV_END==='
   const raw = parsed as {
     runs?: RawRun[]; tasks?: RawTask[]; services?: RawService[]; store?: RawStore[];
     publishers?: Record<string, string>;
+    tray?: string[];
     disks?: { name: string; media: string; health: string; size: number; system: boolean }[];
   };
   const publishers = new Map(Object.entries(raw.publishers || {}).map(([k, v]) => [k.toLowerCase(), v]));
@@ -270,8 +275,25 @@ Write-Output '===INV_END==='
     ok: true,
     startup,
     disks: (raw.disks || []).map((d) => ({ name: d.name, mediaType: d.media, health: d.health, sizeGb: d.size, system: d.system === true })),
-    servicePids
+    servicePids,
+    trayPaths: (raw.tray || []).map(expandKnownFolder)
   };
+}
+
+/** The tray list writes well-known folders as ids, e.g. {6D809377-...}\Vendor\app.exe */
+function expandKnownFolder(path: string): string {
+  const env = process.env;
+  const windows = env.SystemRoot || 'C:\\Windows';
+  const known: Record<string, string | undefined> = {
+    '6D809377-6AF0-444B-8957-A3773F02200E': env.ProgramW6432 || env.ProgramFiles,
+    '905E63B6-C1BF-494E-B29C-65B732D3D21A': env.ProgramFiles,
+    '7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E': env['ProgramFiles(x86)'],
+    'F38BF404-1D43-42F2-9305-67DE0B28FC23': windows,
+    '1AC14E77-02E7-4E5D-B744-2EB1AE5198B7': `${windows}\\System32`,
+    'F1B32785-6FBA-4FCF-9D55-7B8E7F157091': env.LOCALAPPDATA,
+    '3EB685DB-65F9-4CF6-A03A-E3EF65729F3D': env.APPDATA
+  };
+  return path.replace(/^\{([0-9A-F-]+)\}/i, (all, id: string) => known[id.toUpperCase()] || all);
 }
 
 const lower = (s: string) => s.toLowerCase();
@@ -306,8 +328,20 @@ function hash(s: string): string {
   return h.toString(36);
 }
 
+/**
+ * Whether a program has a tray icon, matched by folder or else by process name. Undefined when the
+ * list could not be read; the home page then leaves the program unticked, as we cannot tell.
+ */
+export function hasTrayIcon(trayPaths: string[], folder: string | undefined, processNames: string[]): boolean | undefined {
+  if (trayPaths.length === 0) return undefined;
+  const paths = trayPaths.map(lower);
+  if (folder) return paths.some((p) => p.startsWith(`${lower(folder)}\\`));
+  const names = new Set(processNames.map((n) => `${lower(n)}.exe`));
+  return paths.some((p) => names.has(p.split('\\').pop()!));
+}
+
 /** Groups processes, services, tasks and startup entries into third-party programs. */
-export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cores: number, whitelist: Set<string>): BackgroundApp[] {
+export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cores: number, whitelist: Set<string>, trayPaths: string[]): BackgroundApp[] {
   const apps = new Map<string, BackgroundApp>();
   const get = (folder: string): BackgroundApp => {
     const id = lower(folder);
@@ -344,6 +378,8 @@ export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cor
     if (item.source === 'service') app.serviceNames.push(item.name);
     else if (item.source === 'task') app.taskNames.push(item.name);
     else app.startupIds.push(item.id);
+    // The program that starts at sign-in carries its real icon; a helper process often has none.
+    if (item.source !== 'service' && item.source !== 'task') app.iconPath ||= item.iconPath;
     app.publisher ||= item.publisher;
   }
   for (const p of procs) {
@@ -378,6 +414,7 @@ export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cor
     app.memMb = Math.round(app.memMb);
     app.cpuPct = Math.round(app.cpuPct * 10) / 10;
     app.caution = cautionFor(text);
+    app.tray = hasTrayIcon(trayPaths, app.folder, []);
     out.push(app);
   }
   return out.sort((a, b) => b.memMb - a.memMb);

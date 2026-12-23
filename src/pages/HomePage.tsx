@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, HardDrive, Info, Layers, MemoryStick, Power, TriangleAlert } from 'lucide-react';
 import type { ExecStep, QuickFacts, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
-import { diagnose, planOf, type Advice, type Diagnosis, type MemorySplit, type PlanGroup, type PlanKind } from '../lib/diagnose';
+import { diagnose, isTicked, planOf, type Advice, type Choices, type Diagnosis, type MemorySplit, type PlanGroup, type PlanKind } from '../lib/diagnose';
 import { MemoryBar, Legend, fmtGb, type Segment } from '../components/MemoryBar';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
 import { fmtMb } from '../components/ProcessRanking';
@@ -23,7 +23,7 @@ interface Props {
   run: Run | null;
   snapshots: SnapshotRecord[];
   undoing: boolean;
-  unticked: Set<string>;
+  choices: Choices;
   clean: boolean;
   onTick: (ids: string[], on: boolean) => void;
   onClean: (on: boolean) => void;
@@ -188,16 +188,24 @@ const Checking: React.FC = () => {
 // 2. The verdict --------------------------------------------------------------
 const GROUP_TEXT: Record<PlanKind, { title: (n: number) => string; note: string }> = {
   runaway: { title: (n) => `结束 ${n} 个占用过高的程序`, note: '没保存的内容会丢失，请先确认。' },
-  background: { title: (n) => `拦住 ${n} 个后台程序`, note: '你没打开它们，它们也一直在运行。软件不会卸载。' },
+  background: { title: (n) => `拦住 ${n} 个后台程序`, note: '它们一直在后台运行。软件不会卸载。' },
   startup: { title: (n) => `关掉 ${n} 个开机启动`, note: '程序还在，要用时照常打开。' }
 };
 
-const Group: React.FC<{ group: PlanGroup; unticked: Set<string>; onTick: Props['onTick']; first: boolean }> = ({ group, unticked, onTick, first }) => {
+const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTick']; first: boolean }> = ({ group, choices, onTick, first }) => {
   const [open, setOpen] = useState(false);
-  const ticked = group.programs.filter((p) => !unticked.has(p.id));
+  const ticked = group.programs.filter((p) => isTicked(p, choices));
   const text = GROUP_TEXT[group.kind];
   const shown = ticked.slice(0, 3);
   const all = ticked.length === group.programs.length;
+  const spared = group.programs.filter((p) => p.optional && !isTicked(p, choices)).length;
+  // The group box never ticks an optional program: those are chosen one by one, by name.
+  const toggleAll = () => {
+    const sure = group.programs.filter((p) => !p.optional);
+    if (ticked.length > 0) onTick(group.programs.map((p) => p.id), false);
+    else if (sure.length > 0) onTick(sure.map((p) => p.id), true);
+    else setOpen(true);
+  };
   return (
     <div className={`px-[22px] py-4 ${first ? '' : 'border-t border-line'}`}>
       <div className="flex gap-3.5">
@@ -207,7 +215,7 @@ const Group: React.FC<{ group: PlanGroup; unticked: Set<string>; onTick: Props['
           ref={(el) => {
             if (el) el.indeterminate = ticked.length > 0 && !all;
           }}
-          onChange={() => onTick(group.programs.map((p) => p.id), ticked.length === 0)}
+          onChange={toggleAll}
           aria-label={text.title(ticked.length || group.programs.length)}
           className={`${checkbox} !w-5 !h-5 mt-0.5`}
         />
@@ -225,7 +233,7 @@ const Group: React.FC<{ group: PlanGroup; unticked: Set<string>; onTick: Props['
               {group.programs.map((p) => (
                 <li key={p.id}>
                   <label className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-hover">
-                    <input type="checkbox" checked={!unticked.has(p.id)} onChange={(e) => onTick([p.id], e.target.checked)} className={checkbox} />
+                    <input type="checkbox" checked={isTicked(p, choices)} onChange={(e) => onTick([p.id], e.target.checked)} className={checkbox} />
                     <ProgramIcon name={p.name} path={p.iconPath} />
                     <span className="flex-1 min-w-0">
                       <span className="block truncate">{p.name}</span>
@@ -246,9 +254,10 @@ const Group: React.FC<{ group: PlanGroup; unticked: Set<string>; onTick: Props['
                 </span>
               ))}
               {ticked.length > shown.length && <span className={fineLine}>另外 {ticked.length - shown.length} 个</span>}
-              {ticked.length === 0 && <span className={fineLine}>这一项不处理</span>}
+              {ticked.length === 0 && spared === 0 && <span className={fineLine}>这一项不处理</span>}
             </div>
           )}
+          {!open && spared > 0 && <div className={`${fineLine} mt-2`}>{spared} 个没有替你勾选，点「明细」查看</div>}
         </div>
       </div>
     </div>
@@ -300,9 +309,9 @@ const CleanOption: React.FC<{ d: Diagnosis; clean: boolean; onClean: Props['onCl
 );
 
 const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
-  const { report, unticked, clean, onTick, onClean, onExecute, onCheck, onOpen, onRestart } = props;
+  const { report, choices, clean, onTick, onClean, onExecute, onCheck, onOpen, onRestart } = props;
   const d = diagnose(report);
-  const plan = planOf(d, unticked, clean);
+  const plan = planOf(d, choices, clean);
   useProgramIcons(d.groups.flatMap((g) => g.programs.map((p) => p.iconPath || '')));
   const bar = segmentsOf(d.memory);
   const startupBefore = `${d.startCount} 个`;
@@ -320,7 +329,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
           {d.groups.length > 0 && (
             <section className={`${panel} overflow-hidden`} aria-label="建议处理">
               {d.groups.map((g, i) => (
-                <Group key={g.kind} group={g} unticked={unticked} onTick={onTick} first={i === 0} />
+                <Group key={g.kind} group={g} choices={choices} onTick={onTick} first={i === 0} />
               ))}
             </section>
           )}

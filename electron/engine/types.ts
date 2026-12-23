@@ -68,6 +68,8 @@ export interface SealedTargetStatus {
   activeServices: string[];
   memMb: number;
   hasWindow: boolean;
+  /** Has a tray icon, so the user may well be using it. */
+  tray?: boolean;
   /** The user asked for this one to stay off. */
   blocked: boolean;
   isClean: boolean;
@@ -172,6 +174,8 @@ export interface BackgroundApp {
   memMb: number;
   cpuPct: number;
   hasWindow: boolean;
+  /** Has a tray icon, so the user may well be using it. */
+  tray?: boolean;
   caution?: string;
 }
 
