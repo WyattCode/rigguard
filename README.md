@@ -25,12 +25,15 @@ On-demand Windows 11 performance auditor, guarded temp/cache cleaner, desktop st
 - Focus mode that freezes chosen programs and thaws them afterwards
 - Guarded temp/cache cleaning and a read-only look at what fills drive C
 - Before/after comparison, low-space and disk health warnings
+- Remembers what you chose to keep, and lists everything it switched off so one program can be turned back on
+- Updates itself from GitHub releases (installed copies only; can be turned off)
 
 ## Development & Packaging
 
 ```bash
 npm install
 npm run build
+npm run dist            # installer, latest.yml and blockmap in release/
 npm run pack:portable
 ```
 

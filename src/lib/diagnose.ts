@@ -32,6 +32,8 @@ export interface PlanProgram {
   hasWindow: boolean;
   /** Lower-case program folder, shared between the startup and background views of one program. */
   programKey: string;
+  /** Every key this program goes by, for matching what the user decided before. */
+  keys?: string[];
   iconPath?: string;
   note?: string;
   /** Listed but not ticked: the user may be using it, so choosing it is up to them. */
@@ -73,6 +75,8 @@ export interface Diagnosis {
   startKeys: string[];
   advice: Advice[];
   alerts: SystemAlert[];
+  /** Busy programs left out because the user asked not to hear about them. */
+  hiddenRunaway: number;
 }
 
 const POWER_SAVER = 'a1841308-3541-4fab-bc81-f71556f20b4a';
@@ -131,7 +135,43 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
   return found.sort((a, b) => b.memMb - a.memMb);
 }
 
-export function diagnose(report: SystemScanReport): Diagnosis {
+/** What the user told earlier checks. Keys are programKeys, which stay the same from scan to scan. */
+export interface Prefs {
+  /** Unticked or switched back on before: listed, never ticked in advance. */
+  kept: ReadonlySet<string>;
+  /** "Don't suggest this again": not listed at all. */
+  ignored: ReadonlySet<string>;
+}
+
+export const NO_PREFS: Prefs = { kept: new Set(), ignored: new Set() };
+
+/**
+ * Built-in programs are known by name, their startup entries by install folder. This ties the two
+ * together, so that what the user decided about one holds for the other.
+ */
+function aliasesOf(report: SystemScanReport): Map<string, Set<string>> {
+  const aliases = new Map<string, Set<string>>();
+  const link = (a: string, b: string) => aliases.set(a, (aliases.get(a) ?? new Set<string>()).add(b));
+  for (const t of report.sealedTargets) {
+    // 64-bit builds usually add "64" to the name, as CCleaner64.exe does.
+    const exes = t.processNames.map((n) => n.toLowerCase()).flatMap((n) => [`\\${n}.exe`, `\\${n}64.exe`]);
+    for (const s of report.startup) {
+      const command = s.command.toLowerCase();
+      if (!exes.some((e) => command.includes(e))) continue;
+      link(`builtin:${t.key}`, keyOf(s));
+      link(keyOf(s), `builtin:${t.key}`);
+    }
+  }
+  return aliases;
+}
+
+const honour = (list: PlanProgram[], prefs: Prefs, aliases: Map<string, Set<string>>): PlanProgram[] =>
+  list
+    .map((p) => ({ ...p, keys: [p.programKey, ...(aliases.get(p.programKey) ?? [])] }))
+    .filter((p) => !p.keys.some((k) => prefs.ignored.has(k)))
+    .map((p) => (p.keys.some((k) => prefs.kept.has(k)) ? { ...p, optional: true, note: '你上次保留了它，默认不勾选' } : p));
+
+export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Diagnosis {
   const hw = report.hardware;
   const programs = startPrograms(report.startup);
   const background = backgroundPrograms(report);
@@ -176,11 +216,19 @@ export function diagnose(report: SystemScanReport): Diagnosis {
       };
     });
 
+  // The memory figures below still count every program: ignoring one does not make it lighter.
+  const aliases = aliasesOf(report);
+  const shownRunaway = honour(runaway, prefs, aliases);
+  const shownBackground = honour(background, prefs, aliases);
+  const shownStartup = honour(startup, prefs, aliases);
+  const hiddenRunaway = runaway.length - shownRunaway.length;
+  const hidden = hiddenRunaway + background.length - shownBackground.length + startup.length - shownStartup.length;
+
   const groups: PlanGroup[] = (
     [
-      { kind: 'runaway', programs: runaway },
-      { kind: 'background', programs: background },
-      { kind: 'startup', programs: startup }
+      { kind: 'runaway', programs: shownRunaway },
+      { kind: 'background', programs: shownBackground },
+      { kind: 'startup', programs: shownStartup }
     ] as PlanGroup[]
   ).filter((g) => g.programs.length > 0);
 
@@ -211,8 +259,9 @@ export function diagnose(report: SystemScanReport): Diagnosis {
   const disk = report.alerts.find((a) => a.id.startsWith('disk_'));
   const lowSpace = report.alerts.some((a) => a.id === 'low_space');
   // The verdict speaks only for what is ticked; optional programs are the user's call.
-  const sure = background.filter((b) => !b.optional);
-  const suggestions = startup.length + sure.length;
+  const sure = shownBackground.filter((b) => !b.optional);
+  const sureStartup = shownStartup.filter((b) => !b.optional);
+  const suggestions = sureStartup.length + sure.length;
   const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
 
   let cause: Cause;
@@ -222,9 +271,9 @@ export function diagnose(report: SystemScanReport): Diagnosis {
     cause = 'disk';
     headline = '硬盘出问题了，先备份重要文件';
     sub = disk.description;
-  } else if (runaway.length > 0) {
+  } else if (shownRunaway.length > 0) {
     cause = 'runaway';
-    headline = runaway.length === 1 ? `${runaway[0].name} 一直在占着电脑` : `有 ${runaway.length} 个程序占用一直偏高`;
+    headline = shownRunaway.length === 1 ? `${shownRunaway[0].name} 一直在占着电脑` : `有 ${shownRunaway.length} 个程序占用一直偏高`;
     sub = '结束会丢掉没保存的内容，所以没有替你勾选。确认不用了，点「明细」勾上。';
   } else if (total > 0 && free / total < 0.15) {
     cause = 'memory';
@@ -237,7 +286,7 @@ export function diagnose(report: SystemScanReport): Diagnosis {
   } else if (suggestions >= 3 && startCount >= 3) {
     cause = 'startup';
     // Only claim they are a burden when the memory they hold says so.
-    const heavy = [...startup, ...sure].reduce((a, p) => a + p.memMb, 0) >= 500;
+    const heavy = [...sureStartup, ...sure].reduce((a, p) => a + p.memMb, 0) >= 500;
     headline = `开机时有 ${startCount} 个程序${heavy ? '抢着启动' : '自动启动'}`;
     sub = heavy
       ? '这是现在最值得处理的一项。开机后它们大多不退出，一直占着内存。'
@@ -246,18 +295,23 @@ export function diagnose(report: SystemScanReport): Diagnosis {
     cause = 'background';
     headline = `有 ${sure.length} 个程序一直在后台运行`;
     sub = '你没有打开它们，它们也在占内存。';
-  } else if (startup.length > 0) {
+  } else if (sureStartup.length > 0) {
     cause = 'fewStartup';
-    headline = `有 ${startup.length} 个程序不必开机就启动`;
+    headline = `有 ${sureStartup.length} 个程序不必开机就启动`;
     sub = '关掉之后，要用时照常打开就行。';
-  } else if (background.length > 0) {
+  } else if (shownBackground.length > 0) {
     cause = 'background';
-    headline = `有 ${background.length} 个程序在后台运行，用不用由你定`;
-    sub = '你可能正在用，所以没有替你勾选。用不着的，点「明细」勾上就能拦住。';
+    headline = `有 ${shownBackground.length} 个程序在后台运行，用不用由你定`;
+    sub = '没有替你勾选。用不着的，点「明细」勾上就能拦住。';
+  } else if (shownStartup.length > 0) {
+    cause = 'fewStartup';
+    headline = `有 ${shownStartup.length} 个开机启动，关不关由你定`;
+    sub = '没有替你勾选。用不着的，点「明细」勾上就能关掉。';
   } else {
     cause = 'none';
-    headline = '没有发现拖慢电脑的东西';
-    sub = '现在不需要做任何事。';
+    // Saying nothing was found would be untrue while some are being left out on request.
+    headline = hidden > 0 ? '没有别的需要处理的' : '没有发现拖慢电脑的东西';
+    sub = hidden > 0 ? `你选了「别再建议」的 ${hidden} 个程序没有算在里面。` : '现在不需要做任何事。';
   }
 
   const advice: Advice[] = [];
@@ -288,7 +342,8 @@ export function diagnose(report: SystemScanReport): Diagnosis {
     startCount,
     startKeys: [...programs.keys()],
     advice,
-    alerts: report.alerts
+    alerts: report.alerts,
+    hiddenRunaway
   };
 }
 

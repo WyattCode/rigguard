@@ -290,6 +290,8 @@ export interface SnapshotItemRecord {
   reversible: boolean;
   prevState?: Record<string, unknown>;
   payload: Record<string, string | number | boolean | string[]>;
+  /** This one change has been undone. */
+  restored?: boolean;
 }
 
 export interface SnapshotRecord {
@@ -314,4 +316,24 @@ export interface UserConfig {
   focusList: string[];
   /** Keys of background targets the user has blocked; only these can "come back". */
   blockedKeys: string[];
+  /** Check for new versions, download them and install on quit. */
+  autoUpdate: boolean;
+  /** Programs the user unticked or switched back on: still listed, never ticked in advance. */
+  keptKeys: string[];
+  /** Programs the user asked not to hear about again. */
+  ignored: IgnoredProgram[];
+}
+
+export interface IgnoredProgram {
+  key: string;
+  name: string;
+}
+
+export interface UpdateState {
+  status: 'unsupported' | 'idle' | 'checking' | 'downloading' | 'ready' | 'latest' | 'error';
+  current: string;
+  /** The newer version, once one is found. */
+  version?: string;
+  percent?: number;
+  message?: string;
 }

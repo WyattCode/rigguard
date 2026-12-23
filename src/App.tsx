@@ -15,10 +15,14 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { btnGhost, btnPrimary } from './components/ui';
 import { useTheme, THEME_LABEL, THEME_ORDER } from './theme';
 import { PAGE_LABEL, PAGE_PURPOSE, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
-import { diagnose, planOf, type Choices } from './lib/diagnose';
+import { diagnose, planOf, NO_PREFS, type Choices, type PlanProgram, type Prefs } from './lib/diagnose';
+import { turnedOff, type TurnedOff } from './lib/turnedOff';
+import type { UpdateState } from '../electron/engine/types';
 import appIcon from './assets/icon.png';
 
 export type NavPage = PageId;
+
+const prefsOf = (cfg: UserConfig): Prefs => ({ kept: new Set(cfg.keptKeys), ignored: new Set(cfg.ignored.map((i) => i.key)) });
 
 export default function App() {
   const { pref: themePref, setPref: setThemePref } = useTheme();
@@ -28,6 +32,9 @@ export default function App() {
   const [run, setRun] = useState<Run | null>(null);
   const [choices, setChoices] = useState<Choices>({});
   const [clean, setClean] = useState(false);
+  /** Read with each scan, so defaults do not shift under the user's hands. */
+  const [prefs, setPrefs] = useState<Prefs>(NO_PREFS);
+  const [update, setUpdate] = useState<UpdateState | null>(null);
   const [scanFailed, setScanFailed] = useState(false);
   const [restartAsked, setRestartAsked] = useState(false);
   /** A ref, so commands built earlier still see that a run is in progress. */
@@ -73,6 +80,7 @@ export default function App() {
       const [scanRes, cfgRes, snapRes] = await Promise.all([window.iguard.scan(), window.iguard.getConfig(), window.iguard.listSnapshots()]);
       setReport(scanRes);
       setConfig(cfgRes);
+      setPrefs(prefsOf(cfgRes));
       setSnapshots(snapRes);
       setSelectedActions(new Map());
       return scanRes;
@@ -106,6 +114,11 @@ export default function App() {
       offZoom();
       offMax();
     };
+  }, []);
+
+  useEffect(() => {
+    window.iguard.updateState().then(setUpdate).catch(() => {});
+    return window.iguard.onUpdateChanged(setUpdate);
   }, []);
 
   useEffect(() => {
@@ -193,6 +206,27 @@ export default function App() {
     }
   };
 
+  /** Turns back on everything that was switched off for one program, newest change first. */
+  const handleRecover = async (entry: TurnedOff) => {
+    for (const ref of entry.refs) {
+      setRollingBackId(ref.snapshotId);
+      try {
+        const res = await window.iguard.rollback(ref.snapshotId, ref.actionIds);
+        if (!res.success) {
+          showToast('error', res.error || `「${entry.name}」没有恢复成功`);
+          break;
+        }
+        if (ref === entry.refs[entry.refs.length - 1]) showToast('success', `已恢复「${entry.name}」。要现在就用它，手动打开一次。以后体检不会再替你勾选它。`);
+      } catch (e) {
+        showToast('error', `恢复失败：${e instanceof Error ? e.message : String(e)}`);
+        break;
+      }
+    }
+    await runScan();
+    await refreshSnapshots();
+    setRollingBackId(null);
+  };
+
   const startCheck = () => {
     if (working.current) return;
     setRun(null);
@@ -207,7 +241,7 @@ export default function App() {
   /** The home page's one button: carry out the ticked plan, check again, show what changed. */
   const executePlan = async () => {
     if (!report || run || executing) return;
-    const d = diagnose(report);
+    const d = diagnose(report, prefs);
     const plan = planOf(d, choices, clean);
     if (plan.actions.length === 0) return;
     const started: Run = { before: report, groups: plan.groups, cleaned: clean && d.cleanActions.length > 0, step: 'backup' };
@@ -259,8 +293,27 @@ export default function App() {
     await window.iguard.restart();
   };
 
-  const tick = (ids: string[], on: boolean) =>
-    setChoices((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, on])) }));
+  // Unticking is remembered for next time, and ticking forgets it again.
+  const tick = (programs: PlanProgram[], on: boolean) => {
+    setChoices((prev) => ({ ...prev, ...Object.fromEntries(programs.map((p) => [p.id, on])) }));
+    const keys = on ? programs.flatMap((p) => p.keys ?? [p.programKey]) : programs.map((p) => p.programKey);
+    window.iguard.keepPrograms(keys, !on).then(setConfig).catch(() => {});
+  };
+
+  const ignore = async (key: string, name: string, on: boolean) => {
+    try {
+      const next = await window.iguard.ignoreProgram(key, name, on);
+      setConfig(next);
+      setPrefs((prev) => ({ ...prev, ignored: new Set(next.ignored.map((i) => i.key)) }));
+      showToast('success', on ? `以后不再建议「${name}」，可以在设置里改回来` : `以后会重新建议「${name}」`);
+    } catch (e) {
+      showToast('error', `没有保存：${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const installUpdate = async () => {
+    if (!(await window.iguard.updateInstall())) showToast('error', '现在还不能安装，请等当前操作完成后再试');
+  };
 
   const saveSettings = async (patch: Partial<UserConfig>) => {
     if (!config) return;
@@ -496,6 +549,15 @@ export default function App() {
           {navItem('toolbox', <LayoutGrid className="w-[18px] h-[18px]" />, page === 'toolbox' || inTools)}
           {navItem('rollback', <RotateCcw className="w-[18px] h-[18px]" />, page === 'rollback')}
           <div className="mt-auto flex flex-col gap-0.5">
+            {update?.status === 'ready' && (
+              <div className="mb-2 rounded-lg border border-line bg-card p-3" role="status">
+                <div className="text-[13px] font-semibold">新版本 {update.version} 已就绪</div>
+                <p className="mt-0.5 text-xs text-mute">{config?.autoUpdate === false ? '点下面按钮才会安装' : '退出时自动安装'}</p>
+                <button onClick={installUpdate} disabled={executing || rollingBackId !== null} className={`${btnPrimary} w-full mt-2 !h-8 !px-2 !text-[13px]`}>
+                  重启更新
+                </button>
+              </div>
+            )}
             {focus.active && <span className="px-3 pb-1 text-xs text-warn">专注模式中</span>}
             {navItem('settings', <Settings className="w-[18px] h-[18px]" />, page === 'settings')}
           </div>
@@ -533,8 +595,10 @@ export default function App() {
                     snapshots={snapshots}
                     undoing={rollingBackId !== null}
                     choices={choices}
+                    prefs={prefs}
                     clean={clean}
                     onTick={tick}
+                    onIgnore={(p) => ignore(p.programKey, p.name, true)}
                     onClean={setClean}
                     onCheck={startCheck}
                     onExecute={executePlan}
@@ -546,7 +610,18 @@ export default function App() {
                 )}
                 {page === 'toolbox' && <ToolboxPage report={report} onOpen={setPage} />}
                 {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
-                {page === 'settings' && <SettingsPage config={config} onChange={saveSettings} theme={themePref} onTheme={setThemePref} />}
+                {page === 'settings' && (
+                  <SettingsPage
+                    config={config}
+                    onChange={saveSettings}
+                    theme={themePref}
+                    onTheme={setThemePref}
+                    update={update}
+                    onCheckUpdate={() => window.iguard.updateCheck()}
+                    onInstallUpdate={installUpdate}
+                    onUnignore={(key, name) => ignore(key, name, false)}
+                  />
+                )}
                 {page === 'services' && (
                   <ServicesPage
                     report={report}
@@ -572,6 +647,8 @@ export default function App() {
                 {page === 'tuning' && <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
                 {page === 'rollback' && (
                   <RollbackPage
+                    turnedOff={turnedOff(snapshots, report)}
+                    onRecover={handleRecover}
                     snapshots={snapshots}
                     history={report?.history ?? []}
                     rollingBackId={rollingBackId}

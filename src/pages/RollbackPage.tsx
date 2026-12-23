@@ -2,9 +2,13 @@ import React, { useState } from 'react';
 import { RotateCcw, FolderOpen } from 'lucide-react';
 import type { MetricPoint, SnapshotRecord } from '../../electron/engine/types';
 import { PAGE_LABEL } from '../lib/labels';
+import type { TurnedOff } from '../lib/turnedOff';
+import { TurnedOffList } from '../components/TurnedOffList';
 import { PageHead, SectionTitle, Mark, btnGhost, btnSmall, btnPrimary, panel } from '../components/ui';
 
 interface Props {
+  turnedOff: TurnedOff[];
+  onRecover: (entry: TurnedOff) => void;
   snapshots: SnapshotRecord[];
   history: MetricPoint[];
   onResetHistory: () => void;
@@ -13,7 +17,7 @@ interface Props {
   onOpenFolder: () => void;
 }
 
-export const RollbackPage: React.FC<Props> = ({ snapshots, history, rollingBackId, onRollback, onOpenFolder, onResetHistory }) => {
+export const RollbackPage: React.FC<Props> = ({ turnedOff, onRecover, snapshots, history, rollingBackId, onRollback, onOpenFolder, onResetHistory }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const first = history[0];
   const last = history[history.length - 1];
@@ -31,6 +35,8 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, history, rollingBackI
           </button>
         }
       />
+
+      {turnedOff.length > 0 && <TurnedOffList entries={turnedOff} busy={rollingBackId !== null} onRecover={onRecover} />}
 
       {first && last && (
         <div>
@@ -69,7 +75,7 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, history, rollingBackI
       ) : (
         <section className={`${panel} overflow-hidden`}>
           {snapshots.map((snap, idx) => {
-            const reversibleItems = snap.items.filter((i) => i.reversible);
+            const reversibleItems = snap.items.filter((i) => i.reversible && !i.restored);
             const isExpanded = expandedId === snap.id;
             const isBusy = rollingBackId === snap.id;
             return (
@@ -116,7 +122,7 @@ export const RollbackPage: React.FC<Props> = ({ snapshots, history, rollingBackI
                           <div className="font-semibold truncate">{it.title}</div>
                           <div className="text-[13px] text-mute">{it.rollbackHint}</div>
                         </div>
-                        {it.reversible && snap.restored ? (
+                        {it.reversible && (snap.restored || it.restored) ? (
                           <Mark kind="ok">已还原</Mark>
                         ) : it.reversible ? (
                           <button onClick={() => onRollback(snap.id, [it.actionId])} disabled={isBusy} className={btnSmall}>

@@ -9,6 +9,7 @@ import {
   SnapshotRecord,
   SpaceReport,
   SystemScanReport,
+  UpdateState,
   UserConfig
 } from './engine/types';
 
@@ -41,6 +42,13 @@ export interface IGuardApi {
   openSettings: (which: 'power' | 'animations') => Promise<boolean>;
   restart: () => Promise<boolean>;
   onExecStep: (cb: (step: ExecStep) => void) => () => void;
+  updateState: () => Promise<UpdateState>;
+  updateCheck: () => Promise<void>;
+  /** False when it cannot install right now. */
+  updateInstall: () => Promise<boolean>;
+  onUpdateChanged: (cb: (state: UpdateState) => void) => () => void;
+  keepPrograms: (keys: string[], kept: boolean) => Promise<UserConfig>;
+  ignoreProgram: (key: string, name: string, ignored: boolean) => Promise<UserConfig>;
 }
 
 const api: IGuardApi = {
@@ -87,7 +95,17 @@ const api: IGuardApi = {
     const listener = (_e: Electron.IpcRendererEvent, step: ExecStep) => cb(step);
     ipcRenderer.on('iguard:exec-step', listener);
     return () => ipcRenderer.removeListener('iguard:exec-step', listener);
-  }
+  },
+  updateState: () => ipcRenderer.invoke('iguard:update-state'),
+  updateCheck: () => ipcRenderer.invoke('iguard:update-check'),
+  updateInstall: () => ipcRenderer.invoke('iguard:update-install'),
+  onUpdateChanged: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, state: UpdateState) => cb(state);
+    ipcRenderer.on('iguard:update-changed', listener);
+    return () => ipcRenderer.removeListener('iguard:update-changed', listener);
+  },
+  keepPrograms: (keys, kept) => ipcRenderer.invoke('iguard:keep-programs', keys, kept),
+  ignoreProgram: (key, name, ignored) => ipcRenderer.invoke('iguard:ignore-program', key, name, ignored)
 };
 
 contextBridge.exposeInMainWorld('iguard', api);

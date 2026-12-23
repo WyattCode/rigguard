@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { findTarget, getSnapshotsDir, isProtectedProgram, saveCustomTarget, setBlocked, SealedTargetDef, StartupRef } from './config';
+import { findTarget, getSnapshotsDir, isProtectedProgram, saveCustomTarget, setBlocked, SealedTargetDef, StartupRef, setKept } from './config';
 import { approvedKey, startupRef, STORE_ROOT } from './inventory';
 import { cleanUserCacheById } from './cleaner';
 import { psq, runPsElevated, runPsReadOnly } from './powershell';
@@ -717,6 +717,17 @@ export function listSnapshots(): SnapshotRecord[] {
   return out.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 }
 
+/** The names the home page knows a restored program by. */
+function restoredKeys(it: SnapshotItemRecord): string[] {
+  if (it.kind === 'seal_target') {
+    const key = String(it.payload.targetKey || '');
+    const folder = findTarget(key)?.folder;
+    return [`builtin:${key}`, ...(folder ? [folder.toLowerCase()] : [])];
+  }
+  const item = it.kind === 'set_startup' ? (it.prevState as { item?: StartupItem } | undefined)?.item : undefined;
+  return item?.enabled ? [item.programKey || item.id.toLowerCase()] : [];
+}
+
 export async function rollbackSnapshot(snapshotId: string, actionIds?: string[]): Promise<ExecuteResult> {
   if (typeof snapshotId !== 'string' || !SNAPSHOT_ID_RE.test(snapshotId)) {
     return { success: false, logs: [], error: '无效的备份编号' };
@@ -727,7 +738,7 @@ export async function rollbackSnapshot(snapshotId: string, actionIds?: string[])
   }
   const record = JSON.parse(fs.readFileSync(snapJsonPath, 'utf8')) as SnapshotRecord;
   const targetItems = record.items.filter(
-    (it) => it.reversible && (!actionIds || actionIds.length === 0 || actionIds.includes(it.actionId))
+    (it) => it.reversible && !it.restored && !record.restored && (!actionIds || actionIds.length === 0 || actionIds.includes(it.actionId))
   );
   if (targetItems.length === 0) {
     return { success: false, logs: [], error: '这次备份里没有可以撤销的系统设置（已清理的临时文件无法撤销）' };
@@ -749,9 +760,12 @@ export async function rollbackSnapshot(snapshotId: string, actionIds?: string[])
   if (success) {
     for (const it of targetItems) if (it.kind === 'seal_target') setBlocked(String(it.payload.targetKey || ''), false);
   }
-  if (success && (!actionIds || actionIds.length === 0)) {
-    record.restored = true;
+  if (success) {
+    for (const it of targetItems) it.restored = true;
+    if (record.items.every((it) => !it.reversible || it.restored)) record.restored = true;
     fs.writeFileSync(snapJsonPath, JSON.stringify(record, null, 2), 'utf8');
+    // What the user switched back on is theirs to keep: the next check lists it without ticking it.
+    setKept(targetItems.flatMap(restoredKeys), true);
   }
   return {
     success,

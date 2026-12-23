@@ -3,7 +3,8 @@ import os from 'os';
 import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { getSnapshotsDir, loadCustomTargets, loadUserConfig, saveUserConfig } from './engine/config';
+import { getSnapshotsDir, loadCustomTargets, loadUserConfig, saveUserConfig, setIgnored, setKept } from './engine/config';
+import { applyUpdateSettings, checkForUpdate, initUpdater, installUpdate, updateState } from './updater';
 import { focusState, startFocus, stopFocus } from './engine/focus';
 import { resetMetrics } from './engine/history';
 import { analyzeSpace } from './engine/space';
@@ -31,6 +32,8 @@ if (!gotLock) {
 let mainWindow: BrowserWindow | null = null;
 let lastReport: SystemScanReport | null = null;
 let lastSpace: SpaceReport | null = null;
+/** Changes being made right now; an update must not restart the app under them. */
+let working = 0;
 const MIN_ZOOM = 0.7;
 const MAX_ZOOM = 1.5;
 const ZOOM_STEP = 0.1;
@@ -131,6 +134,7 @@ app.whenReady().then(async () => {
     open: openWindow,
     focusChanged: () => mainWindow?.webContents.send('iguard:focus-changed', focusState())
   });
+  initUpdater((state) => mainWindow?.webContents.send('iguard:update-changed', state));
 });
 
 // Unless the user switched the guard on (or focus mode is running), closing the window ends everything.
@@ -169,9 +173,11 @@ function saveEditableConfig(next: UserConfig): UserConfig {
     focusList: names(next.focusList, current.focusList),
     guardEnabled: next.guardEnabled === true,
     launchAtLogin: next.launchAtLogin === true,
-    autoCleanWeekly: next.autoCleanWeekly === true
+    autoCleanWeekly: next.autoCleanWeekly === true,
+    autoUpdate: next.autoUpdate !== false
   });
   applyBackgroundSettings();
+  applyUpdateSettings();
   return saved;
 }
 
@@ -215,10 +221,31 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('iguard:execute', async (event, actions: ActionItem[]) => {
-    return await executeActionPlan(actions, { apps: lastReport?.apps || [], startup: lastReport?.startup || [] }, (step) => {
-      if (!event.sender.isDestroyed()) event.sender.send('iguard:exec-step', step);
-    });
+    working++;
+    try {
+      return await executeActionPlan(actions, { apps: lastReport?.apps || [], startup: lastReport?.startup || [] }, (step) => {
+        if (!event.sender.isDestroyed()) event.sender.send('iguard:exec-step', step);
+      });
+    } finally {
+      working--;
+    }
   });
+
+  ipcMain.handle('iguard:update-state', () => updateState());
+  ipcMain.handle('iguard:update-check', () => checkForUpdate());
+  ipcMain.handle('iguard:update-install', async () => {
+    if (working > 0 || updateState().status !== 'ready') return false;
+    // Programs frozen by focus mode are thawed before anything can replace the app.
+    if (focusState().active) await stopFocus();
+    return installUpdate();
+  });
+
+  ipcMain.handle('iguard:keep-programs', (_event, keys: unknown, kept: unknown) =>
+    setKept(Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string') : [], kept === true)
+  );
+  ipcMain.handle('iguard:ignore-program', (_event, key: unknown, name: unknown, ignored: unknown) =>
+    setIgnored(String(key || ''), String(name || ''), ignored === true)
+  );
 
   // The icons Windows shows for these programs. Electron's getFileIcon hands back the blank default
   // for some exes that do have one, so ask Windows' own extractor. Only exe paths are looked at.
@@ -285,7 +312,12 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('iguard:rollback', async (_event, snapshotId: string, actionIds?: string[]) => {
-    return await rollbackSnapshot(snapshotId, actionIds);
+    working++;
+    try {
+      return await rollbackSnapshot(snapshotId, actionIds);
+    } finally {
+      working--;
+    }
   });
 
   ipcMain.handle('iguard:get-config', async () => {

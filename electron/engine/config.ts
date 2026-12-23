@@ -60,7 +60,10 @@ export const DEFAULT_CONFIG: UserConfig = {
   autoCleanWeekly: false,
   lastAutoCleanAt: '',
   focusList: [],
-  blockedKeys: []
+  blockedKeys: [],
+  autoUpdate: true,
+  keptKeys: [],
+  ignored: []
 };
 
 const strings = (v: unknown): string[] | null => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null);
@@ -92,7 +95,12 @@ export function loadUserConfig(): UserConfig {
         focusList: strings(parsed.focusList) ?? [],
         // A config written before this field existed belongs to someone who has been relying on the
         // built-in targets being watched, so keep watching them. New installs start with none.
-        blockedKeys: strings(parsed.blockedKeys) ?? SEALED_TARGET_DEFS.map((t) => t.key)
+        blockedKeys: strings(parsed.blockedKeys) ?? SEALED_TARGET_DEFS.map((t) => t.key),
+        autoUpdate: parsed.autoUpdate !== false,
+        keptKeys: strings(parsed.keptKeys) ?? [],
+        ignored: Array.isArray(parsed.ignored)
+          ? parsed.ignored.filter((i) => typeof i?.key === 'string' && typeof i?.name === 'string')
+          : []
       };
     }
   } catch {
@@ -131,6 +139,25 @@ export function setBlocked(key: string, blocked: boolean): void {
   const next = cfg.blockedKeys.filter((k) => k !== key);
   if (blocked) next.push(key);
   saveUserConfig({ ...cfg, blockedKeys: next });
+}
+
+/** Remembers (or forgets) programs that must not be ticked in advance. */
+export function setKept(keys: string[], kept: boolean): UserConfig {
+  const cfg = loadUserConfig();
+  const next = new Set(cfg.keptKeys);
+  for (const key of keys) {
+    if (!key) continue;
+    if (kept) next.add(key);
+    else next.delete(key);
+  }
+  return saveUserConfig({ ...cfg, keptKeys: [...next] });
+}
+
+export function setIgnored(key: string, name: string, ignored: boolean): UserConfig {
+  const cfg = loadUserConfig();
+  const next = cfg.ignored.filter((i) => i.key !== key);
+  if (ignored && key) next.push({ key, name });
+  return saveUserConfig({ ...cfg, ignored: next });
 }
 
 export function saveUserConfig(cfg: UserConfig): UserConfig {

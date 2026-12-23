@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, HardDrive, Info, Layers, MemoryStick, Power, TriangleAlert } from 'lucide-react';
 import type { ExecStep, QuickFacts, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
-import { diagnose, isTicked, planOf, type Advice, type Choices, type Diagnosis, type MemorySplit, type PlanGroup, type PlanKind } from '../lib/diagnose';
+import { diagnose, isTicked, planOf, type Advice, type Choices, type Diagnosis, type MemorySplit, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
 import { MemoryBar, Legend, fmtGb, type Segment } from '../components/MemoryBar';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
 import { fmtMb } from '../components/ProcessRanking';
@@ -24,8 +24,10 @@ interface Props {
   snapshots: SnapshotRecord[];
   undoing: boolean;
   choices: Choices;
+  prefs: Prefs;
   clean: boolean;
-  onTick: (ids: string[], on: boolean) => void;
+  onTick: (programs: PlanProgram[], on: boolean) => void;
+  onIgnore: (program: PlanProgram) => void;
   onClean: (on: boolean) => void;
   onCheck: () => void;
   onExecute: () => void;
@@ -86,7 +88,8 @@ const Idle: React.FC<Props> = ({ snapshots, onCheck, onOpen, onRestart }) => {
     window.iguard.quickFacts().then(setFacts).catch(() => {});
   }, []);
   const last = snapshots.find((s) => !s.restored);
-  const count = (kind: string) => last?.items.filter((i) => i.kind === kind).length ?? 0;
+  // Changes undone one by one no longer count.
+  const count = (kind: string) => last?.items.filter((i) => i.kind === kind && !i.restored).length ?? 0;
   const did = last
     ? [
         count('set_startup') && `改了 ${count('set_startup')} 个开机启动项`,
@@ -156,7 +159,7 @@ const Idle: React.FC<Props> = ({ snapshots, onCheck, onOpen, onRestart }) => {
             <div className={`${fineLine} truncate`}>{did || last.summary}</div>
           </div>
           <button onClick={() => onOpen('rollback')} className={linkBtn}>
-            查看和撤销
+            有软件不正常？查看和撤销
             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </section>
@@ -192,7 +195,7 @@ const GROUP_TEXT: Record<PlanKind, { title: (n: number) => string; note: string 
   startup: { title: (n) => `关掉 ${n} 个开机启动`, note: '程序还在，要用时照常打开。' }
 };
 
-const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTick']; first: boolean }> = ({ group, choices, onTick, first }) => {
+const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTick']; onIgnore: Props['onIgnore']; first: boolean }> = ({ group, choices, onTick, onIgnore, first }) => {
   const [open, setOpen] = useState(false);
   const ticked = group.programs.filter((p) => isTicked(p, choices));
   const text = GROUP_TEXT[group.kind];
@@ -202,8 +205,8 @@ const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTic
   // The group box never ticks an optional program: those are chosen one by one, by name.
   const toggleAll = () => {
     const sure = group.programs.filter((p) => !p.optional);
-    if (ticked.length > 0) onTick(group.programs.map((p) => p.id), false);
-    else if (sure.length > 0) onTick(sure.map((p) => p.id), true);
+    if (ticked.length > 0) onTick(ticked, false);
+    else if (sure.length > 0) onTick(sure, true);
     else setOpen(true);
   };
   return (
@@ -231,16 +234,19 @@ const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTic
           {open ? (
             <ul className="mt-2.5 rounded-lg border border-line divide-y divide-line max-h-64 overflow-y-auto">
               {group.programs.map((p) => (
-                <li key={p.id}>
-                  <label className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-hover">
-                    <input type="checkbox" checked={isTicked(p, choices)} onChange={(e) => onTick([p.id], e.target.checked)} className={checkbox} />
+                <li key={p.id} className="flex items-center hover:bg-hover">
+                  <label className="flex-1 min-w-0 flex items-center gap-3 px-3 py-2 cursor-pointer">
+                    <input type="checkbox" checked={isTicked(p, choices)} onChange={(e) => onTick([p], e.target.checked)} className={checkbox} />
                     <ProgramIcon name={p.name} path={p.iconPath} />
                     <span className="flex-1 min-w-0">
                       <span className="block truncate">{p.name}</span>
-                      {p.note && <span className="block truncate text-xs text-mute">{p.note}</span>}
+                      {p.note && <span title={p.note} className="block truncate text-xs text-mute">{p.note}</span>}
                     </span>
-                    <span className="text-[13px] text-mute">{p.memMb > 0 ? fmtMb(p.memMb) : p.running ? '' : '现在没在运行'}</span>
+                    <span className="text-[13px] text-mute whitespace-nowrap">{p.memMb > 0 ? fmtMb(p.memMb) : p.running ? '' : '现在没在运行'}</span>
                   </label>
+                  <button onClick={() => onIgnore(p)} aria-label={`以后别再建议 ${p.name}`} className="shrink-0 mr-2 px-2 h-7 rounded-[5px] text-xs text-mute whitespace-nowrap cursor-pointer hover:bg-sel hover:text-fg">
+                    别再建议
+                  </button>
                 </li>
               ))}
             </ul>
@@ -309,8 +315,8 @@ const CleanOption: React.FC<{ d: Diagnosis; clean: boolean; onClean: Props['onCl
 );
 
 const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
-  const { report, choices, clean, onTick, onClean, onExecute, onCheck, onOpen, onRestart } = props;
-  const d = diagnose(report);
+  const { report, choices, prefs, clean, onTick, onIgnore, onClean, onExecute, onCheck, onOpen, onRestart } = props;
+  const d = diagnose(report, prefs);
   const plan = planOf(d, choices, clean);
   useProgramIcons(d.groups.flatMap((g) => g.programs.map((p) => p.iconPath || '')));
   const bar = segmentsOf(d.memory);
@@ -329,7 +335,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
           {d.groups.length > 0 && (
             <section className={`${panel} overflow-hidden`} aria-label="建议处理">
               {d.groups.map((g, i) => (
-                <Group key={g.kind} group={g} choices={choices} onTick={onTick} first={i === 0} />
+                <Group key={g.kind} group={g} choices={choices} onTick={onTick} onIgnore={onIgnore} first={i === 0} />
               ))}
             </section>
           )}
@@ -395,8 +401,8 @@ const Stat: React.FC<{ label: string; value: string }> = ({ label, value }) => (
   </div>
 );
 
-const Clean: React.FC<Props & { report: SystemScanReport }> = ({ report, onCheck, onOpen, onRestart }) => {
-  const d = diagnose(report);
+const Clean: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs, onCheck, onOpen, onRestart }) => {
+  const d = diagnose(report, prefs);
   const bar = segmentsOf(d.memory);
   return (
     <>
@@ -407,7 +413,7 @@ const Clean: React.FC<Props & { report: SystemScanReport }> = ({ report, onCheck
       </div>
       <div className="flex flex-wrap gap-x-10 gap-y-3 mt-6 py-4 border-y border-line">
         <Stat label="开机启动" value={`${d.startCount} 个`} />
-        <Stat label="异常占用" value="没有" />
+        <Stat label="异常占用" value={d.hiddenRunaway > 0 ? `${d.hiddenRunaway} 个已忽略` : '没有'} />
         <Stat label="C 盘剩余" value={`${Math.round(report.hardware.cFreeGb)} GB`} />
       </div>
       <h2 className="mt-8 mb-3 text-base font-semibold">如果用起来还是觉得卡</h2>
@@ -548,9 +554,9 @@ const Hero: React.FC<{ label: string; to: string; from: string; note: string }> 
   </section>
 );
 
-const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ report, run, undoing, onUndo, onDone, onRestart }) => {
-  const before = diagnose(run.before);
-  const after = diagnose(report);
+const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ report, run, prefs, undoing, onUndo, onDone, onRestart, onOpen }) => {
+  const before = diagnose(run.before, prefs);
+  const after = diagnose(report, prefs);
 
   const planned = (kind: PlanKind) => run.groups.find((g) => g.kind === kind)?.programs ?? [];
   // Programs whose startup entry is now off but which are still running until the next restart.
@@ -631,6 +637,11 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
             {undoing ? '撤销中…' : '撤销这次处理'}
           </button>
         )}
+        {run.result?.snapshotId && changed && (
+          <button onClick={() => onOpen('rollback')} className={linkBtn}>
+            之后有软件不正常？
+          </button>
+        )}
         <span className="flex-1" />
         {switchedOff.length > 0 && (
           <button onClick={onRestart} className={`${btnGhost} !h-12`}>
@@ -651,7 +662,7 @@ export const HomePage: React.FC<Props> = (props) => {
     if (run) return run.result && report && !scanning ? <Result {...props} report={report} run={run} /> : <Working run={run} />;
     if (scanning) return <Checking />;
     if (!report) return <Idle {...props} />;
-    const d = diagnose(report);
+    const d = diagnose(report, props.prefs);
     return d.groups.length === 0 && d.cause !== 'disk' && d.cause !== 'memory' && d.cause !== 'space' ? (
       <Clean {...props} report={report} />
     ) : (
