@@ -14,8 +14,8 @@ On-demand Windows 11 performance auditor, guarded temp/cache cleaner, desktop st
   - Displays a full pre-execution Diff confirmation modal before making any system change.
   - Automatically writes a JSON backup snapshot and standalone `rollback.ps1` script to `%APPDATA%\iGuard\snapshots\` before execution.
   - Batches privileged operations into a single Windows UAC prompt and supports whole-snapshot or per-module independent rollback.
-- **Fluent Mica Zen UI**:
-  - Windows 11 frosted graphite UI with a live dynamic SVG health ring, native-style toggle switches, scaled frameless window controls (`Ctrl + = / - / 0`), and a global **`Ctrl + K`** command palette.
+- **Interface**:
+  - Dark-first data tiles with a light theme that follows Windows, scaled frameless window controls (`Ctrl + = / - / 0`), and a global **`Ctrl + K`** command palette.
 
 ## Features
 
