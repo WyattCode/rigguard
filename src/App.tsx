@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { CheckCircle2, AlertCircle, X, Minus, Square, Copy, Home, ChevronLeft, LayoutGrid, RotateCcw, Settings } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Copy, Download, FolderOpen, Home, LayoutGrid, Minus, RotateCcw, Search, Settings, Square, X } from 'lucide-react';
 import type { ActionItem, FocusState, SnapshotRecord, SystemScanReport, UserConfig } from '../electron/engine/types';
 import { HomePage, type Run } from './pages/HomePage';
 import { ToolboxPage } from './pages/ToolboxPage';
@@ -12,13 +12,13 @@ import { SettingsPage } from './pages/SettingsPage';
 import { DiffConfirmModal } from './components/DiffConfirmModal';
 import { CommandPalette, CommandEntry } from './components/CommandPalette';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { btnGhost, btnPrimary } from './components/ui';
 import { useTheme, THEME_LABEL, THEME_ORDER } from './theme';
 import { PAGE_LABEL, PAGE_PURPOSE, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
-import { diagnose, planOf, NO_PREFS, type Choices, type PlanProgram, type Prefs } from './lib/diagnose';
+import { bootPrograms, diagnose, planOf, NO_PREFS, type Choices, type PlanProgram, type Prefs } from './lib/diagnose';
 import { turnedOff, type TurnedOff } from './lib/turnedOff';
 import type { UpdateState } from '../electron/engine/types';
 import appIcon from './assets/icon.png';
+import { readLastSeen, saveLastSeen } from './lib/lastSeen';
 
 export type NavPage = PageId;
 
@@ -36,9 +36,12 @@ export default function App() {
   const [prefs, setPrefs] = useState<Prefs>(NO_PREFS);
   const [update, setUpdate] = useState<UpdateState | null>(null);
   const [scanFailed, setScanFailed] = useState(false);
+  const [lastSeen, setLastSeen] = useState(readLastSeen);
   const [restartAsked, setRestartAsked] = useState(false);
   /** A ref, so commands built earlier still see that a run is in progress. */
   const working = useRef(false);
+  /** Checks under way, read by commands that were built before the latest render. */
+  const checking = useRef(0);
   const [report, setReport] = useState<SystemScanReport | null>(null);
   const [config, setConfig] = useState<UserConfig | null>(null);
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
@@ -74,11 +77,13 @@ export default function App() {
   }, []);
 
   const runScan = useCallback(async (): Promise<SystemScanReport | null> => {
+    checking.current += 1;
     setScanning(true);
     setScanFailed(false);
     try {
       const [scanRes, cfgRes, snapRes] = await Promise.all([window.iguard.scan(), window.iguard.getConfig(), window.iguard.listSnapshots()]);
       setReport(scanRes);
+      setLastSeen(saveLastSeen(bootPrograms(scanRes)));
       setConfig(cfgRes);
       setPrefs(prefsOf(cfgRes));
       setSnapshots(snapRes);
@@ -89,6 +94,7 @@ export default function App() {
       showToast('error', `体检失败：${e instanceof Error ? e.message : String(e)}`);
       return null;
     } finally {
+      checking.current -= 1;
       setScanning(false);
     }
   }, [showToast]);
@@ -100,7 +106,7 @@ export default function App() {
   }, [refreshSnapshots]);
 
   // The tool pages and the before/after figures need a report, so read one when they are opened.
-  const needsReport = TOOL_PAGES.includes(page) || page === 'rollback';
+  const needsReport = TOOL_PAGES.includes(page) || page === 'toolbox' || page === 'rollback';
   useEffect(() => {
     if (needsReport && !report && !scanning && !scanFailed) runScan();
   }, [needsReport, report, scanning, scanFailed, runScan]);
@@ -233,9 +239,9 @@ export default function App() {
     setChoices({});
     setClean(false);
     setChecked(true);
-    runScan().then((r) => {
-      if (!r) setChecked(false);
-    });
+    setScanFailed(false);
+    // A check the user stopped watching is still running; wait for that one instead of starting another.
+    if (checking.current === 0) runScan();
   };
 
   /** The home page's one button: carry out the ticked plan, check again, show what changed. */
@@ -480,245 +486,199 @@ export default function App() {
   const actionList = Array.from(selectedActions.values());
   const resident = Boolean(config?.guardEnabled) || focus.active;
   const inTools = TOOL_PAGES.includes(page);
-  const showQueue = inTools && actionList.length > 0;
+  const showQueue = (inTools || page === 'toolbox') && actionList.length > 0;
 
   const navItem = (id: NavPage, icon: React.ReactNode, active: boolean) => (
-    <button
-      onClick={() => setPage(id)}
-      aria-current={active ? 'page' : undefined}
-      className={`relative flex items-center gap-3 h-10 px-3 rounded-md text-left text-sm transition cursor-pointer ${active ? 'bg-sel font-semibold' : 'hover:bg-sel/70'}`}
-    >
-      {active && <span className="absolute left-0 top-3 bottom-3 w-[3px] rounded-sm bg-accent" aria-hidden="true" />}
+    <button className="navbtn app-no-drag" onClick={() => setPage(id)} aria-current={active ? 'page' : undefined}>
       {icon}
       {PAGE_LABEL[id]}
     </button>
   );
 
   return (
-    <div className="h-screen flex flex-col bg-win text-fg font-sans">
-      {/* Frameless titlebar */}
-      <header onDoubleClick={() => window.iguard.winToggleMaximize()} className="app-drag h-10 shrink-0 pl-4 flex items-center justify-between gap-3 text-xs">
-        <span className="inline-flex items-center gap-2">
-          <img src={appIcon} alt="" className="w-4 h-4 shrink-0" draggable={false} />
+    <div className="app">
+      <nav className="side-nav app-drag" aria-label="主导航">
+        <div className="brand">
+          <img src={appIcon} alt="" className="w-5 h-5 shrink-0" draggable={false} />
           iGuard
-        </span>
+        </div>
+        {navItem('overview', <Home />, page === 'overview')}
+        {navItem('toolbox', <LayoutGrid />, page === 'toolbox' || inTools)}
+        {navItem('rollback', <RotateCcw />, page === 'rollback')}
+        {navItem('settings', <Settings />, page === 'settings')}
+        <span className="flex-1" />
+        {focus.active && <span className="px-3 pb-1 sm warnt">专注模式中</span>}
+        {update?.status === 'ready' && (
+          <button className="navbtn upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null}>
+            <Download />
+            <span>
+              新版本 {update.version} 已就绪
+              <span className="block sm">{config?.autoUpdate === false ? '点这里安装' : '点这里重启更新'}</span>
+            </span>
+          </button>
+        )}
+        <button className="navbtn find app-no-drag" onClick={() => setPaletteOpen(true)} aria-label="搜索功能 (Ctrl K)">
+          <Search />
+          <span>
+            搜索功能
+            <kbd>Ctrl K</kbd>
+          </span>
+        </button>
+      </nav>
 
-        <div className="flex items-center h-full shrink-0">
+      <div className="main">
+        <header className="titlebar app-drag" onDoubleClick={() => window.iguard.winToggleMaximize()}>
           {zoomPct !== 100 && (
-            <button
-              onClick={() => window.iguard.setZoom(100)}
-              className="app-no-drag mr-2 px-2.5 h-6 rounded-[5px] border border-line2 text-fg tabular-nums cursor-pointer hover:bg-sel"
-              title="点击或按 Ctrl+0 恢复 100% 缩放"
-            >
+            <button onClick={() => window.iguard.setZoom(100)} className="app-no-drag btn mr-2 !min-h-0 !h-7 self-center tabular-nums" title="点击或按 Ctrl+0 恢复 100% 缩放">
               {zoomPct}% ↺
             </button>
           )}
-          <div className="app-no-drag flex items-center h-full">
-            <button
-              onClick={() => window.iguard.winMinimize()}
-              className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-sel transition cursor-pointer"
-              title="最小化"
-              aria-label="最小化"
-            >
-              <Minus className="w-3.5 h-3.5" />
+          <div className="app-no-drag flex">
+            <button className="winbtn" onClick={() => window.iguard.winMinimize()} title="最小化" aria-label="最小化">
+              <Minus className="!w-3.5 !h-3.5" />
             </button>
-            <button
-              onClick={() => window.iguard.winToggleMaximize()}
-              className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-sel transition cursor-pointer"
-              title={isMaximized ? '向下还原' : '最大化'}
-              aria-label={isMaximized ? '向下还原' : '最大化'}
-            >
-              {isMaximized ? <Copy className="w-3 h-3" /> : <Square className="w-3 h-3" />}
+            <button className="winbtn" onClick={() => window.iguard.winToggleMaximize()} title={isMaximized ? '向下还原' : '最大化'} aria-label={isMaximized ? '向下还原' : '最大化'}>
+              {isMaximized ? <Copy className="!w-3 !h-3" /> : <Square className="!w-3 !h-3" />}
             </button>
-            <button
-              onClick={() => window.iguard.winClose()}
-              className="h-full w-[46px] flex items-center justify-center text-fg hover:bg-[#e81123] hover:text-white transition cursor-pointer"
-              title={resident ? '关闭窗口，iGuard 留在托盘' : '关闭并彻底退出'}
-              aria-label="关闭"
-            >
-              <X className="w-4 h-4" />
+            <button className="winbtn close" onClick={() => window.iguard.winClose()} title={resident ? '关闭窗口，iGuard 留在托盘' : '关闭并彻底退出'} aria-label="关闭">
+              <X className="!w-4 !h-4" />
             </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <div className="flex-1 min-h-0 flex">
-        {/* Left navigation */}
-        <nav aria-label="主导航" className="w-[184px] shrink-0 px-2 py-2 flex flex-col gap-0.5">
-          {navItem('overview', <Home className="w-[18px] h-[18px]" />, page === 'overview')}
-          {navItem('toolbox', <LayoutGrid className="w-[18px] h-[18px]" />, page === 'toolbox' || inTools)}
-          {navItem('rollback', <RotateCcw className="w-[18px] h-[18px]" />, page === 'rollback')}
-          <div className="mt-auto flex flex-col gap-0.5">
-            {update?.status === 'ready' && (
-              <div className="mb-2 rounded-lg border border-line bg-card p-3" role="status">
-                <div className="text-[13px] font-semibold">新版本 {update.version} 已就绪</div>
-                <p className="mt-0.5 text-xs text-mute">{config?.autoUpdate === false ? '点下面按钮才会安装' : '退出时自动安装'}</p>
-                <button onClick={installUpdate} disabled={executing || rollingBackId !== null} className={`${btnPrimary} w-full mt-2 !h-8 !px-2 !text-[13px]`}>
-                  重启更新
-                </button>
-              </div>
+        {page !== 'overview' && (
+          <header className="head">
+            {inTools && (
+              <button className="btn" onClick={() => setPage('toolbox')}>
+                <ChevronLeft />
+                {PAGE_LABEL.toolbox}
+              </button>
             )}
-            {focus.active && <span className="px-3 pb-1 text-xs text-warn">专注模式中</span>}
-            {navItem('settings', <Settings className="w-[18px] h-[18px]" />, page === 'settings')}
-          </div>
-        </nav>
+            <h1>{PAGE_LABEL[page]}</h1>
+            <p>{PAGE_PURPOSE[page]}</p>
+            {page === 'rollback' && (
+              <button className="btn" onClick={() => window.iguard.openSnapshotsDir()}>
+                <FolderOpen />
+                打开备份文件夹
+              </button>
+            )}
+          </header>
+        )}
 
-        {/* Content */}
-        <div className="flex-1 min-w-0 flex flex-col bg-bg border-l border-t border-line rounded-tl-[10px] overflow-hidden">
-          <main className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable] pl-10 pr-[30px] pb-4">
-            <div className="max-w-[1000px] min-h-full mx-auto flex flex-col">
-              <div className="flex-1 flex flex-col">
-                {inTools && (
-                  <button
-                    onClick={() => setPage('toolbox')}
-                    className="self-start mt-3 -ml-1 inline-flex items-center gap-1 h-8 px-1 text-[13px] text-mute hover:text-fg cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                    {PAGE_LABEL.toolbox}
-                  </button>
-                )}
-                {inTools && !report && (
-                  <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center" role="status">
-                    <p className="text-base">{scanFailed ? '没能读到电脑的状态' : '正在读取电脑状态，约 10 秒…'}</p>
-                    {scanFailed && (
-                      <button onClick={() => runScan()} className={btnGhost}>
-                        再试一次
-                      </button>
-                    )}
-                  </div>
-                )}
-                {page === 'overview' && (
-                  <HomePage
-                    report={checked ? report : null}
-                    scanning={checked && scanning}
-                    run={run}
-                    snapshots={snapshots}
-                    undoing={rollingBackId !== null}
-                    choices={choices}
-                    prefs={prefs}
-                    clean={clean}
-                    onTick={tick}
-                    onIgnore={(p) => ignore(p.programKey, p.name, true)}
-                    onClean={setClean}
-                    onCheck={startCheck}
-                    onExecute={executePlan}
-                    onUndo={undoRun}
-                    onDone={finishRun}
-                    onRestart={() => setRestartAsked(true)}
-                    onOpen={setPage}
-                  />
-                )}
-                {page === 'toolbox' && <ToolboxPage report={report} onOpen={setPage} />}
-                {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
-                {page === 'settings' && (
-                  <SettingsPage
-                    config={config}
-                    onChange={saveSettings}
-                    theme={themePref}
-                    onTheme={setThemePref}
-                    update={update}
-                    onCheckUpdate={() => window.iguard.updateCheck()}
-                    onInstallUpdate={installUpdate}
-                    onUnignore={(key, name) => ignore(key, name, false)}
-                  />
-                )}
-                {page === 'services' && (
-                  <ServicesPage
-                    report={report}
-                    config={config}
-                    selectedActions={selectedActions}
-                    onToggleAction={handleToggleAction}
-                    onUpdateWhitelist={handleUpdateWhitelist}
-                    focus={focus}
-                    onFocusStart={handleFocusStart}
-                    onFocusStop={handleFocusStop}
-                    onUpdateFocusList={(focusList) => saveSettings({ focusList })}
-                  />
-                )}
-                {page === 'temp' && (
-                  <TempCachePage
-                    report={report}
-                    selectedActions={selectedActions}
-                    onToggleAction={handleToggleAction}
-                    onDailyClean={handleDailyClean}
-                    cleaning={dailyCleaning}
-                  />
-                )}
-                {page === 'tuning' && <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
-                {page === 'rollback' && (
-                  <RollbackPage
-                    turnedOff={turnedOff(snapshots, report)}
-                    onRecover={handleRecover}
-                    snapshots={snapshots}
-                    history={report?.history ?? []}
-                    rollingBackId={rollingBackId}
-                    onRollback={handleRollback}
-                    onResetHistory={handleResetHistory}
-                    onOpenFolder={() => window.iguard.openSnapshotsDir()}
-                  />
-                )}
-              </div>
-
-              {/* Queue bar for the tool pages, once something is selected.
-                  Sticky inside the scroll area so it shares the exact content width. */}
-              {showQueue && (
-                <div className="sticky bottom-4 z-10 mt-3 bg-card border border-line rounded-[10px] shadow-bar pl-[18px] pr-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-[13px] text-mute">
-                    已选 <b className="text-fg tabular-nums">{actionList.length}</b> 项 ·{' '}
-                    {actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE} · 执行前自动备份
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button onClick={() => setSelectedActions(new Map())} className="px-3 h-8 text-[13px] text-mute hover:text-fg cursor-pointer">
-                      清空
-                    </button>
-                    <button onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)} className={`${btnPrimary} !h-8 !px-4 !text-[13px]`}>
-                      查看更改并执行
-                    </button>
-                  </div>
-                </div>
+        <main key={page} className="view enter">
+          {inTools && !report && (
+            <div className="flex flex-col items-center justify-center gap-3 text-center h-full" role="status">
+              <p className="text-base">{scanFailed ? '没能读到电脑的状态' : '正在读取电脑状态，约 10 秒…'}</p>
+              {scanFailed && (
+                <button onClick={() => runScan()} className="btn">
+                  再试一次
+                </button>
               )}
             </div>
-          </main>
-        </div>
+          )}
+          {page === 'overview' && (
+            <HomePage
+              report={checked ? report : null}
+              scanning={checked && scanning}
+              failed={checked && scanFailed}
+              busy={scanning}
+              lastSeen={lastSeen}
+              run={run}
+              snapshots={snapshots}
+              undoing={rollingBackId !== null}
+              choices={choices}
+              prefs={prefs}
+              clean={clean}
+              onTick={tick}
+              onIgnore={(p) => ignore(p.programKey, p.name, true)}
+              onClean={setClean}
+              onCheck={startCheck}
+              onCancel={finishRun}
+              onExecute={executePlan}
+              onUndo={undoRun}
+              onDone={finishRun}
+              onRestart={() => setRestartAsked(true)}
+              onOpen={setPage}
+            />
+          )}
+          {page === 'toolbox' && <ToolboxPage report={report} onOpen={setPage} />}
+          {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
+          {page === 'settings' && (
+            <SettingsPage
+              config={config}
+              onChange={saveSettings}
+              theme={themePref}
+              onTheme={setThemePref}
+              update={update}
+              onCheckUpdate={() => window.iguard.updateCheck()}
+              onInstallUpdate={installUpdate}
+              onUnignore={(key, name) => ignore(key, name, false)}
+            />
+          )}
+          {page === 'services' && (
+            <ServicesPage
+              report={report}
+              config={config}
+              selectedActions={selectedActions}
+              onToggleAction={handleToggleAction}
+              onUpdateWhitelist={handleUpdateWhitelist}
+              focus={focus}
+              onFocusStart={handleFocusStart}
+              onFocusStop={handleFocusStop}
+              onUpdateFocusList={(focusList) => saveSettings({ focusList })}
+            />
+          )}
+          {page === 'temp' && (
+            <TempCachePage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} onDailyClean={handleDailyClean} cleaning={dailyCleaning} />
+          )}
+          {page === 'tuning' && <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
+          {page === 'rollback' && (
+            <RollbackPage
+              turnedOff={turnedOff(snapshots, report)}
+              onRecover={handleRecover}
+              snapshots={snapshots}
+              history={report?.history ?? []}
+              rollingBackId={rollingBackId}
+              onRollback={handleRollback}
+              onResetHistory={handleResetHistory}
+            />
+          )}
+        </main>
+
+        {showQueue && (
+          <div className="pbar" role="region" aria-label="待执行的改动">
+            <div className="grow">
+              <b>
+                <span className="num">{actionList.length}</span> 项待执行
+              </b>
+              ，还没有改动 · {actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE}
+              <div className="names">{actionList.map((a) => a.title).join('；')}</div>
+            </div>
+            <button className="btn" onClick={() => setSelectedActions(new Map())}>
+              清空
+            </button>
+            <button className="btn pri" onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)}>
+              查看更改并执行
+              <ArrowRight />
+            </button>
+          </div>
+        )}
       </div>
 
       {toast && (
-        <div
-          key={toast.id}
-          role={toast.kind === 'error' ? 'alert' : 'status'}
-          className={`fixed top-11 right-6 z-40 max-w-[min(560px,calc(100vw-48px))] px-4 py-2.5 rounded-lg border text-sm flex items-start justify-between gap-3 shadow-pop ${
-            toast.kind === 'success' ? 'bg-okbg border-ok/40 text-ok' : 'bg-warnbg border-warn/50 text-warn'
-          }`}
-        >
-          <span className="flex items-start gap-2">
-            {toast.kind === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            )}
-            {toast.text}
-          </span>
+        <div key={toast.id} className="toast" role={toast.kind === 'error' ? 'alert' : 'status'}>
+          {toast.kind === 'success' ? <CheckCircle2 className="mt-0.5" /> : <AlertCircle className="mt-0.5" />}
+          <span>{toast.text}</span>
           <button onClick={() => setToast(null)} className="opacity-70 hover:opacity-100 cursor-pointer mt-0.5" aria-label="关闭提示">
-            <X className="w-4 h-4" />
+            <X />
           </button>
         </div>
       )}
 
-      <DiffConfirmModal
-        open={diffModalOpen}
-        actions={actionList}
-        executing={executing}
-        onCancel={() => setDiffModalOpen(false)}
-        onConfirm={handleConfirmExecute}
-      />
-      <ConfirmDialog
-        open={restartAsked}
-        title="现在重启电脑？"
-        text="请先保存正在编辑的文件。点「重启」后 5 秒开始重启。"
-        confirm="重启"
-        onCancel={() => setRestartAsked(false)}
-        onConfirm={restart}
-      />
+      {diffModalOpen && <DiffConfirmModal actions={actionList} executing={executing} onCancel={() => setDiffModalOpen(false)} onConfirm={handleConfirmExecute} />}
+      {restartAsked && (
+        <ConfirmDialog title="现在重启电脑？" text="请先保存正在编辑的文件。点「重启」后 5 秒开始重启。" confirm="重启" onCancel={() => setRestartAsked(false)} onConfirm={restart} />
+      )}
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
     </div>
   );

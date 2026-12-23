@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { HardDrive, LoaderCircle, Search } from 'lucide-react';
 import type { SpaceEntry, SpaceReport } from '../../electron/engine/types';
-import { SectionTitle, btnGhost, btnSmall, panel } from './ui';
-import { fmtMb } from './ProcessRanking';
+import { Bar, fmtMb } from './ui';
 
 /** Kept outside the component so switching pages does not throw away a slow measurement. */
 let cached: SpaceReport | null = null;
@@ -33,45 +33,61 @@ export const SpaceAnalysis: React.FC = () => {
     if (pending) void run();
   }, []);
 
-  const list = (entries: SpaceEntry[]) => (
-    <div className={`${panel} overflow-hidden`}>
-      {entries.map((e, idx) => (
-        <div key={e.path} className={`px-[18px] py-2.5 flex items-center gap-4 ${idx > 0 ? 'border-t border-line' : ''}`}>
-          <div className="flex-1 min-w-0">
-            <div className="truncate font-semibold">{e.name}</div>
-            <div className="truncate text-xs text-mute" title={e.path}>{e.path}</div>
-          </div>
-          <div className="tabular-nums">
-            {e.partial && <span className="text-xs text-mute">至少 </span>}
-            {fmtMb(e.sizeMb)}
-          </div>
-          <button onClick={() => window.iguard.showInFolder(e.path)} className={btnSmall}>
-            打开位置
-          </button>
-        </div>
-      ))}
-    </div>
-  );
+  const list = (entries: SpaceEntry[]) => {
+    const max = Math.max(1, ...entries.map((e) => e.sizeMb));
+    return (
+      <ul className="list">
+        {entries.map((e) => (
+          <li key={e.path}>
+            <div className="grow">
+              <div className="row between">
+                <h3 className="truncate">{e.name}</h3>
+                <b className="num">
+                  {e.partial ? '至少 ' : ''}
+                  {fmtMb(e.sizeMb)}
+                </b>
+              </div>
+              <div className="my-1">
+                <Bar value={e.sizeMb} max={max} />
+              </div>
+              <p className="sm mut truncate" title={e.path}>
+                {e.path}
+              </p>
+            </div>
+            <button className="btn" onClick={() => window.iguard.showInFolder(e.path)} aria-label={`打开 ${e.name} 的位置`}>
+              打开位置
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
+  };
 
   return (
-    <section>
-      <SectionTitle aside="只查看，不删除">C 盘空间去哪了</SectionTitle>
-      <div className="flex items-center gap-3 pb-3">
-        <button onClick={run} disabled={busy} className={btnGhost}>
-          {busy ? '正在统计…（约半分钟）' : result ? '重新统计' : '开始分析'}
+    <section className="tile">
+      <div className="row wrap">
+        <HardDrive />
+        <div className="grow min-w-[220px]">
+          <h2>C 盘的空间去哪了</h2>
+          <p className="sm mut">{busy ? '正在计算各个文件夹的大小，大约半分钟。' : '看看哪些文件夹和大文件最占地方。只查看，不删除。'}</p>
+        </div>
+        <button className="btn" onClick={run} disabled={busy}>
+          {busy ? <LoaderCircle className="spin" /> : <Search />}
+          {busy ? '正在统计…' : result ? '重新统计' : '查看空间去向'}
         </button>
-        {result?.partial && <span className="text-[13px] text-mute">文件太多，标“至少”的文件夹只统计了一部分。</span>}
-        {error && <span className="text-[13px] text-warn">分析失败：{error}</span>}
       </div>
+      {result?.partial && <p className="sm mut">文件太多，标“至少”的文件夹只统计了一部分。</p>}
+      {error && <p className="sm warnt">分析失败：{error}</p>}
       {result && (
-        <div className="space-y-4">
-          {list(result.folders)}
-          {result.files.length > 0 && (
-            <div>
-              <SectionTitle aside={`${result.files.length} 个`}>超过 200 MB 的大文件</SectionTitle>
-              {list(result.files)}
-            </div>
-          )}
+        <div className="tg halves">
+          <div>
+            <h3>按位置</h3>
+            {list(result.folders)}
+          </div>
+          <div>
+            <h3>超过 200 MB 的大文件（{result.files.length}）</h3>
+            {result.files.length > 0 ? list(result.files) : <p className="sm mut">没有这么大的文件。</p>}
+          </div>
         </div>
       )}
     </section>

@@ -1,11 +1,33 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, HardDrive, Info, Layers, MemoryStick, Power, TriangleAlert } from 'lucide-react';
+import {
+  Activity,
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  CircleCheck,
+  CircleDashed,
+  CircleHelp,
+  Clock,
+  Info,
+  LoaderCircle,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  ScanSearch,
+  Shield,
+  SlidersHorizontal,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+  X,
+  Zap
+} from 'lucide-react';
 import type { ExecStep, QuickFacts, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
-import { diagnose, isTicked, planOf, type Advice, type Choices, type Diagnosis, type MemorySplit, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
-import { MemoryBar, Legend, fmtGb, type Segment } from '../components/MemoryBar';
+import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, type Advice, type BootProgram, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
+import type { LastSeen, SeenProgram } from '../lib/lastSeen';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
-import { fmtMb } from '../components/ProcessRanking';
-import { btnGhost, btnPrimary, checkbox, panel } from '../components/ui';
+import { Bar, Lane, SegBar, Strip, Tick, fmtMb } from '../components/ui';
 
 /** What was done, kept so the result screen can compare and undo. */
 export interface Run {
@@ -20,6 +42,10 @@ export interface Run {
 interface Props {
   report: SystemScanReport | null;
   scanning: boolean;
+  failed: boolean;
+  /** A check is still running, perhaps one the user stopped watching. */
+  busy: boolean;
+  lastSeen: LastSeen | null;
   run: Run | null;
   snapshots: SnapshotRecord[];
   undoing: boolean;
@@ -30,6 +56,7 @@ interface Props {
   onIgnore: (program: PlanProgram) => void;
   onClean: (on: boolean) => void;
   onCheck: () => void;
+  onCancel: () => void;
   onExecute: () => void;
   onUndo: (snapshotId: string) => void;
   onDone: () => void;
@@ -37,56 +64,85 @@ interface Props {
   onOpen: (page: 'services' | 'temp' | 'rollback') => void;
 }
 
-const title = 'font-display font-bold leading-tight';
-const linkBtn = 'inline-flex items-center gap-0.5 h-8 px-1 text-accent whitespace-nowrap cursor-pointer hover:underline';
-const bigBtn = `${btnPrimary} !h-12 !px-8 !text-base`;
-const fineLine = 'text-[13px] text-mute';
+const day = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
+const uptimeText = (hours: number) => (hours >= 24 ? `${Math.floor(hours / 24)} 天` : `${Math.max(1, Math.round(hours))} 小时`);
+const totalMb = (list: { mb: number }[]) => list.reduce((a, p) => a + p.mb, 0);
+const Spin: React.FC = () => <LoaderCircle className="spin" aria-hidden="true" />;
 
-const Badge: React.FC<{ tone?: 'ok' | 'warn' }> = ({ tone = 'ok' }) => (
-  <span
-    className={`w-14 h-14 shrink-0 rounded-full flex items-center justify-center ${tone === 'ok' ? 'bg-okbg text-ok' : 'bg-warnbg text-warn'}`}
-    aria-hidden="true"
-  >
-    {tone === 'ok' ? <Check className="w-7 h-7" strokeWidth={2.6} /> : <TriangleAlert className="w-7 h-7" />}
-  </span>
-);
-
-const Head: React.FC<{ headline: string; sub: string; badge?: 'ok' | 'warn' }> = ({ headline, sub, badge }) => (
-  <div className="flex items-center gap-[18px]">
-    {badge && <Badge tone={badge} />}
-    <div className="min-w-0">
-      <h1 className={`${title} text-[32px]`}>{headline}</h1>
-      <p className="mt-1.5 text-base text-mute">{sub}</p>
-    </div>
-  </div>
-);
-
-const segmentsOf = (m: MemorySplit, backLabel = '一直在后台的'): Segment[] => [
-  { kind: 'used', mb: m.used, label: '系统和正在用的' },
-  { kind: 'boot', mb: m.boot, label: '开机启动的程序', strong: true },
-  { kind: 'back', mb: m.back, label: backLabel, strong: true },
-  { kind: 'free', mb: m.free, label: '可用' }
-];
-
-// 1. Before the check ---------------------------------------------------------
-const Fact: React.FC<{ icon: React.ReactNode; label: string; value: string; note: React.ReactNode }> = ({ icon, label, value, note }) => (
-  <div className="flex items-center gap-3.5 px-[22px] py-4 border-t border-line">
-    <span className="text-mute" aria-hidden="true">
-      {icon}
-    </span>
-    <div className="flex-1">
-      <div className={fineLine}>{label}</div>
-      <div className="text-xl font-semibold">{value}</div>
-    </div>
-    <span className={`${fineLine} text-right`}>{note}</span>
-  </div>
-);
-
-const Idle: React.FC<Props> = ({ snapshots, onCheck, onOpen, onRestart }) => {
+function useQuickFacts(): QuickFacts | null {
   const [facts, setFacts] = useState<QuickFacts | null>(null);
   useEffect(() => {
     window.iguard.quickFacts().then(setFacts).catch(() => {});
   }, []);
+  return facts;
+}
+
+/** Low windows list fewer programs so the home page still fits without scrolling. */
+function useShortWindow(): boolean {
+  const [short, setShort] = useState(() => window.matchMedia('(max-height: 700px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-height: 700px)');
+    const update = () => setShort(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return short;
+}
+
+// Tiles used on several states --------------------------------------------------
+const BootTile: React.FC<{ programs: SeenProgram[]; title: string; note: string }> = ({ programs, title, note }) => {
+  const shown = programs.slice(0, useShortWindow() ? 5 : 8);
+  const max = Math.max(1, ...shown.map((p) => p.mb));
+  return (
+    <section className="tile">
+      <div>
+        <h2>{title}</h2>
+        <p className="sm mut">{note}</p>
+      </div>
+      <div className="lanes">
+        {shown.map((p) => (
+          <Lane key={p.key} name={p.name} value={p.mb} max={max} label={p.mb >= 1 ? fmtMb(p.mb) : '没在运行'} />
+        ))}
+      </div>
+      {programs.length > shown.length && <p className="sm mut">另外 {programs.length - shown.length} 个占得更少</p>}
+    </section>
+  );
+};
+
+const SpaceTiles: React.FC<{ freeRam: number; totalRam: number; cFree: number; cTotal: number }> = ({ freeRam, totalRam, cFree, cTotal }) => (
+  <div className="tg duo">
+    <section className="tile">
+      <div>
+        <h2>{totalRam > 0 && freeRam / totalRam > 0.3 ? '内存很够用' : '内存有点紧'}</h2>
+        <p className="sm mut">一共 {Math.round(totalRam)} GB</p>
+      </div>
+      <p className="num big-num">
+        {freeRam}
+        <small>GB 可用</small>
+      </p>
+      <Bar value={Math.max(0, totalRam - freeRam)} max={totalRam} tall />
+      <p className="sm mut">深色部分是正在用的</p>
+    </section>
+    {cTotal > 0 && (
+      <section className="tile">
+        <div>
+          <h2>{cFree >= 20 && cFree / cTotal >= 0.08 ? 'C 盘还够用' : 'C 盘快满了'}</h2>
+          <p className="sm mut">一共 {Math.round(cTotal)} GB</p>
+        </div>
+        <p className="num big-num">
+          {Math.round(cFree)}
+          <small>GB 剩余</small>
+        </p>
+        <Bar value={Math.max(0, cTotal - cFree)} max={cTotal} tall />
+        <p className="sm mut">深色部分是已经用掉的</p>
+      </section>
+    )}
+  </div>
+);
+
+// 1. Before the check -----------------------------------------------------------
+const Idle: React.FC<Props> = ({ snapshots, lastSeen, onCheck, onOpen, onRestart }) => {
+  const facts = useQuickFacts();
   const last = snapshots.find((s) => !s.restored);
   // Changes undone one by one no longer count.
   const count = (kind: string) => last?.items.filter((i) => i.kind === kind && !i.restored).length ?? 0;
@@ -99,109 +155,192 @@ const Idle: React.FC<Props> = ({ snapshots, onCheck, onOpen, onRestart }) => {
         count('kill_process') && `结束了 ${count('kill_process')} 个程序`
       ]
         .filter(Boolean)
-        .join('，')
+        .join('，') || last.summary
     : '';
-  const days = facts ? Math.floor(facts.uptimeHours / 24) : 0;
-  const lowDisk = facts && facts.cTotalGb > 0 && (facts.cFreeGb < 20 || facts.cFreeGb / facts.cTotalGb < 0.08);
+  const longUp = (facts?.uptimeHours ?? 0) >= 24 * 7;
+  const checks: [React.ReactNode, string, string][] = [
+    [<Power key="i" />, '开机启动的程序', '哪些一开机就自己跑起来'],
+    [<Activity key="i" />, '后台在运行的程序', '哪些没开窗口却一直占着'],
+    [<Trash2 key="i" />, '能清理的文件', '临时文件和缓存'],
+    [<SlidersHorizontal key="i" />, '系统设置', '省电和休眠这些开关']
+  ];
 
   return (
-    <>
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-10 xl:gap-14 items-center content-center">
+    <div className="tg home">
+      <section className="tile lead hero">
         <div>
-          <h1 className={`${title} text-[46px] xl:text-[52px]`}>电脑变慢了？</h1>
-          <p className="mt-4 text-xl leading-relaxed text-mute max-w-[22em]">体检一次，告诉你慢在哪里，再替你处理掉。</p>
-          <button onClick={onCheck} className={`${btnPrimary} mt-9 !h-[60px] !px-16 !text-lg !rounded-lg`}>
+          <h1>
+            电脑变慢了？
+            <br />
+            先看看慢在哪
+          </h1>
+          <p className="mt-2.5">体检只看、不改。看完告诉你原因，要不要处理由你决定。</p>
+        </div>
+        <div className="col !gap-2">
+          <button className="btn pri big" onClick={onCheck}>
+            <ScanSearch />
             开始体检
           </button>
-          <p className={`${fineLine} mt-3.5`}>大约 10 秒。体检只读取信息，不改动任何东西。</p>
+          <p className="sm mut text-center">大约 10 秒，过程中随时可以停下</p>
         </div>
-        {facts && (
-          <section className={`${panel} overflow-hidden`} aria-label="这台电脑现在">
-            <h2 className="px-[22px] py-4 text-sm font-semibold">这台电脑现在</h2>
-            <Fact icon={<MemoryStick className="w-[22px] h-[22px]" />} label="可用内存" value={`${facts.freeRamGb} GB`} note={`共 ${Math.round(facts.totalRamGb)} GB`} />
-            {facts.cTotalGb > 0 && (
-              <Fact
-                icon={<HardDrive className="w-[22px] h-[22px]" />}
-                label="C 盘剩余"
-                value={`${Math.round(facts.cFreeGb)} GB`}
-                note={
-                  <>
-                    共 {Math.round(facts.cTotalGb)} GB
-                    {lowDisk && <span className="block text-warn font-semibold">快满了</span>}
-                  </>
-                }
-              />
-            )}
-            <Fact
-              icon={<Power className="w-[22px] h-[22px]" />}
-              label="距上次重启"
-              value={days >= 1 ? `${days} 天` : `${Math.max(1, Math.round(facts.uptimeHours))} 小时`}
-              note={
-                days >= 7 ? (
-                  <button onClick={onRestart} className={linkBtn}>
-                    建议重启一次
-                  </button>
-                ) : (
-                  '不用重启'
-                )
-              }
-            />
+        <div>
+          <p className="sm mut mb-1">体检会看这四样</p>
+          <ul className="checks">
+            {checks.map(([icon, label, note]) => (
+              <li key={label}>
+                {icon}
+                <b className="grow">{label}</b>
+                <span className="mut sm">{note}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+      <div className="col">
+        {lastSeen && lastSeen.programs.length > 0 && (
+          <BootTile
+            programs={lastSeen.programs}
+            title={`开机时有 ${lastSeen.programs.length} 个程序自动启动`}
+            note={`${day(lastSeen.at)}体检时看到的。条越长，当时占的内存越多。`}
+          />
+        )}
+        {facts ? (
+          <SpaceTiles freeRam={facts.freeRamGb} totalRam={facts.totalRamGb} cFree={facts.cFreeGb} cTotal={facts.cTotalGb} />
+        ) : (
+          <section className="tile">
+            <p className="row mut" role="status">
+              <Spin />
+              正在读内存和硬盘…
+            </p>
+          </section>
+        )}
+        {!lastSeen && (
+          <section className="tile grow">
+            <h2>体检之后你会看到</h2>
+            <ul className="list">
+              <li>每个开机启动的程序占了多少内存</li>
+              <li>哪些可以关，关了会怎样</li>
+              <li>改完随时可以撤回</li>
+            </ul>
           </section>
         )}
       </div>
-      {last && (
-        <section className={`${panel} mt-6 flex items-center gap-4 px-[22px] py-3.5`}>
-          <span className="w-9 h-9 shrink-0 rounded-full bg-okbg text-ok flex items-center justify-center" aria-hidden="true">
-            <Check className="w-[18px] h-[18px]" strokeWidth={2.4} />
-          </span>
-          <div className="flex-1 min-w-0">
-            <div className="font-semibold">上次处理：{new Date(last.timestamp).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}</div>
-            <div className={`${fineLine} truncate`}>{did || last.summary}</div>
-          </div>
-          <button onClick={() => onOpen('rollback')} className={linkBtn}>
-            有软件不正常？查看和撤销
-            <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+      <section className="tile foot">
+        {last ? <RotateCcw /> : <Clock />}
+        <div className="grow">
+          <h3>{last ? `上次处理：${did}` : facts ? `距上次重启 ${uptimeText(facts.uptimeHours)}` : '改动都能查到'}</h3>
+          <p className="sm mut">
+            {last ? `${day(last.timestamp)}${facts ? `，距上次重启 ${uptimeText(facts.uptimeHours)}` : ''}` : '关掉的启动项和后台程序都能恢复；删掉的文件不能找回。'}
+          </p>
+        </div>
+        {longUp && (
+          <button className="btn" onClick={onRestart}>
+            <Power />
+            建议重启一次
           </button>
-        </section>
-      )}
-    </>
+        )}
+        <button className="btn" onClick={() => onOpen('rollback')}>
+          {last ? '查看和撤回' : '看更改记录'}
+        </button>
+      </section>
+    </div>
   );
 };
 
-const Checking: React.FC = () => {
+// Checking. The scan reports no progress of its own, so only the time is shown. --------
+const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => {
   const [secs, setSecs] = useState(0);
   useEffect(() => {
     const t = window.setInterval(() => setSecs((s) => s + 1), 1000);
     return () => window.clearInterval(t);
   }, []);
+  const looking: [React.ReactNode, string][] = [
+    [<Power key="i" />, '开机启动的程序'],
+    [<Activity key="i" />, '后台在运行的程序'],
+    [<Trash2 key="i" />, '能清理的文件'],
+    [<SlidersHorizontal key="i" />, '系统设置和硬盘']
+  ];
   return (
-    <div className="flex-1 flex flex-col items-center justify-center text-center" role="status">
-      <h1 className={`${title} text-[32px]`}>正在体检…</h1>
-      <p className="mt-2 text-base text-mute">正在看开机启动、后台程序、内存和硬盘。只读取，不改动。</p>
-      <div className="mt-8 w-[420px] max-w-full h-1.5 rounded-full bg-track overflow-hidden" aria-hidden="true">
-        <div className="h-full w-1/3 rounded-full bg-accent rg-sweep" />
+    <div className="flight">
+      <section className="tile lead !p-7 !gap-4" role="status">
+        <div className="row between wrap">
+          <div>
+            <h1>正在体检</h1>
+            <p>只看不改，可以随时停下。</p>
+          </div>
+          <button className="btn pri big" onClick={onCancel}>
+            <X />
+            停止体检
+          </button>
+        </div>
+        <p className="num hero-num" aria-hidden="true">
+          {secs}
+          <small>秒</small>
+        </p>
+        <div className="bar tall busy" aria-hidden="true">
+          <i />
+        </div>
+        <p className="sm mut">{secs < 20 ? '一般 10 秒左右' : '这台电脑读得慢一些，请再等一下'}</p>
+      </section>
+      <div className="tg steps4">
+        {looking.map(([icon, label]) => (
+          <section key={label} className="tile step">
+            {icon}
+            <div>
+              <h3>{label}</h3>
+              <p className="sm mut">正在看</p>
+            </div>
+          </section>
+        ))}
       </div>
-      <p className={`${fineLine} mt-3`}>
-        {secs < 20 ? `已经 ${secs} 秒，一般 10 秒左右` : `已经 ${secs} 秒。这台电脑读得慢一些，请再等一下`}
-      </p>
     </div>
   );
 };
 
-// 2. The verdict --------------------------------------------------------------
+const Failed: React.FC<Props> = ({ busy, onCheck, onCancel }) => {
+  const facts = useQuickFacts();
+  return (
+    <div className="tg calm">
+      <section className="tile alarm">
+        <AlertCircle className="badt" />
+        <h1>体检没做完</h1>
+        <p>
+          检查电脑时出了问题，没能看完。<b>体检只读取信息，不会改动你的电脑。</b>
+        </p>
+        <p>先点“再试一次”。如果还是不行，重启电脑后再试。</p>
+        <div className="row wrap">
+          <button className="btn pri big" onClick={onCheck} disabled={busy}>
+            <RefreshCw />
+            再试一次
+          </button>
+          <button className="btn big" onClick={onCancel}>
+            返回首页
+          </button>
+        </div>
+      </section>
+      <div className="col">{facts && <SpaceTiles freeRam={facts.freeRamGb} totalRam={facts.totalRamGb} cFree={facts.cFreeGb} cTotal={facts.cTotalGb} />}</div>
+    </div>
+  );
+};
+
+// 2. The verdict ----------------------------------------------------------------
 const GROUP_TEXT: Record<PlanKind, { title: (n: number) => string; note: string }> = {
   runaway: { title: (n) => `结束 ${n} 个占用过高的程序`, note: '没保存的内容会丢失，请先确认。' },
   background: { title: (n) => `拦住 ${n} 个后台程序`, note: '它们一直在后台运行。软件不会卸载。' },
   startup: { title: (n) => `关掉 ${n} 个开机启动`, note: '程序还在，要用时照常打开。' }
 };
 
-const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTick']; onIgnore: Props['onIgnore']; first: boolean }> = ({ group, choices, onTick, onIgnore, first }) => {
+const memLabel = (p: PlanProgram) => (p.memMb >= 1 ? fmtMb(p.memMb) : p.running ? '占用很小' : '没在运行');
+
+const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTick']; onIgnore: Props['onIgnore'] }> = ({ group, choices, onTick, onIgnore }) => {
   const [open, setOpen] = useState(false);
   const ticked = group.programs.filter((p) => isTicked(p, choices));
   const text = GROUP_TEXT[group.kind];
-  const shown = ticked.slice(0, 3);
+  const shown = group.programs.slice(0, 4);
+  const max = Math.max(1, ...group.programs.map((p) => p.memMb));
   const all = ticked.length === group.programs.length;
   const spared = group.programs.filter((p) => p.optional && !isTicked(p, choices)).length;
+  const title = text.title(ticked.length || group.programs.length);
   // The group box never ticks an optional program: those are chosen one by one, by name.
   const toggleAll = () => {
     const sure = group.programs.filter((p) => !p.optional);
@@ -210,241 +349,263 @@ const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTic
     else setOpen(true);
   };
   return (
-    <div className={`px-[22px] py-4 ${first ? '' : 'border-t border-line'}`}>
-      <div className="flex gap-3.5">
-        <input
-          type="checkbox"
-          checked={ticked.length > 0}
-          ref={(el) => {
-            if (el) el.indeterminate = ticked.length > 0 && !all;
-          }}
-          onChange={toggleAll}
-          aria-label={text.title(ticked.length || group.programs.length)}
-          className={`${checkbox} !w-5 !h-5 mt-0.5`}
-        />
-        <div className="flex-1 min-w-0">
-          <div className="flex items-baseline gap-3">
-            <span className={`flex-1 text-base font-semibold ${ticked.length ? '' : 'text-mute'}`}>{text.title(ticked.length || group.programs.length)}</span>
-            <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className={linkBtn}>
-              {open ? '收起' : '明细'}
-              {open ? <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />}
-            </button>
-          </div>
-          <div className={fineLine}>{text.note}</div>
-          {open ? (
-            <ul className="mt-2.5 rounded-lg border border-line divide-y divide-line max-h-64 overflow-y-auto">
-              {group.programs.map((p) => (
-                <li key={p.id} className="flex items-center hover:bg-hover">
-                  <label className="flex-1 min-w-0 flex items-center gap-3 px-3 py-2 cursor-pointer">
-                    <input type="checkbox" checked={isTicked(p, choices)} onChange={(e) => onTick([p], e.target.checked)} className={checkbox} />
-                    <ProgramIcon name={p.name} path={p.iconPath} />
-                    <span className="flex-1 min-w-0">
-                      <span className="block truncate">{p.name}</span>
-                      {p.note && <span title={p.note} className="block truncate text-xs text-mute">{p.note}</span>}
-                    </span>
-                    <span className="text-[13px] text-mute whitespace-nowrap">{p.memMb > 0 ? fmtMb(p.memMb) : p.running ? '' : '现在没在运行'}</span>
-                  </label>
-                  <button onClick={() => onIgnore(p)} aria-label={`以后别再建议 ${p.name}`} className="shrink-0 mr-2 px-2 h-7 rounded-[5px] text-xs text-mute whitespace-nowrap cursor-pointer hover:bg-sel hover:text-fg">
-                    别再建议
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2 mt-2.5">
-              {shown.map((p) => (
-                <span key={p.id} className="flex items-center gap-2 pl-1.5 pr-2.5 py-1.5 rounded-lg border border-line bg-bg text-[13px] max-w-[240px]">
-                  <ProgramIcon name={p.name} path={p.iconPath} size={20} />
-                  <span className="truncate">{p.name}</span>
-                  {p.memMb >= 1 && <span className="text-mute whitespace-nowrap">{fmtMb(p.memMb)}</span>}
-                </span>
-              ))}
-              {ticked.length > shown.length && <span className={fineLine}>另外 {ticked.length - shown.length} 个</span>}
-              {ticked.length === 0 && spared === 0 && <span className={fineLine}>这一项不处理</span>}
-            </div>
-          )}
-          {!open && spared > 0 && <div className={`${fineLine} mt-2`}>{spared} 个没有替你勾选，点「明细」查看</div>}
+    <section className={`tile${group.kind === 'runaway' ? ' irrev' : ''}`}>
+      <div className="ghead">
+        <Tick state={ticked.length === 0 ? false : all ? true : 'mixed'} label={title} onClick={toggleAll} />
+        <div className="grow">
+          <h2 className={ticked.length ? undefined : 'mut'}>{title}</h2>
+          <p className="sm mut">{text.note}</p>
+          {spared > 0 && <p className="sm warnt">{spared} 个没有替你勾选，看明细决定</p>}
         </div>
+        {group.kind === 'runaway' ? (
+          <span className="tag bad">
+            <TriangleAlert />
+            结束后不能撤回
+          </span>
+        ) : (
+          <span className="tag ok">
+            <Undo2 />
+            可以撤回
+          </span>
+        )}
+        <button className="btn" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {open ? '收起' : '看明细'}
+          {open ? <ChevronUp /> : <ChevronDown />}
+        </button>
       </div>
-    </div>
+      {open ? (
+        <ul className="items">
+          {group.programs.map((p) => (
+            <li key={p.id} className="item">
+              <Tick state={isTicked(p, choices)} label={`勾选 ${p.name}`} onClick={() => onTick([p], !isTicked(p, choices))} />
+              <div className="grow">
+                <div className="row wrap !gap-2">
+                  <ProgramIcon name={p.name} path={p.iconPath} size={20} />
+                  <h3>{p.name}</h3>
+                  <span className="tag">{memLabel(p)}</span>
+                </div>
+                <div className="mt-1.5 mb-1 max-w-[420px]">
+                  <Bar value={p.memMb} max={max} hi={isTicked(p, choices)} />
+                </div>
+                {p.note && <p className="sm mut">{p.note}</p>}
+                {p.actions[0] && (
+                  <p className="sm">
+                    <span className="mut">处理后会怎样：</span>
+                    {p.actions[0].impactNote}
+                  </p>
+                )}
+              </div>
+              <button className="btn plain" onClick={() => onIgnore(p)} aria-label={`以后别再建议 ${p.name}`}>
+                别再建议
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="lanes indent">
+          {shown.map((p) => (
+            <Lane key={p.id} name={p.name} value={p.memMb} max={max} label={memLabel(p)} hi={isTicked(p, choices)} />
+          ))}
+          {group.programs.length > shown.length && <p className="sm mut">另外 {group.programs.length - shown.length} 个</p>}
+        </div>
+      )}
+    </section>
   );
 };
 
-const Gain: React.FC<{ label: string; from: string; to: string; changed: boolean }> = ({ label, from, to, changed }) => (
-  <div className="py-3.5 border-t border-line">
-    <div className={fineLine}>{label}</div>
-    <div className="flex items-baseline gap-2.5">
-      {changed && (
-        <>
-          <span className="text-xl text-mute">{from}</span>
-          <ChevronRight className="w-4 h-4 self-center text-mute" aria-label="变为" />
-        </>
-      )}
-      <span className="font-display text-[32px] leading-tight font-bold">{to}</span>
-    </div>
-  </div>
-);
+const CleanGroup: React.FC<{ d: Diagnosis; report: SystemScanReport; clean: boolean; onClean: Props['onClean']; onOpen: Props['onOpen'] }> = ({ d, report, clean, onClean, onOpen }) => {
+  const files = report.caches.filter((c) => c.tier === 'safe' && !c.requiresAdmin && c.sizeMb >= 1);
+  const tone = (n: number) => (clean ? 'khi' : `k${1 + (n % 3)}`);
+  return (
+    <section className="tile irrev">
+      <div className="ghead">
+        <Tick state={clean} label={`清理 ${fmtMb(d.cleanMb)} 临时文件`} onClick={() => onClean(!clean)} />
+        <div className="grow">
+          <h2 className={clean ? undefined : 'mut'}>清理 {fmtMb(d.cleanMb)} 临时文件</h2>
+          <p className="sm mut">删掉后不能找回，所以默认不勾选。</p>
+        </div>
+        <span className="tag bad">
+          <TriangleAlert />
+          删了不能撤回
+        </span>
+        <button className="btn" onClick={() => onOpen('temp')}>
+          看明细
+        </button>
+      </div>
+      <div className="col indent !gap-2">
+        <SegBar label="可清理文件的构成" parts={files.map((c, n) => ({ key: c.id, value: c.sizeMb, tone: tone(n), title: `${c.name} ${fmtMb(c.sizeMb)}` }))} />
+        <div className="legend">
+          {files.map((c, n) => (
+            <span key={c.id}>
+              <i className={`key ${tone(n)}`} />
+              {c.name} {fmtMb(c.sizeMb)}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+};
 
-const AdviceLine: React.FC<{ advice: Advice; onRestart: () => void }> = ({ advice, onRestart }) => (
-  <div className="flex items-center gap-2.5 text-[13px] text-mute">
-    <Info className="w-4 h-4 shrink-0" aria-hidden="true" />
-    <span className="flex-1">{advice.text}</span>
+const AdviceTile: React.FC<{ advice: Advice; onRestart: () => void }> = ({ advice, onRestart }) => (
+  <section className="tile !flex-row items-center flex-wrap">
+    <Info />
+    <p className="grow min-w-[200px]">{advice.text}</p>
     {advice.button && (
-      <button
-        onClick={() => (advice.id === 'restart' ? onRestart() : window.iguard.openSettings(advice.id === 'power' ? 'power' : 'animations'))}
-        className={linkBtn}
-      >
+      <button className="btn" onClick={() => (advice.id === 'restart' ? onRestart() : window.iguard.openSettings(advice.id === 'power' ? 'power' : 'animations'))}>
         {advice.button}
       </button>
     )}
-  </div>
+  </section>
 );
 
-const CleanOption: React.FC<{ d: Diagnosis; clean: boolean; onClean: Props['onClean']; onOpen: Props['onOpen'] }> = ({ d, clean, onClean, onOpen }) => (
-  <div className="flex items-center gap-3.5 px-[22px] py-3 rounded-lg border border-dashed border-line2">
-    <input type="checkbox" checked={clean} onChange={(e) => onClean(e.target.checked)} aria-label={`清理 ${fmtMb(d.cleanMb)} 临时文件`} className={`${checkbox} !w-5 !h-5`} />
-    <div className="flex-1">
-      <div className="font-semibold">顺便清理 {fmtMb(d.cleanMb)} 临时文件</div>
-      <div className="text-[13px] text-warn">删除后不能撤销，所以默认不勾选</div>
+/** Startup programs as one strip before and after; the mint pieces are the ones being switched off. */
+const BeforeAfter: React.FC<{ before: BootProgram[]; after: BootProgram[]; off: Set<string>; labels: [string, string] }> = ({ before, after, off, labels }) => {
+  const a = totalMb(before);
+  const b = totalMb(after);
+  const max = Math.max(a, b, 1);
+  const parts = (list: BootProgram[], mark: boolean) => list.map((p) => ({ key: p.key, name: p.name, value: p.mb, hi: mark && off.has(p.key) }));
+  return (
+    <div className="col !gap-2">
+      <div className="row between">
+        <span className="sm">{labels[0]}</span>
+        <b className="num">{fmtMb(a)}</b>
+      </div>
+      <Strip parts={parts(before, true)} max={max} label={`${labels[0]} ${fmtMb(a)}`} />
+      <div className="row between">
+        <span className="sm">{labels[1]}</span>
+        <b className="num acct">{fmtMb(b)}</b>
+      </div>
+      <Strip parts={parts(after, false)} max={max} label={`${labels[1]} ${fmtMb(b)}`} />
     </div>
-    <button onClick={() => onOpen('temp')} className={linkBtn}>
-      明细
-      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-    </button>
-  </div>
-);
+  );
+};
 
 const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const { report, choices, prefs, clean, onTick, onIgnore, onClean, onExecute, onCheck, onOpen, onRestart } = props;
   const d = diagnose(report, prefs);
   const plan = planOf(d, choices, clean);
+  const boot = bootPrograms(report);
   useProgramIcons(d.groups.flatMap((g) => g.programs.map((p) => p.iconPath || '')));
-  const bar = segmentsOf(d.memory);
-  const startupBefore = `${d.startCount} 个`;
-  const freeAfter = d.memory.free + plan.freedNowMb;
+
+  const stopping = new Set(plan.groups.filter((g) => g.kind !== 'runaway').flatMap((g) => g.programs.map((p) => p.programKey)));
+  const after = boot.filter((p) => !stopping.has(p.key));
+  const saved = totalMb(boot) - totalMb(after);
+  const any = plan.actions.length > 0;
+  // The disk and space verdicts already say what their alert says.
+  const alerts = d.alerts.filter((a) => d.cause !== 'disk' && d.cause !== 'space' && a.id !== 'low_space');
 
   return (
-    <>
-      <Head headline={d.headline} sub={d.sub} badge={d.cause === 'disk' ? 'warn' : undefined} />
-      <div className="mt-5">
-        <MemoryBar segments={bar} total={d.memory.total} />
-        <Legend segments={bar} />
-      </div>
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-[1fr_250px] lg:grid-cols-[1fr_300px] gap-5 mt-5 items-stretch">
-        <div className="flex flex-col gap-3 min-w-0">
-          {d.groups.length > 0 && (
-            <section className={`${panel} overflow-hidden`} aria-label="建议处理">
-              {d.groups.map((g, i) => (
-                <Group key={g.kind} group={g} choices={choices} onTick={onTick} onIgnore={onIgnore} first={i === 0} />
-              ))}
-            </section>
-          )}
-          {d.cleanActions.length > 0 && <CleanOption d={d} clean={clean} onClean={onClean} onOpen={onOpen} />}
+    <div className="verdict">
+      <section className="tile brief">
+        <div>
+          <h1 className={d.cause === 'disk' ? 'badt' : undefined}>{d.headline}</h1>
+          <p className="sm mt-1.5">{d.sub}</p>
+          <div className="row wrap mt-3.5">
+            <button className="btn pri big" onClick={onExecute} disabled={!any}>
+              <Zap />
+              {any ? `处理勾选的 ${plan.things} 件事` : '请先在下面勾选'}
+            </button>
+            <button className="btn" onClick={onCheck}>
+              <RefreshCw />
+              重新体检
+            </button>
+          </div>
+          <p className="sm mut mt-2">现在还什么都没改。处理前会先备份设置。</p>
         </div>
-        <section className={`${panel} px-[22px] py-5 flex flex-col`} aria-label="处理后预计">
-          <h2 className="text-sm font-semibold mb-2.5">处理后预计</h2>
-          <Gain label="开机启动的程序" from={startupBefore} to={`${plan.startAfter} 个`} changed={plan.startAfter !== d.startCount} />
-          <Gain label="可用内存" from={(d.memory.free / 1024).toFixed(1)} to={fmtGb(freeAfter)} changed={plan.freedNowMb >= 50} />
-          <div className="flex-1" />
-          <button onClick={onExecute} disabled={plan.actions.length === 0} className={`${bigBtn} w-full mt-3`}>
-            {plan.actions.length === 0 ? '没有勾选任何项' : `处理这 ${plan.things} 件事`}
-          </button>
-          <p className={`${fineLine} mt-2.5 text-center`}>
-            {plan.actions.some((a) => a.kind === 'clean_cache') ? '启动项和后台改动可以撤销' : '先自动备份，随时可以撤销'}
-          </p>
-        </section>
-      </div>
-      {/* Advice on the left, the second check on the right, on one line when there is room. */}
-      <div className="mt-4 flex items-end gap-4">
-        <div className="flex-1 min-w-0 space-y-1">
-          {d.alerts
-            .filter((a) => d.cause !== 'disk' && d.cause !== 'space' && a.id !== 'low_space')
-            .map((a) => (
-              <div key={a.id} className="flex items-center gap-2.5 text-[13px] text-warn">
-                <TriangleAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-                {a.title}。{a.description}
-              </div>
-            ))}
-          {d.advice.map((a) => (
-            <AdviceLine key={a.id} advice={a} onRestart={onRestart} />
-          ))}
-        </div>
-        <button onClick={onCheck} className={linkBtn}>
-          重新体检
-        </button>
-      </div>
-    </>
-  );
-};
-
-// 5. Nothing to fix -----------------------------------------------------------
-const NextCard: React.FC<{ icon: React.ReactNode; title: string; desc: string; action: string; onClick: () => void }> = (p) => (
-  <section className={`${panel} px-6 py-5 flex flex-col`}>
-    <span className="text-accent" aria-hidden="true">
-      {p.icon}
-    </span>
-    <div className="mt-3 text-base font-semibold">{p.title}</div>
-    <p className={`${fineLine} mt-1 mb-3 flex-1`}>{p.desc}</p>
-    <div>
-      <button onClick={p.onClick} className={linkBtn}>
-        {p.action}
-        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-      </button>
-    </div>
-  </section>
-);
-
-const Stat: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div>
-    <div className={fineLine}>{label}</div>
-    <div className="font-display text-[28px] font-bold leading-tight">{value}</div>
-  </div>
-);
-
-const Clean: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs, onCheck, onOpen, onRestart }) => {
-  const d = diagnose(report, prefs);
-  const bar = segmentsOf(d.memory);
-  return (
-    <>
-      <Head headline={d.headline} sub={d.sub} badge="ok" />
-      <div className="mt-8">
-        <MemoryBar segments={bar} total={d.memory.total} />
-        <Legend segments={bar} />
-      </div>
-      <div className="flex flex-wrap gap-x-10 gap-y-3 mt-6 py-4 border-y border-line">
-        <Stat label="开机启动" value={`${d.startCount} 个`} />
-        <Stat label="异常占用" value={d.hiddenRunaway > 0 ? `${d.hiddenRunaway} 个已忽略` : '没有'} />
-        <Stat label="C 盘剩余" value={`${Math.round(report.hardware.cFreeGb)} GB`} />
-      </div>
-      <h2 className="mt-8 mb-3 text-base font-semibold">如果用起来还是觉得卡</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <NextCard icon={<Layers className="w-6 h-6" />} title="卡的那一刻来看看" desc="能看到当时是哪个程序在占用，比事后体检准。" action="看现在的占用" onClick={() => onOpen('services')} />
-        {d.cleanMb >= 1 && (
-          <NextCard
-            icon={<HardDrive className="w-6 h-6" />}
-            title={`清理 ${fmtMb(d.cleanMb)} 临时文件`}
-            desc="可以清，但对速度几乎没有帮助。"
-            action="去清理"
-            onClick={() => onOpen('temp')}
-          />
+        {totalMb(boot) >= 1 ? (
+          <div className="col !gap-2">
+            <BeforeAfter before={boot} after={after} off={stopping} labels={['开机启动的程序现在占着', '按现在的勾选处理后']} />
+            <p className="sm">
+              开机启动 <b className="num">{d.startCount}</b> 个变成 <b className="num">{plan.startAfter}</b> 个
+              {saved >= 1 && (
+                <>
+                  ，<b className="acct">薄荷色</b>那几段一共 <b className="num">{fmtMb(saved)}</b>
+                </>
+              )}
+              。
+            </p>
+          </div>
+        ) : (
+          <div className="col !gap-2">
+            <p className="sm">
+              开机启动 {d.startCount} 个，处理后 {plan.startAfter} 个。
+            </p>
+            <Bar value={d.memory.total - d.memory.free} max={d.memory.total} tall />
+            <p className="sm mut">
+              内存可用 {fmtMb(d.memory.free)}，一共 {fmtMb(d.memory.total)}
+            </p>
+          </div>
         )}
-      </div>
-      <div className="mt-4 space-y-1">
+      </section>
+      <div className="groups">
+        {d.groups.map((g) => (
+          <Group key={g.kind} group={g} choices={choices} onTick={onTick} onIgnore={onIgnore} />
+        ))}
+        {d.cleanActions.length > 0 && <CleanGroup d={d} report={report} clean={clean} onClean={onClean} onOpen={onOpen} />}
+        {alerts.map((a) => (
+          <section key={a.id} className="tile alarm !flex-row items-center">
+            <TriangleAlert className="badt" />
+            <p className="grow">
+              {a.title}。{a.description}
+            </p>
+          </section>
+        ))}
         {d.advice.map((a) => (
-          <AdviceLine key={a.id} advice={a} onRestart={onRestart} />
+          <AdviceTile key={a.id} advice={a} onRestart={onRestart} />
         ))}
       </div>
-      <div className="flex-1" />
-      <div className="flex justify-end">
-        <button onClick={onCheck} className={btnGhost}>
-          重新体检
-        </button>
-      </div>
-    </>
+    </div>
   );
 };
 
-// 3. Working ------------------------------------------------------------------
+// 5. Nothing to fix -------------------------------------------------------------
+const Healthy: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs, onCheck, onDone, onOpen, onRestart }) => {
+  const d = diagnose(report, prefs);
+  const boot = bootPrograms(report);
+  return (
+    <div className="tg calm">
+      <section className="tile lead">
+        <CircleCheck className="acct !w-9 !h-9" />
+        <h1>{d.headline}</h1>
+        <p>{d.sub}</p>
+        <div className="row wrap">
+          <button className="btn pri big" onClick={onDone}>
+            <Check />
+            好的
+          </button>
+          <button className="btn big" onClick={onCheck}>
+            <RefreshCw />
+            再体检一次
+          </button>
+        </div>
+        <p className="sm mut">
+          开机启动 {d.startCount} 个 · 异常占用{d.hiddenRunaway > 0 ? ` ${d.hiddenRunaway} 个已忽略` : '没有'} · C 盘剩余 {Math.round(report.hardware.cFreeGb)} GB
+        </p>
+        <div className="row wrap">
+          <span className="sm mut">还是觉得卡的话：</span>
+          <button className="btn" onClick={() => onOpen('services')}>
+            看现在谁在占用
+          </button>
+          {d.cleanMb >= 1 && (
+            <button className="btn" onClick={() => onOpen('temp')}>
+              清理 {fmtMb(d.cleanMb)} 临时文件
+            </button>
+          )}
+        </div>
+      </section>
+      <div className="col">
+        {boot.length > 0 && <BootTile programs={boot} title={`开机时有 ${boot.length} 个程序自动启动`} note="条越长，现在占的内存越多。" />}
+        <SpaceTiles freeRam={report.hardware.freeRamGb} totalRam={report.hardware.totalRamGb} cFree={report.hardware.cFreeGb} cTotal={report.hardware.cTotalGb} />
+        {d.advice.map((a) => (
+          <AdviceTile key={a.id} advice={a} onRestart={onRestart} />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// 3. Working --------------------------------------------------------------------
 const describe = (run: Run, admin: boolean): string => {
   const parts: string[] = [];
   for (const g of run.groups) {
@@ -456,38 +617,18 @@ const describe = (run: Run, admin: boolean): string => {
   return parts.join('，');
 };
 
-const Step: React.FC<{ state: 'done' | 'now' | 'wait'; title: string; desc: string; last: boolean }> = ({ state, title: text, desc, last }) => (
-  <li className="flex gap-4" aria-current={state === 'now' ? 'step' : undefined}>
-    <div className="flex flex-col items-center">
-      {state === 'done' ? (
-        <span className="w-7 h-7 rounded-full bg-okbg text-ok flex items-center justify-center">
-          <Check className="w-4 h-4" strokeWidth={2.6} />
-        </span>
-      ) : state === 'now' ? (
-        <span className="w-7 h-7 rounded-full border-[3px] border-tint border-t-accent border-r-accent animate-spin" />
-      ) : (
-        <span className="w-7 h-7 rounded-full border-2 border-line2" />
-      )}
-      {!last && <span className={`w-0.5 flex-1 min-h-7 ${state === 'done' ? 'bg-ok' : 'bg-line'}`} />}
-    </div>
-    <div className={last ? '' : 'pb-5'}>
-      <div className={`text-base ${state === 'now' ? 'font-bold' : 'font-semibold'} ${state === 'wait' ? 'text-mute' : ''}`}>{text}</div>
-      <div className={fineLine}>{desc}</div>
-    </div>
-  </li>
-);
-
 const UacPicture: React.FC = () => (
-  <div aria-hidden="true" className="mx-auto mt-5 w-[360px] max-w-full rounded-lg border border-line2 overflow-hidden bg-bg">
-    <div className="px-[18px] py-3.5 bg-tint font-semibold">是否允许此应用对你的设备进行更改？</div>
-    <div className="px-[18px] py-3.5">
-      <div className="flex items-center gap-3">
-        <ProgramIcon name=">" size={32} />
-        <span className="font-semibold">Windows PowerShell</span>
-      </div>
+  <div aria-hidden="true" className="w-[340px] max-w-full rounded-lg overflow-hidden bg-white text-[#111]">
+    <div className="px-4 py-3 bg-[#0b4f8a] text-white font-semibold row">
+      <Shield />
+      用户账户控制
+    </div>
+    <div className="p-4">
+      <p>你要允许此应用对你的设备进行更改吗？</p>
+      <p className="font-semibold mt-2">Windows PowerShell</p>
       <div className="grid grid-cols-2 gap-2.5 mt-4">
-        <span className="h-9 rounded-[5px] bg-accent text-onaccent font-bold flex items-center justify-center ring-2 ring-accent ring-offset-4 ring-offset-bg">是</span>
-        <span className="h-9 rounded-[5px] border border-line2 flex items-center justify-center">否</span>
+        <span className="h-9 rounded bg-[#d4e8fa] font-bold flex items-center justify-center ring-2 ring-[#0b4f8a]">是</span>
+        <span className="h-9 rounded bg-[#e6e6e6] flex items-center justify-center">否</span>
       </div>
     </div>
   </div>
@@ -496,178 +637,209 @@ const UacPicture: React.FC = () => (
 const Working: React.FC<{ run: Run }> = ({ run }) => {
   const userText = describe(run, false);
   const adminText = describe(run, true);
+  const both = Boolean(userText && adminText);
   const steps: { id: ExecStep; title: string }[] = [
     { id: 'backup', title: '备份现在的设置' },
-    ...(userText ? [{ id: 'user' as ExecStep, title: userText }] : []),
-    ...(adminText ? [{ id: 'admin' as ExecStep, title: adminText }] : [])
+    // Both halves can read the same, so say which one asks for permission.
+    ...(userText ? [{ id: 'user' as ExecStep, title: both ? `${userText}（直接完成）` : userText }] : []),
+    ...(adminText ? [{ id: 'admin' as ExecStep, title: both ? `${adminText}（需要管理员确认）` : adminText }] : [])
   ];
   // With nothing to do unprompted, the "user" stage passes straight to the prompt.
   const at = run.step === 'done' ? steps.length : Math.max(0, steps.findIndex((s) => s.id === (run.step === 'user' && !userText ? 'admin' : run.step)));
   const current = steps[Math.min(at, steps.length - 1)];
   const asking = current.id === 'admin' && run.step !== 'done';
-  const d = diagnose(run.before);
-  const bar = segmentsOf(d.memory);
   return (
-    <>
-      <Head
-        headline={run.step === 'done' ? '正在确认结果…' : `正在处理，第 ${at + 1} 步，共 ${steps.length} 步`}
-        sub="请不要关掉窗口。处理完会再检查一次，大约半分钟。"
-      />
-      <div className="mt-5">
-        <MemoryBar segments={bar} total={d.memory.total} />
-        <Legend segments={bar} />
-      </div>
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-10 mt-9 items-start">
-        <ol>
-          {steps.map((s, i) => (
-            <Step
-              key={s.id}
-              state={i < at ? 'done' : i === at ? 'now' : 'wait'}
-              title={s.title}
-              desc={i < at ? '已完成' : i > at ? '稍后' : s.id === 'admin' ? '需要你在弹出的窗口里确认' : '进行中'}
-              last={i === steps.length - 1}
-            />
-          ))}
-        </ol>
-        {asking && (
-          <section className={`${panel} px-7 py-6`} role="status">
-            <div className="font-display text-xl font-bold">在 Windows 弹出的窗口里点「是」</div>
-            <p className="mt-1.5 text-mute">程序名会显示 Windows PowerShell，这是正常的。</p>
-            <UacPicture />
-            <p className={`${fineLine} mt-4 text-center`}>示意图。点「否」只跳过这一步{userText ? '，前面做完的保留' : ''}。</p>
-          </section>
-        )}
-      </div>
-    </>
+    <div className="flight">
+      <section className="tile lead !p-7">
+        <h1>{run.step === 'done' ? '正在确认结果…' : '正在处理，请别关窗口'}</h1>
+        <p>处理完会再检查一次，大约半分钟。</p>
+        <p className="num big-num">
+          {at}
+          <small>/ {steps.length} 步完成</small>
+        </p>
+        <Bar value={at} max={steps.length} hi tall />
+      </section>
+      <section className="tile" role="status">
+        <ul className="runlist">
+          {steps.map((s, i) => {
+            const state = i < at ? 'done' : i === at ? 'doing' : 'todo';
+            return (
+              <li key={s.id} className={state} aria-current={state === 'doing' ? 'step' : undefined}>
+                {state === 'done' ? <CircleCheck /> : state === 'doing' ? <Spin /> : <CircleDashed />}
+                <span className="grow">{s.title}</span>
+                <span className="sm">{state === 'done' ? '完成' : state === 'doing' ? '进行中' : '等待'}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      {asking && (
+        <section className="tile !flex-row flex-wrap items-center !gap-6" role="status">
+          <div className="grow min-w-[240px]">
+            <h2>在 Windows 弹出的窗口里点「是」</h2>
+            <p className="mt-1.5 mut">
+              程序名会显示 Windows PowerShell，这是正常的。点「否」只跳过这一步{userText ? '，前面做完的保留' : ''}。
+            </p>
+            <p className="sm mut mt-1">旁边是示意图。</p>
+          </div>
+          <UacPicture />
+        </section>
+      )}
+    </div>
   );
 };
 
-// 4. Result -------------------------------------------------------------------
-const Hero: React.FC<{ label: string; to: string; from: string; note: string }> = (p) => (
-  <section className={`${panel} px-5 py-5`}>
-    <div className="text-sm text-mute">{p.label}</div>
-    <div className="mt-1.5 font-display text-[44px] font-bold leading-[1.1] whitespace-nowrap">{p.to}</div>
-    <div className="mt-1 text-sm">
-      原来 <b>{p.from}</b>
-    </div>
-    <div className={`${fineLine} mt-2.5`}>{p.note}</div>
-  </section>
+// 4. Result ---------------------------------------------------------------------
+const Figure: React.FC<{ label: string; from: string; to: string }> = ({ label, from, to }) => (
+  <li>
+    <span className="grow">{label}</span>
+    <span className="num mut">{from}</span>
+    <span className="mut">→</span>
+    <b className="num">{to}</b>
+  </li>
 );
 
 const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ report, run, prefs, undoing, onUndo, onDone, onRestart, onOpen }) => {
   const before = diagnose(run.before, prefs);
   const after = diagnose(report, prefs);
 
-  const planned = (kind: PlanKind) => run.groups.find((g) => g.kind === kind)?.programs ?? [];
-  // Programs whose startup entry is now off but which are still running until the next restart.
-  const stillOn = new Set(report.startup.filter((s) => s.enabled).map((s) => s.id));
-  const switchedOff = planned('startup').filter((p) => p.actions.every((a) => !stillOn.has(String(a.payload.startupId))));
-  const laterMb = switchedOff.reduce((sum, p) => {
-    const ids = new Set(p.actions.map((a) => String(a.payload.startupId)));
-    const items = report.startup.filter((s) => ids.has(s.id) && !s.hasWindow);
-    return sum + Math.max(0, ...items.map((s) => s.memMb));
-  }, 0);
-
-  const blockedDone = planned('background').filter((p) => !after.groups.some((g) => g.kind === 'background' && g.programs.some((q) => q.id === p.id)));
+  const { done, missed, off } = outcomeOf(run.groups, run.before, report);
+  const switchedOff = done.filter((d) => d.kind === 'startup');
   const backBefore = before.groups.find((g) => g.kind === 'background')?.programs.length ?? 0;
   const backAfter = after.groups.find((g) => g.kind === 'background')?.programs.length ?? 0;
   const cleanedGain = report.hardware.cFreeGb - run.before.hardware.cFreeGb;
-
-  const later = Math.min(laterMb, after.memory.used);
-  const nowBar: Segment[] = [
-    { kind: 'used', mb: after.memory.used - later, label: '系统和正在用的' },
-    { kind: 'boot', mb: after.memory.boot, label: '保留的开机程序' },
-    { kind: 'later', mb: later, label: '重启后不再自动占用', value: `约 ${fmtGb(later)}` },
-    { kind: 'back', mb: after.memory.back, label: '还在后台的' },
-    { kind: 'free', mb: after.memory.free, label: '可用' }
-  ];
-  const beforeBar = segmentsOf(before.memory);
-  const changed = switchedOff.length + blockedDone.length > 0 || cleanedGain > 0.05 || planned('runaway').length > 0;
+  const changed = done.length > 0 || cleanedGain > 0.05;
   const error = run.result?.error;
 
-  const row = (label: string, segments: Segment[], split: MemorySplit) => (
-    <div className="grid grid-cols-[56px_1fr_96px] items-center gap-4 mt-3.5">
-      <span className="font-semibold">{label}</span>
-      <MemoryBar segments={segments} total={split.total} height={30} />
-      <span className="text-right text-mute">可用 {fmtGb(split.free)}</span>
-    </div>
-  );
+  const bootBefore = bootPrograms(run.before);
+  // Programs switched off keep running until the restart, so the "after" strip is what remains set to start.
+  const bootAfter = bootPrograms(report).filter((p) => !off.has(p.key));
+  const saved = totalMb(bootBefore.filter((p) => off.has(p.key)));
+
+  const hero = !changed
+    ? null
+    : saved >= 1
+      ? { label: switchedOff.length > 0 ? '重启后开机程序约少占' : '约腾出内存', value: fmtMb(saved) }
+      : cleanedGain > 0.05
+        ? { label: 'C 盘多出', value: `${cleanedGain.toFixed(1)} GB` }
+        : { label: '一共改了', value: `${done.length} 项` };
+  const snapshot = run.result?.snapshotId;
 
   return (
-    <>
-      <Head
-        headline={error ? (changed ? '处理了一部分' : '没有处理成功') : '处理好了'}
-        sub={!changed ? '什么都没有改动，电脑和处理前一样。' : switchedOff.length > 0 ? '重启一次电脑，开机部分的效果才会完全出来。' : '改动已经生效。'}
-        badge={error ? 'warn' : 'ok'}
-      />
-      {error && (
-        <p role="alert" className="mt-4 px-4 py-3 rounded-lg bg-warnbg text-warn text-[13px]">
-          {error}
+    <div className="tg result">
+      <section className="tile lead !p-6 !gap-4">
+        <h1>{error ? (changed ? '处理了一部分' : '没有处理成功') : '处理好了'}</h1>
+        {error && (
+          <p role="alert" className="warnt">
+            {error}
+          </p>
+        )}
+        {hero && (
+          <div>
+            <p>{hero.label}</p>
+            <p className="num hero-num">{hero.value}</p>
+          </div>
+        )}
+        <div className="row wrap">
+          <button className="btn pri big" onClick={onDone}>
+            <Check />
+            完成
+          </button>
+          {snapshot && changed && (
+            <button className="btn" onClick={() => onUndo(snapshot)} disabled={undoing}>
+              <Undo2 />
+              {undoing ? '撤销中…' : '撤销这次处理'}
+            </button>
+          )}
+          {switchedOff.length > 0 && (
+            <button className="btn" onClick={onRestart}>
+              <Power />
+              现在重启
+            </button>
+          )}
+        </div>
+        <p className="sm mut">
+          {!changed ? '什么都没有改动，电脑和处理前一样。' : switchedOff.length > 0 ? '重启一次电脑，开机部分的效果才会完全出来。' : '改动已经生效。'}
+          {changed && cleanedGain > 0.05 ? '清掉的文件不能找回。' : ''}
         </p>
-      )}
-      {/* With nothing changed there is nothing to compare, so only the reason is shown. */}
-      {changed && (<>
-      {/* A card only for what this run could have changed. */}
-      <div className="flex flex-wrap gap-4 mt-6 [&>section]:flex-1 [&>section]:basis-[200px]">
-        <Hero
-          label="可用内存"
-          to={fmtGb(after.memory.free)}
-          from={fmtGb(before.memory.free)}
-          note={blockedDone.length === 0 && switchedOff.length > 0 ? '关掉启动项后，重启才释放' : '现在的读数，会随正在用的软件变化'}
-        />
-        <Hero label="开机启动的程序" to={`${after.startCount} 个`} from={`${before.startCount} 个`} note={switchedOff.length > 0 ? '下次开机生效' : '这一项没有变化'} />
-        {backBefore > 0 && (
-          <Hero label="建议拦住的后台程序" to={`${backAfter} 个`} from={`${backBefore} 个`} note={blockedDone.length > 0 ? '现在就生效' : '这一项没有变化'} />
-        )}
-        {cleanedGain > 0.05 && (
-          <Hero label="C 盘可用" to={`${report.hardware.cFreeGb.toFixed(1)} GB`} from={`${run.before.hardware.cFreeGb.toFixed(1)} GB`} note="清掉的文件不能找回" />
-        )}
-      </div>
-      <section className={`${panel} px-6 py-5 mt-4`}>
-        <h2 className="text-sm font-semibold">内存占用</h2>
-        {row('处理前', beforeBar, before.memory)}
-        {row('现在', nowBar, after.memory)}
-        <Legend segments={nowBar} />
+        {changed && totalMb(bootBefore) >= 1 && <BeforeAfter before={bootBefore} after={bootAfter} off={off} labels={['处理前开机启动的程序占', '现在设置为开机启动的占']} />}
       </section>
-      </>)}
-      <div className="flex-1 min-h-6" />
-      <div className="flex items-center gap-3">
-        {run.result?.snapshotId && changed && (
-          <button onClick={() => onUndo(run.result!.snapshotId!)} disabled={undoing} className={`${btnGhost} !h-12`}>
-            {undoing ? '撤销中…' : '撤销这次处理'}
-          </button>
+      <div className="col">
+        <section className="tile">
+          <h2>{changed ? `改了什么（${done.length + (cleanedGain > 0.05 ? 1 : 0)} 项）` : '没有改动'}</h2>
+          <ul className="list">
+            {done.map(({ program: p, what }) => (
+              <li key={p.id}>
+                <span className="tag ok">
+                  <Check />
+                </span>
+                <div className="grow">
+                  <h3>{p.name}</h3>
+                  <p className="sm mut">{what}</p>
+                </div>
+              </li>
+            ))}
+            {cleanedGain > 0.05 && (
+              <li>
+                <span className="tag ok">
+                  <Check />
+                </span>
+                <div className="grow">
+                  <h3>临时文件</h3>
+                  <p className="sm mut">已经清理</p>
+                </div>
+              </li>
+            )}
+            {missed.map(({ program: p, why }) => (
+              <li key={p.id}>
+                <span className="tag warn">
+                  <X />
+                </span>
+                <div className="grow">
+                  <h3>{p.name}</h3>
+                  <p className="sm mut">{why}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+        {changed && (
+          <section className="tile">
+            <ul className="list">
+              <Figure label="开机启动的程序" from={`${before.startCount} 个`} to={`${after.startCount} 个`} />
+              {backBefore > 0 && <Figure label="建议拦住的后台程序" from={`${backBefore} 个`} to={`${backAfter} 个`} />}
+              <Figure label="可用内存" from={fmtMb(before.memory.free)} to={fmtMb(after.memory.free)} />
+              {cleanedGain > 0.05 && <Figure label="C 盘可用" from={`${run.before.hardware.cFreeGb.toFixed(1)} GB`} to={`${report.hardware.cFreeGb.toFixed(1)} GB`} />}
+            </ul>
+          </section>
         )}
-        {run.result?.snapshotId && changed && (
-          <button onClick={() => onOpen('rollback')} className={linkBtn}>
-            之后有软件不正常？
-          </button>
+        {snapshot && changed && (
+          <section className="tile !flex-row items-center flex-wrap">
+            <CircleHelp />
+            <div className="grow">
+              <h3>之后有软件不正常？</h3>
+              <p className="sm mut">去更改记录里把它恢复。</p>
+            </div>
+            <button className="btn" onClick={() => onOpen('rollback')}>
+              去更改记录
+            </button>
+          </section>
         )}
-        <span className="flex-1" />
-        {switchedOff.length > 0 && (
-          <button onClick={onRestart} className={`${btnGhost} !h-12`}>
-            现在重启
-          </button>
-        )}
-        <button onClick={onDone} className={`${bigBtn} !px-14`}>
-          完成
-        </button>
       </div>
-    </>
+    </div>
   );
 };
 
 export const HomePage: React.FC<Props> = (props) => {
-  const { report, scanning, run } = props;
-  const content = () => {
-    if (run) return run.result && report && !scanning ? <Result {...props} report={report} run={run} /> : <Working run={run} />;
-    if (scanning) return <Checking />;
-    if (!report) return <Idle {...props} />;
-    const d = diagnose(report, props.prefs);
-    return d.groups.length === 0 && d.cause !== 'disk' && d.cause !== 'memory' && d.cause !== 'space' ? (
-      <Clean {...props} report={report} />
-    ) : (
-      <Verdict {...props} report={report} />
-    );
-  };
-  return <div className="flex-1 flex flex-col pt-6 pb-4">{content()}</div>;
+  const { report, scanning, failed, run } = props;
+  if (run) return run.result && report && !scanning ? <Result {...props} report={report} run={run} /> : <Working run={run} />;
+  if (scanning) return <Checking onCancel={props.onCancel} />;
+  if (failed) return <Failed {...props} />;
+  if (!report) return <Idle {...props} />;
+  const d = diagnose(report, props.prefs);
+  return d.groups.length === 0 && d.cause !== 'disk' && d.cause !== 'memory' && d.cause !== 'space' ? (
+    <Healthy {...props} report={report} />
+  ) : (
+    <Verdict {...props} report={report} />
+  );
 };

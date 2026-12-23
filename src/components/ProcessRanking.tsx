@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { Lock } from 'lucide-react';
 import type { ActionItem, ProcessRow } from '../../electron/engine/types';
 import { killToAction } from '../lib/actions';
-import { SectionTitle, btnSmall, checkbox, panel } from './ui';
+import { Bar, QueueButton, fmtMb } from './ui';
 
 interface Props {
   processes: ProcessRow[];
@@ -11,70 +12,83 @@ interface Props {
   onToggleFocus: (name: string) => void;
 }
 
-export const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+type By = 'memMb' | 'cpuPct' | 'ioMbps';
+
+const METRIC: Record<By, string> = { memMb: '内存', cpuPct: '处理器', ioMbps: '磁盘读写' };
+const show = (p: ProcessRow, by: By) => (by === 'memMb' ? fmtMb(p.memMb) : by === 'cpuPct' ? `${p.cpuPct}%` : p.ioMbps >= 0.05 ? `${p.ioMbps.toFixed(1)} MB/s` : '—');
 
 /** "What is using my computer": the busiest programs right now, by memory, CPU or file traffic. */
 export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selectedActions, onToggleAction, onToggleFocus }) => {
-  const [by, setBy] = useState<'memMb' | 'cpuPct' | 'ioMbps'>('memMb');
+  const [by, setBy] = useState<By>('memMb');
   const [all, setAll] = useState(false);
   const sorted = [...processes].sort((a, b) => b[by] - a[by] || b.memMb - a.memMb);
   const rows = sorted.slice(0, all ? 30 : 8);
-  const tab = (key: 'memMb' | 'cpuPct' | 'ioMbps', text: string) => (
-    <button onClick={() => setBy(key)} aria-pressed={by === key} className={`${btnSmall} ${by === key ? '!bg-sel font-semibold' : ''}`}>
-      {text}
-    </button>
-  );
+  const max = Math.max(0.1, sorted[0]?.[by] ?? 0);
 
   return (
-    <section>
-      <SectionTitle aside={`共 ${processes.length} 个程序`}>谁在占用电脑</SectionTitle>
-      <div className="flex gap-2 pb-2">
-        {tab('memMb', '按内存')}
-        {tab('cpuPct', '按 CPU')}
-        {tab('ioMbps', '按读写')}
-        {by === 'ioMbps' && <span className="self-center text-xs text-mute">体检那几秒里读写文件的速度，含硬盘缓存</span>}
+    <section className="tile">
+      <div className="row between wrap">
+        <h2>谁占得最多</h2>
+        <div className="seg" role="group" aria-label="排序方式">
+          {(Object.keys(METRIC) as By[]).map((k) => (
+            <button key={k} onClick={() => setBy(k)} aria-pressed={by === k}>
+              {METRIC[k]}
+            </button>
+          ))}
+        </div>
       </div>
-      <div className={`${panel} overflow-hidden`}>
-        {rows.map((p, idx) => {
+      <p className="sm">
+        {sorted[0] ? `现在${METRIC[by]}用得最多的是 ${sorted[0].label}（${show(sorted[0], by)}）。` : '没有正在运行的程序。'}
+        {by === 'ioMbps' ? '这是体检那几秒里读写文件的速度，含硬盘缓存。' : ''}
+      </p>
+      <ul className="list rank">
+        {rows.map((p) => {
           const action = killToAction(p);
-          const checked = selectedActions.has(action.id);
+          const queued = selectedActions.has(action.id);
           const inFocus = focusList.includes(p.name);
           const offLimits = p.isSystem || p.isProtected;
-          const why = p.isProtected ? '受保护，不会结束或暂停' : p.isSystem ? '系统进程，不能结束' : '勾选后结束它';
+          const why = p.isProtected ? '受保护，不会结束或暂停' : '系统进程，不能结束';
           return (
-            <div key={p.name} className={`px-[18px] py-2.5 flex items-center gap-3.5 ${idx > 0 ? 'border-t border-line' : ''} ${checked ? 'bg-hover' : ''}`}>
-              <input
-                type="checkbox"
-                checked={checked}
-                disabled={offLimits}
-                onChange={() => onToggleAction(action)}
-                aria-label={`选择：结束 ${p.label}`}
-                title={why}
-                className={checkbox}
-              />
-              <div className="flex-1 min-w-0">
-                <div className="truncate font-semibold" title={p.name}>{p.label}</div>
-                <div className="text-xs text-mute truncate">
-                  {p.name}
-                  {p.count > 1 ? ` · ${p.count} 个进程` : ''}
-                  {p.isProtected ? ' · 受保护' : p.isSystem ? ' · 系统' : ''}
-                </div>
+            <li key={p.name}>
+              <div className="row between">
+                <h3 className="truncate" title={p.name}>
+                  {p.label} <span className="sm mut font-normal">{p.count > 1 ? `${p.count} 个进程` : ''}</span>
+                </h3>
+                <b className="num">{show(p, by)}</b>
               </div>
-              <div className="w-20 text-right tabular-nums">{fmtMb(p.memMb)}</div>
-              <div className="w-16 text-right tabular-nums text-mute">{p.cpuPct}%</div>
-              <div className="w-20 text-right tabular-nums text-mute">{p.ioMbps >= 0.05 ? `${p.ioMbps.toFixed(1)} MB/s` : '—'}</div>
-              <button onClick={() => onToggleFocus(p.name)} disabled={offLimits} title={offLimits ? why : undefined} className={`${btnSmall} w-[104px]`}>
-                {inFocus ? '移出专注' : '专注时暂停'}
-              </button>
-            </div>
+              <div className="my-1.5">
+                <Bar value={p[by]} max={max} hi={queued} />
+              </div>
+              <div className="row wrap between">
+                <span className="sm mut">
+                  {offLimits
+                    ? why
+                    : (Object.keys(METRIC) as By[])
+                        .filter((m) => m !== by)
+                        .map((m) => `${METRIC[m]} ${show(p, m)}`)
+                        .join(' · ')}
+                </span>
+                <span className="row wrap !gap-2">
+                  <QueueButton queued={inFocus} idle="专注时暂停" undo="专注时会暂停" label={`专注时暂停 ${p.label}`} disabled={offLimits} title={offLimits ? why : undefined} onClick={() => onToggleFocus(p.name)} />
+                  {offLimits ? (
+                    <button className="btn" disabled title={why}>
+                      <Lock />
+                      锁定
+                    </button>
+                  ) : (
+                    <QueueButton queued={queued} idle="结束（待确认）" undo="取消结束" label={`${queued ? '取消结束' : '加入待结束'} ${p.label}`} onClick={() => onToggleAction(action)} />
+                  )}
+                </span>
+              </div>
+            </li>
           );
         })}
-        {processes.length > 8 && (
-          <button onClick={() => setAll((v) => !v)} className="w-full border-t border-line px-[18px] py-2.5 text-[13px] text-mute hover:bg-hover cursor-pointer">
-            {all ? '收起' : '查看更多'}
-          </button>
-        )}
-      </div>
+      </ul>
+      {processes.length > 8 && (
+        <button className="btn" onClick={() => setAll((v) => !v)} aria-expanded={all}>
+          {all ? '只看前 8 个' : `查看更多（共 ${processes.length} 个）`}
+        </button>
+      )}
     </section>
   );
 };

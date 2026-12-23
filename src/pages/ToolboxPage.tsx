@@ -1,9 +1,9 @@
 import React from 'react';
-import { ChevronRight, Power, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ArrowRight, Monitor, Power, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { SystemScanReport } from '../../electron/engine/types';
-import { PAGE_LABEL, PAGE_PURPOSE, type PageId } from '../lib/labels';
-import { PageHead, panel } from '../components/ui';
-import { fmtMb } from '../components/ProcessRanking';
+import { bootPrograms } from '../lib/diagnose';
+import { PAGE_LABEL, type PageId } from '../lib/labels';
+import { Lane, SegBar, Strip, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -12,49 +12,85 @@ interface Props {
 
 /** Everything the app can do one thing at a time, for people who want to pick for themselves. */
 export const ToolboxPage: React.FC<Props> = ({ report, onOpen }) => {
-  const tools: { id: PageId; icon: React.ReactNode; figure: string }[] = [
-    {
-      id: 'services',
-      icon: <ShieldCheck className="w-6 h-6" />,
-      figure: report ? (report.anomalies.length > 0 ? `${report.anomalies.length} 项需要处理` : '没有异常') : ''
-    },
-    { id: 'startup', icon: <Power className="w-6 h-6" />, figure: report ? `${report.startup.filter((i) => i.enabled).length} 项开着（含系统服务）` : '' },
-    {
-      id: 'temp',
-      icon: <Trash2 className="w-6 h-6" />,
-      figure: report ? `可清 ${fmtMb(report.caches.filter((c) => c.tier === 'safe' && !c.requiresAdmin).reduce((a, c) => a + c.sizeMb, 0))}` : ''
-    },
-    {
-      id: 'tuning',
-      icon: <SlidersHorizontal className="w-6 h-6" />,
-      figure: report ? `${report.tunings.filter((t) => t.isOptimized).length} / ${report.tunings.length} 项已调好` : ''
-    }
-  ];
+  const tool = (id: PageId, icon: React.ReactNode, stat: React.ReactNode, note: string, viz?: React.ReactNode) => (
+    <button className="tile tool" onClick={() => onOpen(id)}>
+      <span className="top">
+        {icon}
+        {PAGE_LABEL[id]}
+        <em>
+          打开
+          <ArrowRight />
+        </em>
+      </span>
+      <span>
+        <span className="num stat">{report ? stat : '正在读取…'}</span>
+        <span className="sm mut">{report ? note : '只读取，不改动'}</span>
+      </span>
+      {viz}
+    </button>
+  );
+
+  const top = [...(report?.processes ?? [])].sort((a, b) => b.memMb - a.memMb).slice(0, 3);
+  const boot = report ? bootPrograms(report) : [];
+  const bootMb = boot.reduce((a, p) => a + p.mb, 0);
+  const caches = report?.caches ?? [];
+  const safeMb = caches.filter((c) => c.tier === 'safe' && !c.requiresAdmin).reduce((a, c) => a + c.sizeMb, 0);
+  const tunings = report?.tunings ?? [];
+  const tuned = tunings.filter((t) => t.isOptimized).length;
+  const odd = report?.anomalies.length ?? 0;
   const hw = report?.hardware;
+
   return (
-    <div className="flex-1 flex flex-col pt-6 pb-2">
-      <PageHead title={PAGE_LABEL.toolbox} desc="首页会替你挑出该处理的。想自己动手时，从这里进。" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {tools.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => onOpen(t.id)}
-            className={`${panel} px-6 py-5 text-left flex flex-col cursor-pointer transition hover:bg-hover`}
-          >
-            <span className="w-full flex items-center justify-between text-accent">
-              {t.icon}
-              <ChevronRight className="w-4 h-4 text-mute" aria-hidden="true" />
-            </span>
-            <span className="mt-3 text-base font-semibold">{PAGE_LABEL[t.id]}</span>
-            <span className="mt-1 text-[13px] text-mute flex-1">{PAGE_PURPOSE[t.id]}</span>
-            <span className="mt-3 text-[13px] font-semibold tabular-nums h-5">{t.figure}</span>
-          </button>
-        ))}
-      </div>
+    <div className="tg tools">
+      {tool(
+        'services',
+        <ShieldCheck />,
+        odd > 0 ? <span className="badt">{odd} 项需要处理</span> : '没有异常',
+        top[0] ? `占内存最多的是 ${top[0].label}` : '',
+        <span className="lanes" aria-hidden="true">
+          {top.map((p) => (
+            <Lane key={p.name} name={p.label} value={p.memMb} max={top[0].memMb} label={fmtMb(p.memMb)} />
+          ))}
+        </span>
+      )}
+      {tool(
+        'startup',
+        <Power />,
+        `${boot.length} 个开着`,
+        bootMb >= 1 ? `运行中的占 ${fmtMb(bootMb)} 内存，每一段是一个程序` : '不含系统服务',
+        <Strip parts={boot.map((p) => ({ key: p.key, name: p.name, value: p.mb }))} max={bootMb || 1} label="开机启动程序占用的内存" />
+      )}
+      {tool(
+        'temp',
+        <Trash2 />,
+        `可清 ${fmtMb(safeMb)}`,
+        safeMb < 1 ? '能放心删的已经清干净了' : '薄荷色部分删了没有影响，灰色建议留着',
+        <SegBar label="缓存文件构成" parts={caches.map((c) => ({ key: c.id, value: c.sizeMb, tone: c.tier === 'safe' ? 'khi' : 'k3' }))} />
+      )}
+      {tool(
+        'tuning',
+        <SlidersHorizontal />,
+        `${tuned}/${tunings.length} 已调好`,
+        'Windows 自带的省电和休眠设置',
+        <span className="pips" aria-hidden="true">
+          {tunings.map((t) => (
+            <i key={t.id} className={t.isOptimized ? 'hi' : undefined} />
+          ))}
+        </span>
+      )}
       {hw && (
-        <p className="mt-5 text-xs text-mute">
-          {hw.cpuName} · {hw.gpuName}
-        </p>
+        <section className="tile hwline sm">
+          <Monitor />
+          <span>
+            <span className="mut">处理器</span> {hw.cpuName}
+          </span>
+          <span>
+            <span className="mut">显卡</span> {hw.gpuName}
+          </span>
+          <span>
+            <span className="mut">内存</span> {Math.round(hw.totalRamGb)} GB
+          </span>
+        </section>
       )}
     </div>
   );

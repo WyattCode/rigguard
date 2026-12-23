@@ -94,6 +94,21 @@ function startPrograms(startup: StartupItem[]): Map<string, StartupItem[]> {
   return programs;
 }
 
+export interface BootProgram {
+  key: string;
+  name: string;
+  /** Memory it holds right now; 0 when it is not running. */
+  mb: number;
+  iconPath?: string;
+}
+
+/** Programs that start by themselves at sign-in, biggest first: what the startup bars are drawn from. */
+export function bootPrograms(report: SystemScanReport): BootProgram[] {
+  return [...startPrograms(report.startup)]
+    .map(([key, items]) => ({ key, name: items[0].label, mb: Math.max(...items.map((i) => i.memMb)), iconPath: items[0].iconPath }))
+    .sort((a, b) => b.mb - a.mb || a.name.localeCompare(b.name, 'zh-CN'));
+}
+
 const trayNote = (tray: boolean | undefined) =>
   tray === false ? undefined : tray ? '有托盘图标，你可能在用，默认不勾选' : '分不清你是否在用，默认不勾选';
 
@@ -274,7 +289,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   } else if (shownRunaway.length > 0) {
     cause = 'runaway';
     headline = shownRunaway.length === 1 ? `${shownRunaway[0].name} 一直在占着电脑` : `有 ${shownRunaway.length} 个程序占用一直偏高`;
-    sub = '结束会丢掉没保存的内容，所以没有替你勾选。确认不用了，点「明细」勾上。';
+    sub = '结束会丢掉没保存的内容，所以没有替你勾选。确认不用了，点「看明细」勾上。';
   } else if (total > 0 && free / total < 0.15) {
     cause = 'memory';
     headline = '内存快用满了';
@@ -302,11 +317,11 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   } else if (shownBackground.length > 0) {
     cause = 'background';
     headline = `有 ${shownBackground.length} 个程序在后台运行，用不用由你定`;
-    sub = '没有替你勾选。用不着的，点「明细」勾上就能拦住。';
+    sub = '没有替你勾选。用不着的，点「看明细」勾上就能拦住。';
   } else if (shownStartup.length > 0) {
     cause = 'fewStartup';
     headline = `有 ${shownStartup.length} 个开机启动，关不关由你定`;
-    sub = '没有替你勾选。用不着的，点「明细」勾上就能关掉。';
+    sub = '没有替你勾选。用不着的，点「看明细」勾上就能关掉。';
   } else {
     cause = 'none';
     // Saying nothing was found would be untrue while some are being left out on request.
@@ -366,4 +381,49 @@ export function planOf(d: Diagnosis, choices: Choices, clean: boolean) {
     /** Ticked rows of the list, plus the cleaning if chosen. */
     things: chosen.length + (clean && d.cleanActions.length > 0 ? 1 : 0)
   };
+}
+
+export interface Outcome {
+  done: { program: PlanProgram; kind: PlanKind; what: string }[];
+  missed: { program: PlanProgram; why: string }[];
+  /** Keys of the programs that will no longer start or run by themselves. */
+  off: Set<string>;
+}
+
+/**
+ * What a finished run really changed, read from the computer. A program dropping off the list
+ * of suggestions proves nothing: it may only have gone quiet for the moment.
+ */
+export function outcomeOf(groups: PlanGroup[], before: SystemScanReport, after: SystemScanReport): Outcome {
+  const stillOn = new Set(after.startup.filter((s) => s.enabled).map((s) => s.id));
+  const running = new Set(after.processes.map((p) => p.name.toLowerCase()));
+  const out: Outcome = { done: [], missed: [], off: new Set() };
+
+  for (const { kind, programs } of groups) {
+    for (const program of programs) {
+      const done = (what: string) => out.done.push({ program, kind, what });
+      const missed = (why: string) => out.missed.push({ program, why });
+      if (kind === 'startup') {
+        const count = program.actions.filter((a) => !stillOn.has(String(a.payload.startupId))).length;
+        if (count === 0) missed('没有改成');
+        else if (count < program.actions.length) done('只关掉了一部分开机启动');
+        else {
+          done('关掉开机启动');
+          out.off.add(program.programKey);
+        }
+      } else if (kind === 'background') {
+        const key = String(program.actions[0]?.payload.targetKey);
+        const target = after.sealedTargets.find((t) => t.key === key);
+        // Blocking it again only counts if it actually stopped.
+        const again = before.sealedTargets.some((t) => t.key === key && t.blocked);
+        if (!target?.blocked || (again && !target.isClean)) missed(again ? '还在运行' : '没有改成');
+        else {
+          done(target.isClean ? '拦住后台运行' : '已经拦住，但现在还有进程在运行');
+          out.off.add(program.programKey);
+        }
+      } else if (running.has(String(program.actions[0]?.payload.processName).toLowerCase())) missed('还在运行');
+      else done('已经结束');
+    }
+  }
+  return out;
 }

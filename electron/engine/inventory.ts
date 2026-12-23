@@ -72,7 +72,7 @@ export const isSecurity = (text: string) => SECURITY_RE.test(text);
 
 function friendly(name: string): string {
   // Some installers register themselves as "Name.Name".
-  return name.replace(/\.lnk$/i, '').replace(/^(.+)\.\1$/i, '$1').replace(/_[0-9A-F]{8,}$/i, '').replace(/[-_]?\{[0-9A-F-]{30,}\}/i, '');
+  return name.replace(/^electron\.app\./i, '').replace(/\.lnk$/i, '').replace(/^(.+)\.\1$/i, '$1').replace(/_[0-9A-F]{8,}$/i, '').replace(/[-_]?\{[0-9A-F-]{30,}\}/i, '');
 }
 
 export async function runInventory(managedServices: string[]): Promise<Inventory> {

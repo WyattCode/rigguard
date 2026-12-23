@@ -1,86 +1,105 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { Check, Minus } from 'lucide-react';
 
-/** Shared class strings and small building blocks for the Windows 11 style UI (light + dark). */
+/** Building blocks of the dark-tile design. Their looks live in src/index.css. */
 
-export const btnPrimary =
-  'inline-flex items-center justify-center gap-2 h-9 px-5 rounded-[5px] bg-accent text-onaccent text-sm font-semibold transition hover:brightness-110 disabled:bg-sel disabled:text-mute disabled:hover:brightness-100 disabled:cursor-not-allowed cursor-pointer';
+export const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 
-export const btnGhost =
-  'inline-flex items-center justify-center gap-2 h-9 px-4 rounded-[5px] border border-line2 bg-card text-fg text-sm transition hover:bg-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer';
+const share = (v: number, max: number) => (max > 0 ? Math.max(0, Math.min(100, (v / max) * 100)) : 0);
 
-export const btnSmall =
-  'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[5px] border border-line2 bg-card text-fg text-[13px] transition hover:bg-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer';
+export const Bar: React.FC<{ value: number; max: number; hi?: boolean; tall?: boolean }> = ({ value, max, hi, tall }) => (
+  <div className={`bar${tall ? ' tall' : ''}`} aria-hidden="true">
+    {value > 0 && <i className={hi ? 'hi' : undefined} style={{ width: `${share(value, max)}%` }} />}
+  </div>
+);
 
-export const checkbox =
-  'w-[18px] h-[18px] shrink-0 accent-accent cursor-pointer disabled:cursor-not-allowed disabled:opacity-40';
+export const Lane: React.FC<{ name: string; value: number; max: number; label: string; hi?: boolean }> = ({ name, value, max, label, hi }) => (
+  <div className="lane">
+    <span title={name}>{name}</span>
+    <Bar value={value} max={max} hi={hi} />
+    <span className={`num${hi ? ' acct' : ''}`}>{label}</span>
+  </div>
+);
 
-/** White (or dark-grey) panel with the thin Fluent border. */
-export const panel = 'bg-card border border-line rounded-[10px] shadow-card';
-
-interface PageHeadProps {
-  title: string;
-  desc?: React.ReactNode;
-  right?: React.ReactNode;
-  /** Tighter bottom spacing when sections follow directly. */
-  compact?: boolean;
+export interface Part {
+  key: string;
+  name: string;
+  value: number;
+  hi?: boolean;
 }
 
-export const PageHead: React.FC<PageHeadProps> = ({ title, desc, right, compact }) => (
-  <div className={`flex flex-wrap items-end justify-between gap-4 pt-1.5 ${compact ? 'pb-2' : 'pb-5'}`}>
-    <div className="min-w-0">
-      <h1 className="font-display text-[28px] leading-[1.2] font-bold">{title}</h1>
-      {desc && <p className="mt-1.5 text-[13px] text-mute max-w-[70ch] leading-relaxed">{desc}</p>}
-    </div>
-    {right}
-  </div>
-);
-
-export const SectionTitle: React.FC<{ children: React.ReactNode; aside?: React.ReactNode }> = ({ children, aside }) => (
-  <div className="flex items-baseline justify-between gap-3 pb-2">
-    <h2 className="text-sm font-semibold">{children}</h2>
-    {aside && <span className="text-xs text-mute tabular-nums">{aside}</span>}
-  </div>
-);
-
-/** Status text that never relies on colour alone: glyph + words. */
-export const Mark: React.FC<{ kind: 'ok' | 'warn' | 'info' | 'dim'; children: React.ReactNode }> = ({ kind, children }) => {
-  const glyph = kind === 'ok' ? '✓' : kind === 'warn' ? '▲' : kind === 'info' ? '●' : '○';
-  const tone = kind === 'ok' ? 'text-ok' : kind === 'warn' ? 'text-warn' : kind === 'info' ? 'text-fg' : 'text-mute';
+/** One strip, one segment per program; its length is what that program holds. */
+export const Strip: React.FC<{ parts: Part[]; max: number; label: string }> = ({ parts, max, label }) => {
+  const sum = parts.reduce((a, p) => a + p.value, 0);
   return (
-    <span className={`inline-flex items-center gap-1.5 text-[13px] font-semibold whitespace-nowrap tabular-nums ${tone}`}>
-      <span aria-hidden="true">{glyph}</span>
-      {children}
-    </span>
+    <div className="strip" role="img" aria-label={label}>
+      <span style={{ width: `${share(sum, max)}%` }}>
+        {parts
+          .filter((p) => p.value > 0)
+          .map((p) => (
+            <i key={p.key} className={p.hi ? 'hi' : undefined} style={{ flex: `${p.value} 1 0` }} title={`${p.name} ${fmtMb(p.value)}`} />
+          ))}
+      </span>
+    </div>
   );
 };
 
-/** Win11-style switch with an on/off word beside it (state is not colour-only). */
-export const Switch: React.FC<{
-  on: boolean;
-  label: string;
-  /** Words shown beside the switch; must describe the state, not just on/off. */
-  text: string;
-  title?: string;
-  onClick: () => void;
-}> = ({ on, label, text, title, onClick }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={on}
-    aria-label={`${label}：${text}`}
-    title={title}
-    onClick={onClick}
-    className="shrink-0 inline-flex items-center gap-2.5 cursor-pointer"
-  >
-    <span className="min-w-[3.25rem] text-right text-[13px] text-mute" aria-hidden="true">
-      {text}
-    </span>
-    <span
-      className={`w-10 h-5 rounded-full flex items-center px-[3px] transition ${
-        on ? 'bg-accent justify-end' : 'border border-mute justify-start'
-      }`}
-    >
-      <span className={`w-3.5 h-3.5 rounded-full ${on ? 'bg-onaccent' : 'bg-mute'}`} />
-    </span>
+export const SegBar: React.FC<{ parts: { key: string; value: number; tone: string; title?: string }[]; total?: number; label: string }> = ({ parts, total, label }) => {
+  const sum = total ?? parts.reduce((a, p) => a + p.value, 0);
+  return (
+    <div className="seg-bar" role="img" aria-label={label}>
+      {parts
+        .filter((p) => p.value > 0)
+        .map((p) => (
+          <i key={p.key} className={p.tone} style={{ width: `${share(p.value, sum)}%` }} title={p.title} />
+        ))}
+    </div>
+  );
+};
+
+/** A large tick box that can also be half ticked. */
+export const Tick: React.FC<{ state: boolean | 'mixed'; label: string; onClick: () => void; disabled?: boolean }> = ({ state, label, onClick, disabled }) => (
+  <button type="button" className="chk" role="checkbox" aria-checked={state} aria-label={label} onClick={onClick} disabled={disabled}>
+    <span>{state === true ? <Check aria-hidden="true" /> : state === 'mixed' ? <Minus aria-hidden="true" /> : null}</span>
   </button>
 );
+
+export const Switch: React.FC<{ on: boolean; label: string; onClick: () => void; disabled?: boolean; title?: string }> = ({ on, label, onClick, disabled, title }) => (
+  <button type="button" className="sw" role="switch" aria-checked={on} aria-label={label} title={title} onClick={onClick} disabled={disabled} />
+);
+
+/** A button that puts something on the to-do list; nothing happens until the list is confirmed. */
+export const QueueButton: React.FC<{ queued: boolean; idle: string; undo: string; label: string; onClick: () => void; disabled?: boolean; title?: string }> = (p) => (
+  <button type="button" className={`btn${p.queued ? ' on' : ''}`} aria-pressed={p.queued} aria-label={p.label} onClick={p.onClick} disabled={p.disabled} title={p.title}>
+    {p.queued && <Check aria-hidden="true" />}
+    {p.queued ? p.undo : p.idle}
+  </button>
+);
+
+export const Empty: React.FC<{ icon: React.ReactNode; title?: string; children?: React.ReactNode }> = ({ icon, title, children }) => (
+  <div className="empty">
+    {icon}
+    {title && <b>{title}</b>}
+    {children}
+  </div>
+);
+
+/** A question in front of the page. Escape closes it, and focus starts on the safe answer. */
+export const Dialog: React.FC<{ label: string; onClose: () => void; locked?: boolean; alert?: boolean; width?: number; children: React.ReactNode }> = (p) => {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.querySelector<HTMLButtonElement>('[data-safe]')?.focus();
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !p.locked && p.onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [p.locked, p.onClose]);
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && !p.locked && p.onClose()}>
+      <div ref={box} className="dlg" role={p.alert ? 'alertdialog' : 'dialog'} aria-modal="true" aria-label={p.label} style={p.width ? { width: `min(${p.width}px, 100%)` } : undefined}>
+        {p.children}
+      </div>
+    </div>
+  );
+};
