@@ -92,7 +92,6 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
                 需要注意
               </span>
               <h2 className="grow">{an.title}</h2>
-              <b className="num badt">{an.metricText}</b>
             </div>
             <div className="row wrap between">
               <div className="grow min-w-[260px]">

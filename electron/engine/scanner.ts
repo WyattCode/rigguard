@@ -617,7 +617,7 @@ Write-Output "===JSON_END==="
             ? `有 ${st.runningCount} 个进程又在运行`
             : `服务在运行: ${st.activeServices.join(', ')}`,
         title: `已拦住的程序又在运行：${st.label}`,
-        description: `${st.label} 又在运行，可能是系统更新或计划任务启动的。`,
+        description: `${st.runningCount > 0 ? '' : `服务 ${st.activeServices.join(', ')} 在运行。`}可能是系统更新或计划任务启动的。`,
         sideEffect: st.sideEffect,
         rollbackHint: st.rollbackHint,
         requiresAdmin: true,
@@ -657,7 +657,7 @@ Write-Output "===JSON_END==="
         severity: 'medium',
         metricText: `单核 ${pm.confirmPct}%`,
         title: `处理器占用持续偏高：${pm.name}`,
-        description: `连续两次检查都偏高（单核 ${pm.cpuDeltaPct}% → ${pm.confirmPct}%，内存 ${pm.wsMb} MB）。`,
+        description: `连续两次检查都偏高（单核\u00a0${pm.cpuDeltaPct}%\u00a0→\u00a0${pm.confirmPct}%，内存\u00a0${pm.wsMb}\u00a0MB）。`,
         sideEffect:
           lower === 'wetype_update'
             ? '只结束微信输入法的更新进程，打字不受影响。可以在输入法设置里关掉自动更新。'

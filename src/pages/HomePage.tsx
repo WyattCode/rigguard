@@ -355,10 +355,9 @@ const PlanRow: React.FC<{
   </div>
 );
 
-const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTick']; onIgnore: Props['onIgnore'] }> = ({ group, choices, onTick, onIgnore }) => {
+const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick: Props['onTick']; onIgnore: Props['onIgnore'] }> = ({ group, max, choices, onTick, onIgnore }) => {
   const [open, setOpen] = useState(false);
   const ticked = group.programs.filter((p) => isTicked(p, choices));
-  const max = Math.max(1, ...group.programs.map((p) => p.memMb));
   const all = ticked.length === group.programs.length;
   const spared = group.programs.filter((p) => p.optional && !isTicked(p, choices)).length;
   const title = GROUP_TEXT[group.kind].title(ticked.length || group.programs.length);
@@ -512,7 +511,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
           </div>
           <div className="prows">
             {d.groups.map((g) => (
-              <Group key={g.kind} group={g} choices={choices} onTick={onTick} onIgnore={onIgnore} />
+              <Group key={g.kind} group={g} max={Math.max(1, ...d.groups.flatMap((x) => x.programs.map((p) => p.memMb)))} choices={choices} onTick={onTick} onIgnore={onIgnore} />
             ))}
             {d.cleanActions.length > 0 && <CleanRow d={d} report={report} clean={clean} onClean={onClean} onOpen={onOpen} />}
           </div>

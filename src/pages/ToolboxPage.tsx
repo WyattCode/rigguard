@@ -63,7 +63,7 @@ export const ToolboxPage: React.FC<Props> = ({ report, onOpen }) => {
       {tool(
         'temp',
         <Trash2 />,
-        `可清 ${fmtMb(safeMb)}`,
+        `可清理 ${fmtMb(safeMb)}`,
         safeMb < 1 ? '没有可清理的文件' : '灰色部分建议保留',
         <SegBar label="缓存文件构成" parts={caches.map((c) => ({ key: c.id, value: c.sizeMb, tone: c.tier === 'safe' ? 'khi' : 'k3' }))} />
       )}

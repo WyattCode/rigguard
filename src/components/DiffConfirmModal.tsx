@@ -2,7 +2,6 @@ import React from 'react';
 import { TriangleAlert, Undo2 } from 'lucide-react';
 import type { ActionItem } from '../../electron/engine/types';
 import { Dialog } from './ui';
-import { PAGE_LABEL } from '../lib/labels';
 
 interface Props {
   actions: ActionItem[];
@@ -18,7 +17,7 @@ export const DiffConfirmModal: React.FC<Props> = ({ actions, executing, onCancel
     <Dialog label="处理前确认" onClose={onCancel} locked={executing} width={640}>
       <div>
         <h2>要改这 {actions.length} 项吗？</h2>
-        <p className="sm mut">处理前自动备份，可在「{PAGE_LABEL.rollback}」撤销。</p>
+        <p className="sm mut">处理前自动备份。</p>
       </div>
       <div className="body">
         <ul className="items">

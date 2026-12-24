@@ -19,6 +19,7 @@ import { turnedOff, type TurnedOff } from './lib/turnedOff';
 import type { UpdateState } from '../electron/engine/types';
 import appIcon from './assets/icon.png';
 import { readLastSeen, saveLastSeen } from './lib/lastSeen';
+import { SideSplitter } from './components/SideSplitter';
 
 export type NavPage = PageId;
 
@@ -38,6 +39,7 @@ export default function App() {
   const [scanFailed, setScanFailed] = useState(false);
   const [lastSeen, setLastSeen] = useState(readLastSeen);
   const [restartAsked, setRestartAsked] = useState(false);
+  const [cleanAsked, setCleanAsked] = useState(false);
   /** A ref, so commands built earlier still see that a run is in progress. */
   const working = useRef(false);
   /** Checks under way, read by commands that were built before the latest render. */
@@ -372,7 +374,7 @@ export default function App() {
         keywords: 'clean temp daily 清理 日清 临时 垃圾',
         category: '快捷操作',
         icon: 'clean',
-        run: () => handleDailyClean()
+        run: () => setCleanAsked(true)
       },
       {
         id: 'cmd_scan',
@@ -476,7 +478,7 @@ export default function App() {
         run: () => window.iguard.quit()
       }
     ],
-    [handleDailyClean, runScan, setThemePref]
+    [runScan, setThemePref]
   );
 
   const actionList = Array.from(selectedActions.values());
@@ -621,7 +623,7 @@ export default function App() {
             />
           )}
           {page === 'temp' && (
-            <TempCachePage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} onDailyClean={handleDailyClean} cleaning={dailyCleaning} />
+            <TempCachePage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} onDailyClean={() => setCleanAsked(true)} cleaning={dailyCleaning} />
           )}
           {page === 'tuning' && <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
           {page === 'rollback' && (
@@ -668,10 +670,23 @@ export default function App() {
       )}
 
       {diffModalOpen && <DiffConfirmModal actions={actionList} executing={executing} onCancel={() => setDiffModalOpen(false)} onConfirm={handleConfirmExecute} />}
+      {cleanAsked && (
+        <ConfirmDialog
+          title="清理临时文件和崩溃记录？"
+          text="删掉的文件不能找回。"
+          confirm="清理"
+          onCancel={() => setCleanAsked(false)}
+          onConfirm={() => {
+            setCleanAsked(false);
+            handleDailyClean();
+          }}
+        />
+      )}
       {restartAsked && (
         <ConfirmDialog title="现在重启电脑？" text="请先保存正在编辑的文件。点「重启」后 5 秒开始重启。" confirm="重启" onCancel={() => setRestartAsked(false)} onConfirm={restart} />
       )}
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
+      <SideSplitter />
     </div>
   );
 }

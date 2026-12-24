@@ -37,7 +37,7 @@ export const RollbackPage: React.FC<Props> = ({ turnedOff, onRecover, snapshots,
                   ['开机启动项', first.startupOn, last.startupOn, '项'],
                   ['运行中的进程', first.processCount, last.processCount, '个'],
                   ['可用内存', first.freeRamGb, last.freeRamGb, 'GB'],
-                  ['C 盘剩余', first.cFreeGb, last.cFreeGb, 'GB']
+                  ['C 盘剩余', Math.round(first.cFreeGb), Math.round(last.cFreeGb), 'GB']
                 ] as const
               ).map(([label, before, now, unit]) => (
                 <li key={label}>
@@ -89,8 +89,13 @@ export const RollbackPage: React.FC<Props> = ({ turnedOff, onRecover, snapshots,
                           <span className="grow">
                             {it.title}
                             {it.failed && <span className="tag warn ml-2">没有改成</span>}
-                            <br />
-                            <span className="sm mut">{it.rollbackHint}</span>
+                            {/* "Restore it on the history page" says nothing on the history page. */}
+                            {it.rollbackHint && !it.rollbackHint.startsWith('可在「更改记录」') && (
+                              <>
+                                <br />
+                                <span className="sm mut">{it.rollbackHint}</span>
+                              </>
+                            )}
                           </span>
                           {it.reversible && (snap.restored || it.restored) ? (
                             <span className="tag ok">已恢复</span>

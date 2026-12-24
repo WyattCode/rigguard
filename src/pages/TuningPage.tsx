@@ -52,10 +52,13 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
               {!t.locked && <p className="sm mut">撤销：{t.rollbackHint}</p>}
               <div className="row between">
                 {t.locked ? (
-                  <span className="tag">
-                    <Lock />
-                    受保护
-                  </span>
+                  <>
+                    <b className={t.isOptimized ? undefined : 'mut'}>{t.isOptimized ? '已优化' : '未优化'}</b>
+                    <span className="tag">
+                      <Lock />
+                      受保护
+                    </span>
+                  </>
                 ) : (
                   <>
                     <b className={queued ? 'acct' : t.isOptimized ? undefined : 'mut'}>{queued ? (t.isOptimized ? '将还原' : '将优化') : t.isOptimized ? '已优化' : '未优化'}</b>

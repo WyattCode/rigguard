@@ -1,3 +1,4 @@
+import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
 import { isProtectedProgram, type StartupRef } from './config';
 import type { BackgroundApp, DiskInfo, ProcessMetric, StartupItem, StartupSource } from './types';
@@ -54,6 +55,12 @@ export function iconOf(command: string): string | undefined {
 
 /** Pulls the program path out of a command line such as "C:\a b\x.exe" --flag */
 export function exeFromCommand(command: string): string {
+  const found = firstPath(command);
+  // ".." left in the path would file the program under the folder it only passes through.
+  return /\\\.{1,2}\\/.test(found) ? path.win32.normalize(found) : found;
+}
+
+function firstPath(command: string): string {
   const expanded = command.replace(/%([^%]+)%/g, (all, name) => process.env[name] ?? all).trim();
   const quoted = expanded.match(/^"([^"]+)"/);
   if (quoted) return quoted[1];

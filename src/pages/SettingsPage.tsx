@@ -96,7 +96,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
           </Row>
         )}
         <Row title="自动更新" desc="从 GitHub 下载，退出时安装。">
-          <Switch on={config.autoUpdate} label="自动更新" onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />
+          <Switch on={config.autoUpdate} label="自动更新" disabled={update?.status === 'unsupported'} onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />
         </Row>
       </section>
 

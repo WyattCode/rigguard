@@ -90,7 +90,7 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
         title={changed ? `处理后开机启动 ${next.length} 个程序` : `现在开机启动 ${boot.length} 个程序`}
         sub={
           changed
-            ? `现在 ${boot.length} 个。上面的薄荷色部分将关闭，下面是处理后。`
+            ? `现在 ${boot.length} 个。上面的绿色部分将关闭，下面是处理后。`
             : `运行中的占 ${fmtMb(sum(boot))}（不含系统服务）`
         }
         actions={

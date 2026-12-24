@@ -19,7 +19,7 @@ export const TurnedOffList: React.FC<Props> = ({ entries, busy, onRecover }) => 
     <section className="tile">
       <div>
         <h2>已关闭的项目</h2>
-        <p className="sm mut">{entries.length > 0 ? `${entries.length} 项` : '没有关闭任何项目。'}</p>
+        <p className="sm mut">{entries.length > 0 ? `${entries.length} 项` : '现在没有由 iGuard 关闭的项目。'}</p>
       </div>
       {entries.length > 6 && (
         <label className="field">

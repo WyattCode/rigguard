@@ -96,7 +96,7 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
               </span>
             )}
           </div>
-          <p className="sm mut">C 盘还剩 {Math.round(report.hardware.cFreeGb)} GB。“立即清理”会直接删除过期临时文件和崩溃记录，不能找回。</p>
+          <p className="sm mut">C 盘还剩 {Math.round(report.hardware.cFreeGb)} GB。“立即清理”删除过期临时文件和崩溃记录，删掉后不能找回。</p>
         </div>
       </Banner>
       <div className="tg halves even">
