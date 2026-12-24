@@ -172,7 +172,7 @@ svg.lucide {
 /* ---------- shell ---------- */
 .app {
   position: relative;
-  --side-auto: 180px;
+  --side-auto: 240px;
   /* --side is set once the menu edge has been dragged. */
   --side-w: clamp(156px, var(--side, var(--side-auto)), max(156px, 30vw));
   display: grid;
@@ -1295,9 +1295,6 @@ button.tile.tool {
 }
 
 @media (max-width: 1080px) {
-  .app {
-    --side-auto: 156px;
-  }
   .side-nav {
     padding-inline: 9px;
   }

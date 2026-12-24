@@ -51,7 +51,7 @@ export function SideSplitter() {
       aria-label="菜单宽度"
       aria-valuemin={MIN}
       aria-valuemax={MAX}
-      aria-valuenow={width ?? 180}
+      aria-valuenow={width ?? 240}
       tabIndex={0}
       title="拖动调整菜单宽度，双击恢复默认"
       onPointerDown={(e) => {
