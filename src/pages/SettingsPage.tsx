@@ -48,7 +48,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
       desc: config.guardEnabled ? '开机后直接进托盘。' : '需要先打开后台守护。',
       disabled: !config.guardEnabled
     },
-    { key: 'autoCleanWeekly', title: '每周自动清理', desc: '只删临时文件和崩溃记录。' }
+    { key: 'autoCleanWeekly', title: '每周自动清理', desc: '只删超过一天的临时文件、崩溃记录和错误报告。' }
   ];
 
   return (

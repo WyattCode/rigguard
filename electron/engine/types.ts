@@ -273,8 +273,50 @@ export interface DailyCleanResult {
   success: boolean;
   deletedFiles: number;
   freedMb: number;
-  remainingTempMb: number;
   message: string;
+}
+
+/** Leftovers nobody reads again, caches that get rebuilt, and the recycle bin. */
+export type JunkGroup = 'leftover' | 'cache' | 'recycle';
+
+export interface JunkItem {
+  id: string;
+  group: JunkGroup;
+  name: string;
+  description: string;
+  consequence: string;
+  requiresAdmin: boolean;
+  defaultSelected: boolean;
+  /** Only what a clean would delete; files too new or in a protected folder are not counted. */
+  sizeMb: number;
+  fileCount: number;
+  /** Windows does not let this account look inside, so the size is not known. */
+  unknown: boolean;
+  /** Only partly measured: the real size is larger. */
+  partial: boolean;
+}
+
+export interface JunkLog {
+  lastAt: string;
+  lastFreedMb: number;
+  totalFreedMb: number;
+}
+
+export interface JunkReport {
+  items: JunkItem[];
+  installers: SpaceEntry[];
+  cFreeGb: number | null;
+  log: JunkLog | null;
+}
+
+export interface JunkResult {
+  freedMb: number;
+  deletedFiles: number;
+  skippedFiles: number;
+  /** The Windows prompt was declined, so nothing needing permission was deleted. */
+  adminCancelled: boolean;
+  /** Names of items that could not be cleaned at all. */
+  failed: string[];
 }
 
 export interface ExecuteResult {

@@ -6,6 +6,8 @@ import {
   ExecuteResult,
   QuickFacts,
   FocusState,
+  JunkReport,
+  JunkResult,
   SnapshotRecord,
   SpaceReport,
   SystemScanReport,
@@ -24,6 +26,10 @@ export interface IGuardApi {
   saveConfig: (cfg: UserConfig) => Promise<UserConfig>;
   openSnapshotsDir: () => Promise<boolean>;
   analyzeSpace: () => Promise<SpaceReport>;
+  junkScan: () => Promise<JunkReport>;
+  junkClean: (ids: string[]) => Promise<JunkResult>;
+  /** The rule being cleaned, then 'admin' while Windows asks and 'approved' once it has said yes. */
+  onJunkProgress: (cb: (id: string) => void) => () => void;
   showInFolder: (path: string) => Promise<boolean>;
   focusState: () => Promise<FocusState>;
   focusStart: (names: string[]) => Promise<FocusState>;
@@ -63,6 +69,13 @@ const api: IGuardApi = {
   saveConfig: (cfg) => ipcRenderer.invoke('iguard:save-config', cfg),
   openSnapshotsDir: () => ipcRenderer.invoke('iguard:open-snapshots-dir'),
   analyzeSpace: () => ipcRenderer.invoke('iguard:analyze-space'),
+  junkScan: () => ipcRenderer.invoke('iguard:junk-scan'),
+  junkClean: (ids) => ipcRenderer.invoke('iguard:junk-clean', ids),
+  onJunkProgress: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, id: string) => cb(id);
+    ipcRenderer.on('iguard:junk-progress', listener);
+    return () => ipcRenderer.removeListener('iguard:junk-progress', listener);
+  },
   showInFolder: (target) => ipcRenderer.invoke('iguard:show-in-folder', target),
   focusState: () => ipcRenderer.invoke('iguard:focus-state'),
   focusStart: (names) => ipcRenderer.invoke('iguard:focus-start', names),

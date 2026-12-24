@@ -62,7 +62,7 @@ interface Props {
   onUndo: (snapshotId: string) => void;
   onDone: () => void;
   onRestart: () => void;
-  onOpen: (page: 'services' | 'startup' | 'temp' | 'rollback') => void;
+  onOpen: (page: 'services' | 'startup' | 'clean' | 'rollback') => void;
 }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
@@ -436,7 +436,7 @@ const CleanRow: React.FC<{ d: Diagnosis; report: SystemScanReport; clean: boolea
       note={list}
       irreversible="不能撤销"
       button={
-        <button className="btn" onClick={() => onOpen('temp')}>
+        <button className="btn" onClick={() => onOpen('clean')}>
           看明细
         </button>
       }
@@ -563,7 +563,7 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs
           查看占用排行
         </button>
         {d.cleanMb >= 1 && (
-          <button className="btn" onClick={() => onOpen('temp')}>
+          <button className="btn" onClick={() => onOpen('clean')}>
             清理 {fmtMb(d.cleanMb)} 临时文件
           </button>
         )}

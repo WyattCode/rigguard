@@ -10,9 +10,9 @@ import { resetMetrics } from './engine/history';
 import { analyzeSpace } from './engine/space';
 import { applyBackgroundSettings, initBackground, staysResident } from './background';
 import { runSystemScan } from './engine/scanner';
-import { runSafeDailyClean } from './engine/cleaner';
+import { cleanJunk, junkReport, recordClean, runSafeDailyClean } from './engine/junk';
 import { executeActionPlan, listSnapshots, markFailed, rollbackSnapshot } from './engine/executor';
-import { ActionItem, SpaceReport, StartupItem, SystemScanReport, UserConfig, QuickFacts } from './engine/types';
+import { ActionItem, SpaceEntry, SpaceReport, StartupItem, SystemScanReport, UserConfig, QuickFacts } from './engine/types';
 import { migrateLegacyData } from './engine/migrate';
 import { psq, runPsReadOnly } from './engine/powershell';
 
@@ -32,6 +32,7 @@ if (!gotLock) {
 let mainWindow: BrowserWindow | null = null;
 let lastReport: SystemScanReport | null = null;
 let lastSpace: SpaceReport | null = null;
+let lastInstallers: SpaceEntry[] = [];
 /** Changes being made right now; an update must not restart the app under them. */
 let working = 0;
 const MIN_ZOOM = 0.7;
@@ -192,9 +193,31 @@ function registerIpcHandlers(): void {
     return lastSpace;
   });
 
+  ipcMain.handle('iguard:junk-scan', async () => {
+    const report = await junkReport();
+    lastInstallers = report.installers;
+    return report;
+  });
+
+  // The page sends rule ids only; which folders they stand for is decided here.
+  ipcMain.handle('iguard:junk-clean', async (event, ids: unknown) => {
+    working++;
+    try {
+      const result = await cleanJunk(Array.isArray(ids) ? ids.filter((i) => typeof i === 'string') : [], {
+        onStart: (id) => {
+          if (!event.sender.isDestroyed()) event.sender.send('iguard:junk-progress', id);
+        }
+      });
+      recordClean(result.freedMb);
+      return result;
+    } finally {
+      working--;
+    }
+  });
+
   // Only paths that the analysis itself reported can be revealed.
   ipcMain.handle('iguard:show-in-folder', (_event, target: string) => {
-    const known = [...(lastSpace?.files || []), ...(lastSpace?.folders || [])].some((e) => e.path === target);
+    const known = [...(lastSpace?.files || []), ...(lastSpace?.folders || []), ...lastInstallers].some((e) => e.path === target);
     if (known) shell.showItemInFolder(target);
     return known;
   });
@@ -217,7 +240,12 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('iguard:daily-clean', async () => {
-    return runSafeDailyClean();
+    working++;
+    try {
+      return await runSafeDailyClean();
+    } finally {
+      working--;
+    }
   });
 
   ipcMain.handle('iguard:execute', async (event, actions: ActionItem[]) => {

@@ -45,19 +45,6 @@ export const Strip: React.FC<{ parts: Part[]; max: number; label: string }> = ({
   );
 };
 
-export const SegBar: React.FC<{ parts: { key: string; value: number; tone: string; title?: string }[]; total?: number; label: string }> = ({ parts, total, label }) => {
-  const sum = total ?? parts.reduce((a, p) => a + p.value, 0);
-  return (
-    <div className="seg-bar" role="img" aria-label={label}>
-      {parts
-        .filter((p) => p.value > 0)
-        .map((p) => (
-          <i key={p.key} className={p.tone} style={{ width: `${share(p.value, sum)}%` }} title={p.title} />
-        ))}
-    </div>
-  );
-};
-
 /** A large tick box that can also be half ticked. */
 export const Tick: React.FC<{ state: boolean | 'mixed'; label: string; onClick: () => void; disabled?: boolean }> = ({ state, label, onClick, disabled }) => (
   <button type="button" className="chk" role="checkbox" aria-checked={state} aria-label={label} onClick={onClick} disabled={disabled}>

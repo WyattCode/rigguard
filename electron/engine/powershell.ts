@@ -59,7 +59,7 @@ export interface ElevatedRunResult {
 }
 
 /** @param onStarted called once Windows has let the script start, which is after the user said yes. */
-export async function runPsElevated(script: string, prefix = 'admin', onStarted?: () => void): Promise<ElevatedRunResult> {
+export async function runPsElevated(script: string, prefix = 'admin', onStarted?: () => void, timeoutMs = 120000): Promise<ElevatedRunResult> {
   const id = crypto.randomBytes(4).toString('hex');
   const logPath = path.join(getRuntimeDir(), `${prefix}_log_${Date.now()}_${id}.txt`);
   const startedPath = path.join(getRuntimeDir(), `${prefix}_started_${id}`);
@@ -93,7 +93,7 @@ try {
         onStarted();
       }, 250)
     : undefined;
-  const res = await runPsReadOnly(launcher, 120000).finally(() => clearInterval(watch));
+  const res = await runPsReadOnly(launcher, timeoutMs).finally(() => clearInterval(watch));
   try {
     fs.unlinkSync(startedPath);
   } catch {

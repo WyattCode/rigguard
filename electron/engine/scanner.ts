@@ -1,6 +1,7 @@
 import os from 'os';
 import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
+import { defaultJunk, measureJunk } from './junk';
 import { allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
 import { startupEntriesOf } from './sameSoftware';
 import { discoverApps, exeFromCommand, hasTrayIcon, runInventory, type Inventory } from './inventory';
@@ -60,141 +61,6 @@ interface RawScanJson {
     StartMode: string;
     State: string;
   }>;
-  caches: Array<{
-    Id: string;
-    SizeMb: number;
-    Files: number;
-  }>;
-}
-
-export interface CacheCatalogEntry {
-  id: string;
-  tier: 'safe' | 'protected';
-  name: string;
-  path: string;
-  description: string;
-  riskNote: string;
-  defaultSelected: boolean;
-  requiresAdmin: boolean;
-}
-
-export function getCacheCatalog(): CacheCatalogEntry[] {
-  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  const userProfile = os.homedir();
-  const userTemp = process.env.TEMP || path.join(localAppData, 'Temp');
-
-  return [
-    {
-      id: 'user_temp',
-      tier: 'safe',
-      name: '用户临时目录 (%TEMP%)',
-      path: userTemp,
-      description: '旧的更新包和日志，最近 10 分钟用过的文件会跳过',
-      riskNote: '删了没有影响',
-      defaultSelected: true,
-      requiresAdmin: false
-    },
-    {
-      id: 'crash_dumps',
-      tier: 'safe',
-      name: '程序崩溃转储 (CrashDumps)',
-      path: path.join(localAppData, 'CrashDumps'),
-      description: '程序崩溃时留下的记录文件',
-      riskNote: '删了没有影响',
-      defaultSelected: true,
-      requiresAdmin: false
-    },
-    {
-      id: 'user_wer',
-      tier: 'safe',
-      name: 'Windows 错误报告缓存 (WER)',
-      path: path.join(localAppData, 'Microsoft', 'Windows', 'WER'),
-      description: '排队上报的错误记录',
-      riskNote: '删了没有影响',
-      defaultSelected: true,
-      requiresAdmin: false
-    },
-    {
-      id: 'win_temp',
-      tier: 'safe',
-      name: '系统临时目录 (C:\\Windows\\Temp)',
-      path: 'C:\\Windows\\Temp',
-      description: '安装程序和系统服务留下的临时文件',
-      riskNote: '删了没有影响',
-      defaultSelected: false,
-      requiresAdmin: true
-    },
-    {
-      id: 'wu_download',
-      tier: 'safe',
-      name: 'Windows Update 下载缓存',
-      path: 'C:\\Windows\\SoftwareDistribution\\Download',
-      description: '装过的系统更新留下的安装包',
-      riskNote: '删了没有影响',
-      defaultSelected: false,
-      requiresAdmin: true
-    },
-    {
-      id: 'dev_playwright',
-      tier: 'protected',
-      name: 'Playwright 浏览器内核缓存',
-      path: path.join(localAppData, 'ms-playwright'),
-      description: 'Playwright 下载的浏览器',
-      riskNote: '清掉后，下次运行要重新下载 1–1.5 GB',
-      defaultSelected: false,
-      requiresAdmin: false
-    },
-    {
-      id: 'dev_nuget',
-      tier: 'protected',
-      name: 'NuGet 依赖包缓存 (.nuget)',
-      path: path.join(userProfile, '.nuget', 'packages'),
-      description: '.NET 项目下载过的依赖包',
-      riskNote: '清掉后，下次编译要重新下载',
-      defaultSelected: false,
-      requiresAdmin: false
-    },
-    {
-      id: 'dev_uv',
-      tier: 'protected',
-      name: 'Python uv 缓存',
-      path: path.join(localAppData, 'uv', 'cache'),
-      description: 'uv 下载过的 Python 包',
-      riskNote: '清掉后，新建环境要重新下载',
-      defaultSelected: false,
-      requiresAdmin: false
-    },
-    {
-      id: 'dev_pip_npm',
-      tier: 'protected',
-      name: 'pip / npm 下载缓存',
-      path: path.join(localAppData, 'pip', 'cache'),
-      description: 'pip 和 npm 下载过的包',
-      riskNote: '清掉后，重装要重新下载',
-      defaultSelected: false,
-      requiresAdmin: false
-    },
-    {
-      id: 'gpu_nv_dx',
-      tier: 'protected',
-      name: 'NVIDIA 着色器缓存 (DXCache)',
-      path: path.join(localAppData, 'NVIDIA', 'DXCache'),
-      description: '显卡为游戏编译好的着色器',
-      riskNote: '清掉后，游戏第一次进去会卡一阵',
-      defaultSelected: false,
-      requiresAdmin: false
-    },
-    {
-      id: 'browser_chrome',
-      tier: 'protected',
-      name: 'Chrome 网页缓存',
-      path: path.join(localAppData, 'Google', 'Chrome', 'User Data', 'Default', 'Cache'),
-      description: '网页图片和脚本，Cookie 和密码不动',
-      riskNote: '清掉后，网页第一次打开慢一点',
-      defaultSelected: false,
-      requiresAdmin: false
-    }
-  ];
 }
 
 const NT_PROBE = String.raw`# Task Manager's own source for private memory and file traffic; one call, no elevation.
@@ -293,7 +159,6 @@ function attributeMemory(inventory: Inventory, procs: { i: number; p: string; m:
 export async function runSystemScan(managedServices: string[] = []): Promise<SystemScanReport> {
   const startedAt = Date.now();
   const cfg = loadUserConfig();
-  const catalog = getCacheCatalog();
 
   const watchedSvcNames = Array.from(
     new Set([
@@ -305,9 +170,6 @@ export async function runSystemScan(managedServices: string[] = []): Promise<Sys
     ])
   );
 
-  const cacheListPs = catalog
-    .map((c) => `@{ Id='${c.id}'; Path='${c.path.replace(/'/g, "''")}' }`)
-    .join(', ');
   const svcListPs = watchedSvcNames.map((s) => `'${s.replace(/'/g, "''")}'`).join(', ');
 
   const psScript = `
@@ -420,30 +282,6 @@ $svcsOut = @(Get-CimInstance Win32_Service | Where-Object { $watchSvcs -contains
 })
 
 # 5. Fast directory size scanner
-function Get-FastDirInfo([string]$Path, [int]$TimeoutMs = 1100) {
-  if (-not (Test-Path -LiteralPath $Path)) { return @{ SizeMb=0.0; Files=0 } }
-  $sum = 0L; $cnt = 0
-  $sw = [System.Diagnostics.Stopwatch]::StartNew()
-  $st = New-Object System.Collections.Generic.Stack[string]
-  $st.Push($Path)
-  while ($st.Count -gt 0 -and $sw.ElapsedMilliseconds -lt $TimeoutMs) {
-    $cur = $st.Pop()
-    try {
-      foreach ($f in [System.IO.Directory]::EnumerateFiles($cur)) {
-        try { $sum += ([System.IO.FileInfo]$f).Length; $cnt++ } catch {}
-      }
-      foreach ($d in [System.IO.Directory]::EnumerateDirectories($cur)) { $st.Push($d) }
-    } catch {}
-  }
-  return @{ SizeMb=[math]::Round($sum / 1MB, 1); Files=$cnt }
-}
-
-$cacheTargets = @(${cacheListPs})
-$cachesOut = @($cacheTargets | ForEach-Object {
-  $info = Get-FastDirInfo $_.Path 1100
-  [PSCustomObject]@{ Id=$_.Id; SizeMb=$info.SizeMb; Files=$info.Files }
-})
-
 $payload = [PSCustomObject]@{
   hw = [PSCustomObject]@{
     cpuName               = ($cpu.Name -as [string]).Trim()
@@ -469,7 +307,6 @@ $payload = [PSCustomObject]@{
   mem      = @($p2List | ForEach-Object { @{ i = $_.Id; p = [string]$_.Path; m = [math]::Round($privMb[$_.Id], 1); w = [bool]($_.MainWindowHandle -ne 0) } })
   procs    = $procGroups
   services = $svcsOut
-  caches   = $cachesOut
 }
 
 Write-Output "===JSON_BEGIN==="
@@ -477,7 +314,12 @@ $payload | ConvertTo-Json -Depth 5 -Compress
 Write-Output "===JSON_END==="
 `;
 
-  const [res, inventory] = await Promise.all([runPsReadOnly(psScript, 45000), runInventory(managedServices)]);
+  const leftovers = defaultJunk();
+  const [res, inventory, junk] = await Promise.all([
+    runPsReadOnly(psScript, 45000),
+    runInventory(managedServices),
+    measureJunk(leftovers, 4000)
+  ]);
   const match = res.stdout.match(/===JSON_BEGIN===\s*([\s\S]*?)\s*===JSON_END===/);
   if (!match) {
     throw new Error(`体检没有读到数据: ${res.stderr || res.stdout.slice(0, 300)}`);
@@ -508,10 +350,6 @@ Write-Output "===JSON_END==="
     svcMap.set(s.Name.toLowerCase(), { StartMode: s.StartMode, State: s.State });
   }
 
-  const cacheSizeMap = new Map<string, { sizeMb: number; files: number }>();
-  for (const c of raw.caches || []) {
-    cacheSizeMap.set(c.Id, { sizeMb: c.SizeMb, files: c.Files });
-  }
 
   const schemeGuidMatch = raw.hw.powerSchemeLine.match(/([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})/);
   const powerSchemeGuid = schemeGuidMatch ? schemeGuidMatch[1].toLowerCase() : '';
@@ -740,15 +578,19 @@ Write-Output "===JSON_END==="
     }
   ];
 
-  // Stratified Caches
-  const caches: CacheItem[] = catalog.map((c) => {
-    const stats = cacheSizeMap.get(c.id) || { sizeMb: 0, files: 0 };
-    return {
-      ...c,
-      sizeMb: stats.sizeMb,
-      fileCount: stats.files
-    };
-  });
+  // The leftovers that can go without asking for permission; the cleaning page measures everything.
+  const caches: CacheItem[] = leftovers.map((rule, i) => ({
+    id: rule.id,
+    tier: 'safe',
+    name: rule.name,
+    path: rule.roots[0],
+    sizeMb: junk[i].sizeMb,
+    fileCount: junk[i].fileCount,
+    description: rule.description,
+    riskNote: rule.consequence,
+    defaultSelected: true,
+    requiresAdmin: false
+  }));
 
   // Desktop Tunings
   const tunings: TuningItem[] = [
@@ -847,7 +689,7 @@ Write-Output "===JSON_END==="
       id: 'low_space',
       severity: 'medium',
       title: `C 盘只剩 ${hardware.cFreeGb} GB`,
-      description: '空间太少会影响系统更新。可以在「空间清理」里看哪些文件最占地方。'
+      description: '空间太少会影响系统更新。可以在「垃圾清理」里看哪些文件最占地方。'
     });
   }
 

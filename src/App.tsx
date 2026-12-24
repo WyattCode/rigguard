@@ -1,10 +1,10 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Copy, Download, FolderOpen, Home, LayoutGrid, Minus, RotateCcw, Search, Settings, Square, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Copy, Download, FolderOpen, Home, LayoutGrid, Minus, RotateCcw, Search, Settings, Square, Trash2, X } from 'lucide-react';
 import type { ActionItem, FocusState, SnapshotRecord, SystemScanReport, UserConfig } from '../electron/engine/types';
 import { HomePage, type Run } from './pages/HomePage';
 import { ToolboxPage } from './pages/ToolboxPage';
 import { ServicesPage } from './pages/ServicesPage';
-import { TempCachePage } from './pages/TempCachePage';
+import { JunkPage, junkChanged } from './pages/JunkPage';
 import { TuningPage } from './pages/TuningPage';
 import { RollbackPage } from './pages/RollbackPage';
 import { StartupPage } from './pages/StartupPage';
@@ -48,7 +48,6 @@ export default function App() {
   const [config, setConfig] = useState<UserConfig | null>(null);
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
   const [scanning, setScanning] = useState(false);
-  const [dailyCleaning, setDailyCleaning] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [rollingBackId, setRollingBackId] = useState<string | null>(null);
   const [selectedActions, setSelectedActions] = useState<Map<string, ActionItem>>(new Map());
@@ -78,7 +77,8 @@ export default function App() {
     }
   }, []);
 
-  const runScan = useCallback(async (): Promise<SystemScanReport | null> => {
+  // keepQueue: a re-read after cleaning must not throw away what is waiting to be done in the toolbox.
+  const runScan = useCallback(async (keepQueue?: boolean): Promise<SystemScanReport | null> => {
     checking.current += 1;
     setScanning(true);
     setScanFailed(false);
@@ -89,7 +89,8 @@ export default function App() {
       setConfig(cfgRes);
       setPrefs(prefsOf(cfgRes));
       setSnapshots(snapRes);
-      setSelectedActions(new Map());
+      // Buttons pass their click event here, so only a real true counts.
+      if (keepQueue !== true) setSelectedActions(new Map());
       return scanRes;
     } catch (e) {
       setScanFailed(true);
@@ -147,15 +148,13 @@ export default function App() {
   }, []);
 
   const handleDailyClean = useCallback(async () => {
-    setDailyCleaning(true);
     try {
       const res = await window.iguard.dailyClean();
       showToast(res.success ? 'success' : 'error', res.message);
-      await runScan();
+      junkChanged();
+      await runScan(true);
     } catch (e) {
       showToast('error', `清理失败：${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setDailyCleaning(false);
     }
   }, [runScan, showToast]);
 
@@ -421,12 +420,12 @@ export default function App() {
         run: () => setPage('startup')
       },
       {
-        id: 'cmd_nav_temp',
-        label: `前往：${PAGE_LABEL.temp}`,
-        keywords: 'cache temp storage 缓存 磁盘 空间 空间清理 清理空间 临时 垃圾 清理',
+        id: 'cmd_nav_clean',
+        label: `前往：${PAGE_LABEL.clean}`,
+        keywords: 'junk clean cache temp storage recycle 缓存 磁盘 空间 空间清理 清理空间 临时 垃圾 清理 回收站 安装包 大文件',
         category: '页面跳转',
         icon: 'trash',
-        run: () => setPage('temp')
+        run: () => setPage('clean')
       },
       {
         id: 'cmd_nav_tuning',
@@ -501,6 +500,7 @@ export default function App() {
           iGuard
         </div>
         {navItem('overview', <Home />, page === 'overview')}
+        {navItem('clean', <Trash2 />, page === 'clean')}
         {navItem('toolbox', <LayoutGrid />, page === 'toolbox' || inTools)}
         {navItem('rollback', <RotateCcw />, page === 'rollback')}
         {navItem('settings', <Settings />, page === 'settings')}
@@ -622,9 +622,7 @@ export default function App() {
               onUpdateFocusList={(focusList) => saveSettings({ focusList })}
             />
           )}
-          {page === 'temp' && (
-            <TempCachePage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} onDailyClean={() => setCleanAsked(true)} cleaning={dailyCleaning} />
-          )}
+          {page === 'clean' && <JunkPage onCleaned={() => report && void runScan(true)} />}
           {page === 'tuning' && <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
           {page === 'rollback' && (
             <RollbackPage

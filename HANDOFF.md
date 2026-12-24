@@ -24,6 +24,7 @@ iGuard（旧名 RigGuard）是一个 Windows 11 电脑体检和提速工具：�
 | 位置 | 内容 |
 |---|---|
 | `electron/engine/scanner.ts`、`inventory.ts` | 体检：进程、开机启动项、后台程序、缓存、硬件 |
+| `electron/engine/junk.ts` | 垃圾清理：能删哪些地方、统计和删除；产品定义见 `docs/垃圾清理.md` |
 | `electron/engine/executor.ts` | 执行和撤销；执行前写快照和 `rollback.ps1` |
 | `electron/engine/config.ts` | 设置、白名单、已拦住的程序 |
 | `electron/main.ts`、`background.ts`、`updater.ts` | 窗口、托盘守护、自动更新 |
@@ -33,7 +34,7 @@ iGuard（旧名 RigGuard）是一个 Windows 11 电脑体检和提速工具：�
 | `build/icon.svg`、`icon-small.svg` | 图标源文件（32 像素及以下用 small）；改完运行 `npm run icons` |
 | `build/icon-layers/` | 图标分层文件（默认、深色、单色），将来做 Mac 版用 |
 
-用户数据在 `%APPDATA%\iGuard\`：`config.json`、`history.json`、`targets.json`、`snapshots\`。
+用户数据在 `%APPDATA%\iGuard\`：`config.json`、`history.json`、`targets.json`、`junk-log.json`、`snapshots\`。
 
 ## 开发和发版
 
@@ -62,7 +63,9 @@ npm run dist            # 安装包、latest.yml、blockmap
 ## 设计和行为约定
 
 - 版式：所有页面同一个居中单列（`--page`）。第一张卡是一句结论加按钮（`components/ui.tsx` 的 `Banner`，主按钮放最后），下面是通栏卡片；体检结论和结果页中间是数字卡（开机启动、内存、C 盘）；开机启动的个数在列表页面上写进列表标题，不单独占卡。
-- 删文件的按钮一律先弹确认框，包括“立即清理”和搜索里的“清理临时文件”。
+- 删文件的按钮一律先弹确认框，包括垃圾清理页和搜索里的“清理临时文件”。
+- 能删的地方只写在 `junk.ts` 的规则里，界面只传规则编号，不传路径。统计和删除走同一个函数，页面上的数字就是能删掉的量。
+- 改清理规则后，用假目录测删除（环境变量指到临时目录），不要在真实目录上点“清理”。
 - 菜单默认宽 240，可拖动（156–280），记在 localStorage，双击边缘恢复默认。
 - 不在界面里画 Windows 的系统弹窗。需要管理员确认时，在进行中的那一步下面写一句话；管理员脚本一启动（`approved` 事件）这句话就收起。
 - 文案只写事实和后果：页面不加副标题，不写口号、解释和鼓励的话；删除、撤销、管理员权限的提醒要保留。

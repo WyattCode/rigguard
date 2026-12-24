@@ -1,6 +1,6 @@
 import { app, Menu, nativeImage, Notification, Tray } from 'electron';
 import { findTarget, loadUserConfig, saveUserConfig } from './engine/config';
-import { runSafeDailyClean } from './engine/cleaner';
+import { runSafeDailyClean } from './engine/junk';
 import { focusState, stopFocus } from './engine/focus';
 import { psq, runPsReadOnly } from './engine/powershell';
 
@@ -95,13 +95,14 @@ function notify(key: string, title: string, body: string): void {
   n.show();
 }
 
-export function autoCleanIfDue(): void {
+export async function autoCleanIfDue(): Promise<void> {
   const cfg = loadUserConfig();
   if (!cfg.autoCleanWeekly) return;
   if (cfg.lastAutoCleanAt && Date.now() - Date.parse(cfg.lastAutoCleanAt) < WEEK_MS) return;
-  const res = runSafeDailyClean();
-  saveUserConfig({ ...loadUserConfig(), lastAutoCleanAt: new Date().toISOString() });
-  if (res.deletedFiles > 0) notify('autoclean', '每周清理已完成', `清掉 ${res.deletedFiles} 个临时文件，释放 ${res.freedMb} MB`);
+  // Written first, so a second timer firing during the clean does not start another one.
+  saveUserConfig({ ...cfg, lastAutoCleanAt: new Date().toISOString() });
+  const res = await runSafeDailyClean();
+  if (res.deletedFiles > 0) notify('autoclean', '每周清理已完成', res.message);
 }
 
 /** A much lighter pass than a full check: one short process sample and the blocked programs. */

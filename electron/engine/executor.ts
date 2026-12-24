@@ -2,9 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { findTarget, getSnapshotsDir, isProtectedProgram, saveCustomTarget, setBlocked, SealedTargetDef, StartupRef, setKept } from './config';
 import { approvedKey, startupRef, STORE_ROOT } from './inventory';
-import { cleanUserCacheById } from './cleaner';
+import { cleanJunk, defaultJunk, recordClean } from './junk';
 import { psq, runPsElevated, runPsReadOnly } from './powershell';
-import { getCacheCatalog, CacheCatalogEntry } from './scanner';
 import { ActionItem, BackgroundApp, ExecStep, ExecuteResult, SnapshotItemRecord, SnapshotRecord, StartupItem } from './types';
 
 const SNAPSHOT_ID_RE = /^\d{8}_\d{6}$/;
@@ -38,42 +37,6 @@ function hexToPsByteArray(hex: string): string | null {
   const bytes: string[] = [];
   for (let i = 0; i < hex.length; i += 2) bytes.push(`0x${hex.slice(i, i + 2)}`);
   return `[byte[]](${bytes.join(',')})`;
-}
-
-export const ADMIN_CLEAN_HELPER_PS = `$script:rgDeleted = 0
-$script:rgFreed = 0L
-function Invoke-RgCleanDir {
-  param([string]$Dir, [datetime]$Cutoff, [bool]$IsRoot)
-  $allEmpty = $true
-  foreach ($it in @(Get-ChildItem -LiteralPath $Dir -Force -ErrorAction SilentlyContinue)) {
-    if ($IsRoot -and $it.Name -match '(?i)gemini|antigravity|claude|codex|rigguard|iguard') { $allEmpty = $false; continue }
-    try {
-      if ($it.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $allEmpty = $false; continue }
-      if ($it.PSIsContainer) {
-        $childEmpty = Invoke-RgCleanDir -Dir $it.FullName -Cutoff $Cutoff -IsRoot $false
-        if ($childEmpty) {
-          if ($it.LastWriteTime -lt $Cutoff) { Remove-Item -LiteralPath $it.FullName -Force -Recurse -ErrorAction Stop }
-          else { $allEmpty = $false }
-        } else { $allEmpty = $false }
-      } elseif ($it.LastWriteTime -lt $Cutoff) {
-        $len = $it.Length
-        Remove-Item -LiteralPath $it.FullName -Force -ErrorAction Stop
-        $script:rgDeleted++
-        $script:rgFreed += $len
-      } else { $allEmpty = $false }
-    } catch { $allEmpty = $false }
-  }
-  return $allEmpty
-}`;
-
-export function buildAdminCleanSnippet(entry: CacheCatalogEntry): string {
-  return [
-    `Write-Output ">>> Cleaning admin cache: ${entry.name}"`,
-    `$script:rgDeleted = 0`,
-    `$script:rgFreed = 0L`,
-    `Invoke-RgCleanDir -Dir ${psq(entry.path)} -Cutoff (Get-Date).AddMinutes(-10) -IsRoot $true | Out-Null`,
-    `Write-Output ">>> Cleaned admin cache: ${entry.name}: $($script:rgDeleted) files, $([math]::Round($script:rgFreed / 1MB, 1)) MB"`
-  ].join('\n');
 }
 
 interface RawPrevStateJson {
@@ -562,23 +525,18 @@ export async function executeActionPlan(
 
   onStep('user');
   // 2. Execute non-admin actions first (Zero UAC)
-  const adminCleanSnippets: string[] = [];
   const adminSnippets: string[] = [];
   const userSnippets: string[] = [];
   const sealedKeys: string[] = [];
-  const catalog = getCacheCatalog();
 
   for (const action of actions) {
     if (action.kind === 'clean_cache') {
-      const cacheId = String(action.payload.cacheId || '');
-      const entry = catalog.find((c) => c.id === cacheId);
-      if (!entry) continue;
-      if (!entry.requiresAdmin) {
-        const res = cleanUserCacheById(cacheId);
-        logs.push(`[清理] ${entry.name}: 删除 ${res.deletedFiles} 个文件，释放 ${res.freedMb} MB`);
-      } else {
-        adminCleanSnippets.push(buildAdminCleanSnippet(entry));
-      }
+      // Only the leftovers that need no permission are ever queued here.
+      const rule = defaultJunk().find((r) => r.id === String(action.payload.cacheId || ''));
+      if (!rule) continue;
+      const res = await cleanJunk([rule.id]);
+      recordClean(res.freedMb);
+      logs.push(`[清理] ${rule.name}: 删除 ${res.deletedFiles} 个文件，释放 ${res.freedMb} MB`);
     } else if (action.kind === 'kill_process') {
       // The name is quoted and wildcard-escaped, never rewritten: stripping characters would turn
       // "notepad++" into "notepad" and end a different program.
@@ -645,14 +603,8 @@ try {
   }
 
   // 3. Merge all admin actions into ONE single UAC elevation
-  if (adminCleanSnippets.length > 0 || adminSnippets.length > 0) {
-    const mergedAdminPs = [
-      adminCleanSnippets.length > 0 ? ADMIN_CLEAN_HELPER_PS : '',
-      ...adminCleanSnippets,
-      ...adminSnippets
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+  if (adminSnippets.length > 0) {
+    const mergedAdminPs = adminSnippets.join('\n\n');
     onStep('admin');
     const elev = await runPsElevated(mergedAdminPs, 'iguard_exec', () => onStep('approved'));
     if (elev.uacCancelled) {

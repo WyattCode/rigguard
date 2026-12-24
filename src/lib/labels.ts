@@ -8,17 +8,17 @@
  *   封印 -> 禁止后台运行 / 已拦住 · 护栏 -> 性能优化 · 快照 -> 备份 · 回滚 -> 撤销
  *   UAC -> 管理员确认 · Diff -> 更改内容
  */
-export type PageId = 'overview' | 'toolbox' | 'services' | 'startup' | 'temp' | 'tuning' | 'rollback' | 'settings';
+export type PageId = 'overview' | 'toolbox' | 'services' | 'startup' | 'clean' | 'tuning' | 'rollback' | 'settings';
 
 /** The pages kept inside the toolbox. */
-export const TOOL_PAGES: PageId[] = ['services', 'startup', 'temp', 'tuning'];
+export const TOOL_PAGES: PageId[] = ['services', 'startup', 'tuning'];
 
 export const PAGE_LABEL: Record<PageId, string> = {
   overview: '首页',
   toolbox: '工具箱',
   services: '后台程序',
   startup: '开机启动',
-  temp: '空间清理',
+  clean: '垃圾清理',
   tuning: '性能优化',
   rollback: '更改记录',
   settings: '设置'
