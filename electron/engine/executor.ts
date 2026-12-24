@@ -654,7 +654,7 @@ try {
       .filter(Boolean)
       .join('\n\n');
     onStep('admin');
-    const elev = await runPsElevated(mergedAdminPs, 'iguard_exec');
+    const elev = await runPsElevated(mergedAdminPs, 'iguard_exec', () => onStep('approved'));
     if (elev.uacCancelled) {
       // The backup must not claim changes that were never made: keep only what ran without the prompt.
       const ran = new Set(actions.filter((a) => !a.requiresAdmin).map((a) => a.id));

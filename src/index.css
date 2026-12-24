@@ -607,6 +607,9 @@ svg.lucide {
 .stats.one {
   grid-template-columns: minmax(0, 1fr);
 }
+.stats.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .tile.hwline {
   flex-direction: row;
   flex-wrap: wrap;
@@ -657,18 +660,6 @@ svg.lucide {
   gap: 14px;
   min-height: 100%;
 }
-.steps4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.step {
-  justify-content: space-between;
-  min-height: 130px;
-}
-.step svg.lucide {
-  width: 24px;
-  height: 24px;
-  color: rgb(var(--c-accent));
-}
 .spin {
   animation: spin 0.9s linear infinite;
 }
@@ -683,6 +674,7 @@ svg.lucide {
 .runlist li.doing {
   background: rgb(var(--c-sel));
 }
+.runlist.looking svg,
 .runlist li.done svg {
   color: rgb(var(--c-accent));
 }
@@ -1237,7 +1229,8 @@ button.tile.tool {
 @media (max-width: 760px) {
   .tg.tools,
   .tg.tunes,
-  .stats {
+  .stats,
+  .stats.two {
     grid-template-columns: minmax(0, 1fr);
   }
   .phead {
@@ -1293,12 +1286,6 @@ button.tile.tool {
   .lane {
     grid-template-columns: minmax(0, 150px) minmax(40px, 1fr) 68px;
     gap: 9px;
-  }
-  .steps4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .step {
-    min-height: 100px;
   }
   .hero-num {
     font-size: 50px;

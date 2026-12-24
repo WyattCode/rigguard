@@ -229,7 +229,7 @@ export interface FocusState {
 }
 
 /** Stages of carrying out a plan, in the order they happen. */
-export type ExecStep = 'backup' | 'user' | 'admin' | 'done';
+export type ExecStep = 'backup' | 'user' | 'admin' | 'approved' | 'done';
 
 export interface QuickFacts {
   totalRamGb: number;

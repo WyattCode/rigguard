@@ -58,11 +58,14 @@ export interface ElevatedRunResult {
   logOutput: string;
 }
 
-export async function runPsElevated(script: string, prefix = 'admin'): Promise<ElevatedRunResult> {
+/** @param onStarted called once Windows has let the script start, which is after the user said yes. */
+export async function runPsElevated(script: string, prefix = 'admin', onStarted?: () => void): Promise<ElevatedRunResult> {
   const id = crypto.randomBytes(4).toString('hex');
   const logPath = path.join(getRuntimeDir(), `${prefix}_log_${Date.now()}_${id}.txt`);
+  const startedPath = path.join(getRuntimeDir(), `${prefix}_started_${id}`);
   const wrapped = `
 $ErrorActionPreference = 'Continue'
+Set-Content -LiteralPath '${startedPath.replace(/'/g, "''")}' -Value 1
 $__logFile = '${logPath.replace(/'/g, "''")}'
 Start-Transcript -Path $__logFile -Force | Out-Null
 try {
@@ -82,7 +85,20 @@ try {
   exit 1223
 }
 `;
-  const res = await runPsReadOnly(launcher, 120000);
+  // Start-Process only returns when the script has finished, so watch for the script's own marker.
+  const watch = onStarted
+    ? setInterval(() => {
+        if (!fs.existsSync(startedPath)) return;
+        clearInterval(watch);
+        onStarted();
+      }, 250)
+    : undefined;
+  const res = await runPsReadOnly(launcher, 120000).finally(() => clearInterval(watch));
+  try {
+    fs.unlinkSync(startedPath);
+  } catch {
+    // never started, or already gone
+  }
   let logOutput = '';
   try {
     if (fs.existsSync(logPath)) {

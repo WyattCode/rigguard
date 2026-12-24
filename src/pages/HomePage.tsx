@@ -107,12 +107,11 @@ interface Figure {
 const Stats: React.FC<{ items: Figure[] }> = ({ items }) => {
   const hardware = items.filter((f) => f.hardware);
   const quiet = hardware.length > 0 && !hardware.some((f) => f.warn);
-  // A figure with nothing to show yet is left out rather than given a whole row.
-  const cards = quiet ? items.filter((f) => !f.hardware && f.value !== '—') : items;
+  const cards = quiet ? items.filter((f) => !f.hardware) : items;
   return (
     <>
       {cards.length > 0 && (
-        <div className={quiet ? 'stats one' : 'stats'}>
+        <div className={`stats ${cards.length === 1 ? 'one' : cards.length === 2 ? 'two' : ''}`}>
           {cards.map((f) => (
             <section key={f.label} className="tile">
               <h3>{f.label}</h3>
@@ -156,14 +155,14 @@ const diskFigure = (free: number, total: number): Figure => {
 const hardwareFigures = (free: number, total: number, cFree: number, cTotal: number): Figure[] => [ramFigure(free, total), ...(cTotal > 0 ? [diskFigure(cFree, cTotal)] : [])];
 
 /** Only programs that hold something get a bar; the others are counted in one line. */
-const BootTile: React.FC<{ programs: SeenProgram[]; when: string; onOpen: Props['onOpen'] }> = ({ programs, when, onOpen }) => {
+const BootTile: React.FC<{ programs: SeenProgram[]; note?: string; onOpen: Props['onOpen'] }> = ({ programs, note, onOpen }) => {
   const shown = programs.filter((p) => p.mb >= 1).slice(0, useShortWindow() ? 3 : 5);
   const max = Math.max(1, ...shown.map((p) => p.mb));
   const rest = programs.length - shown.length;
   return (
     <section className="tile">
       <div className="title">
-        <h2>开机启动的程序</h2>
+        <h2>开机启动 {programs.length} 个</h2>
         <button className="btn" onClick={() => onOpen('startup')}>
           查看全部
         </button>
@@ -176,17 +175,11 @@ const BootTile: React.FC<{ programs: SeenProgram[]; when: string; onOpen: Props[
         </div>
       )}
       <p className="sm mut">
-        {shown.length === 0 ? `${programs.length} 个程序当时都没占内存。` : rest > 0 ? `另外 ${rest} 个没有列出。` : ''}
-        {when}
+        {shown.length === 0 ? '当时都没占内存。' : `运行中的占 ${fmtMb(totalMb(programs.filter((p) => p.mb >= 1)))}。${rest > 0 ? `另外 ${rest} 个没有列出。` : ''}`}
+        {note}
       </p>
     </section>
   );
-};
-
-const bootFigure = (programs: SeenProgram[] | null): Figure => {
-  if (!programs) return { label: '开机启动', value: '—', used: 0, max: 1, note: '体检后显示' };
-  const running = programs.filter((p) => p.mb >= 1);
-  return { label: '开机启动', value: programs.length, unit: '个', used: running.length, max: programs.length, note: `${running.length} 个在运行，占 ${fmtMb(totalMb(running))}` };
 };
 
 // 1. Before the check -----------------------------------------------------------
@@ -202,7 +195,7 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, onCheck, onOpen, onRestart
   return (
     <div className="stack">
       <Banner
-        title="还没有体检"
+        title={lastSeen ? `上次体检：${day(lastSeen.at)}` : last ? '没有体检记录' : '还没有体检'}
         sub="只检查不改动，大约 10 秒。"
         actions={
           <button className="btn pri big" onClick={onCheck}>
@@ -212,7 +205,7 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, onCheck, onOpen, onRestart
         }
       />
       {facts ? (
-        <Stats items={[bootFigure(seen ? seen.programs : null), ...hardwareFigures(facts.freeRamGb, facts.totalRamGb, facts.cFreeGb, facts.cTotalGb)]} />
+        <Stats items={hardwareFigures(facts.freeRamGb, facts.totalRamGb, facts.cFreeGb, facts.cTotalGb)} />
       ) : (
         <section className="tile">
           <p className="row mut" role="status">
@@ -221,7 +214,7 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, onCheck, onOpen, onRestart
           </p>
         </section>
       )}
-      {seen && <BootTile programs={seen.programs} when={`${day(seen.at)}体检时记录。`} onOpen={onOpen} />}
+      {seen && <BootTile programs={seen.programs} onOpen={onOpen} />}
       <section className="tile foot">
         {last ? <RotateCcw /> : <Clock />}
         <div className="grow">
@@ -277,17 +270,16 @@ const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => {
           <i />
         </div>
       </Banner>
-      <div className="tg steps4">
-        {looking.map(([icon, label]) => (
-          <section key={label} className="tile step">
-            {icon}
-            <div>
-              <h3>{label}</h3>
-              <p className="sm mut">正在看</p>
-            </div>
-          </section>
-        ))}
-      </div>
+      <section className="tile">
+        <ul className="runlist looking">
+          {looking.map(([icon, label]) => (
+            <li key={label}>
+              {icon}
+              <span>{label}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 };
@@ -563,8 +555,8 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs
           </>
         }
       />
-      <Stats items={[bootFigure(boot), ...hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb, report.hardware.cFreeGb, report.hardware.cTotalGb)]} />
-      {boot.length > 0 && <BootTile programs={boot} when={d.hiddenRunaway > 0 ? `有 ${d.hiddenRunaway} 个占用异常的程序已忽略。` : ''} onOpen={onOpen} />}
+      <Stats items={hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb, report.hardware.cFreeGb, report.hardware.cTotalGb)} />
+      {boot.length > 0 && <BootTile programs={boot} note={d.hiddenRunaway > 0 ? `有 ${d.hiddenRunaway} 个占用异常的程序已忽略。` : undefined} onOpen={onOpen} />}
       <section className="tile foot">
         <CircleHelp />
         <p className="grow">还是觉得慢？</p>
@@ -596,23 +588,6 @@ const describe = (run: Run, admin: boolean): string => {
   return parts.join('，');
 };
 
-const UacPicture: React.FC = () => (
-  <div aria-hidden="true" className="w-[340px] max-w-full rounded-lg overflow-hidden bg-white text-[#111]">
-    <div className="px-4 py-3 bg-[#0b4f8a] text-white font-semibold row">
-      <Shield />
-      用户账户控制
-    </div>
-    <div className="p-4">
-      <p>你要允许此应用对你的设备进行更改吗？</p>
-      <p className="font-semibold mt-2">Windows PowerShell</p>
-      <div className="grid grid-cols-2 gap-2.5 mt-4">
-        <span className="h-9 rounded bg-[#d4e8fa] font-bold flex items-center justify-center ring-2 ring-[#0b4f8a]">是</span>
-        <span className="h-9 rounded bg-[#e6e6e6] flex items-center justify-center">否</span>
-      </div>
-    </div>
-  </div>
-);
-
 const Working: React.FC<{ run: Run }> = ({ run }) => {
   const userText = describe(run, false);
   const adminText = describe(run, true);
@@ -624,9 +599,11 @@ const Working: React.FC<{ run: Run }> = ({ run }) => {
     ...(adminText ? [{ id: 'admin' as ExecStep, title: both ? `${adminText}（需要管理员确认）` : adminText }] : [])
   ];
   // With nothing to do unprompted, the "user" stage passes straight to the prompt.
-  const at = run.step === 'done' ? steps.length : Math.max(0, steps.findIndex((s) => s.id === (run.step === 'user' && !userText ? 'admin' : run.step)));
+  // "approved" is still the administrator step, only no longer waiting for an answer.
+  const stage = run.step === 'approved' || (run.step === 'user' && !userText) ? 'admin' : run.step;
+  const at = run.step === 'done' ? steps.length : Math.max(0, steps.findIndex((s) => s.id === stage));
   const current = steps[Math.min(at, steps.length - 1)];
-  const asking = current.id === 'admin' && run.step !== 'done';
+  const asking = current.id === 'admin' && run.step !== 'done' && run.step !== 'approved';
   return (
     <div className="stack">
       <Banner title={run.step === 'done' ? '正在确认结果…' : '正在处理，请别关窗口'} sub={`处理完会再检查一次，大约半分钟。已完成 ${at} / ${steps.length} 步。`}>
@@ -636,28 +613,20 @@ const Working: React.FC<{ run: Run }> = ({ run }) => {
         <ul className="runlist">
           {steps.map((s, i) => {
             const state = i < at ? 'done' : i === at ? 'doing' : 'todo';
+            const waiting = asking && state === 'doing';
             return (
               <li key={s.id} className={state} aria-current={state === 'doing' ? 'step' : undefined}>
                 {state === 'done' ? <CircleCheck /> : state === 'doing' ? <Spin /> : <CircleDashed />}
-                <span className="grow">{s.title}</span>
-                <span className="sm">{state === 'done' ? '完成' : state === 'doing' ? '进行中' : '等待'}</span>
+                <span className="grow">
+                  {s.title}
+                  {waiting && <span className="block sm mut">请在 Windows 弹窗里点「是」。程序名是 Windows PowerShell，点「否」会跳过这一步。</span>}
+                </span>
+                <span className="sm">{state === 'done' ? '完成' : waiting ? '等待确认' : state === 'doing' ? '进行中' : '等待'}</span>
               </li>
             );
           })}
         </ul>
       </section>
-      {asking && (
-        <section className="tile !flex-row flex-wrap items-center !gap-6" role="status">
-          <div className="grow min-w-[240px]">
-            <h2>在 Windows 弹出的窗口里点「是」</h2>
-            <p className="mt-1.5 mut">
-              弹窗里的程序名是 Windows PowerShell。点「否」只跳过这一步{userText ? '，前面做完的保留' : ''}。
-            </p>
-            <p className="sm mut mt-1">旁边是示意图。</p>
-          </div>
-          <UacPicture />
-        </section>
-      )}
     </div>
   );
 };
