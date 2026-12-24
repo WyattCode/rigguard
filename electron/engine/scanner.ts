@@ -2,6 +2,7 @@ import os from 'os';
 import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
 import { allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
+import { startupEntriesOf } from './sameSoftware';
 import { discoverApps, exeFromCommand, hasTrayIcon, runInventory, type Inventory } from './inventory';
 import { recordMetrics } from './history';
 import {
@@ -88,8 +89,8 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
       tier: 'safe',
       name: '用户临时目录 (%TEMP%)',
       path: userTemp,
-      description: '自动跳过近 10 分钟活跃文件及开发工具占用文件，专清过期更新包与残留日志',
-      riskNote: '零副作用，随时可安全清理',
+      description: '旧的更新包和日志，最近 10 分钟用过的文件会跳过',
+      riskNote: '删了没有影响',
       defaultSelected: true,
       requiresAdmin: false
     },
@@ -98,8 +99,8 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
       tier: 'safe',
       name: '程序崩溃转储 (CrashDumps)',
       path: path.join(localAppData, 'CrashDumps'),
-      description: '历史程序崩溃遗留的 .dmp 转储文件',
-      riskNote: '零副作用，不影响已安装软件',
+      description: '程序崩溃时留下的记录文件',
+      riskNote: '删了没有影响',
       defaultSelected: true,
       requiresAdmin: false
     },
@@ -108,8 +109,8 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
       tier: 'safe',
       name: 'Windows 错误报告缓存 (WER)',
       path: path.join(localAppData, 'Microsoft', 'Windows', 'WER'),
-      description: '历史错误上报队列缓存文件',
-      riskNote: '零副作用',
+      description: '排队上报的错误记录',
+      riskNote: '删了没有影响',
       defaultSelected: true,
       requiresAdmin: false
     },
@@ -118,8 +119,8 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
       tier: 'safe',
       name: '系统临时目录 (C:\\Windows\\Temp)',
       path: 'C:\\Windows\\Temp',
-      description: '系统级安装与服务遗留临时文件',
-      riskNote: '安全清理，需管理员权限',
+      description: '安装程序和系统服务留下的临时文件',
+      riskNote: '删了没有影响',
       defaultSelected: false,
       requiresAdmin: true
     },
@@ -128,8 +129,8 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
       tier: 'safe',
       name: 'Windows Update 下载缓存',
       path: 'C:\\Windows\\SoftwareDistribution\\Download',
-      description: '已安装系统更新遗留的安装包缓存',
-      riskNote: '安全清理，需管理员权限',
+      description: '装过的系统更新留下的安装包',
+      riskNote: '删了没有影响',
       defaultSelected: false,
       requiresAdmin: true
     },
@@ -138,8 +139,8 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
       tier: 'protected',
       name: 'Playwright 浏览器内核缓存',
       path: path.join(localAppData, 'ms-playwright'),
-      description: '自动化测试 / 浏览器代理本地内核镜像',
-      riskNote: '清理后下次运行 Playwright 需重新下载 1–1.5 GB',
+      description: 'Playwright 下载的浏览器',
+      riskNote: '清掉后，下次运行要重新下载 1–1.5 GB',
       defaultSelected: false,
       requiresAdmin: false
     },
@@ -148,18 +149,18 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
       tier: 'protected',
       name: 'NuGet 依赖包缓存 (.nuget)',
       path: path.join(userProfile, '.nuget', 'packages'),
-      description: '.NET 项目本地离线依赖包仓库',
-      riskNote: '清理后下次编译 .NET 项目需重新拉取依赖',
+      description: '.NET 项目下载过的依赖包',
+      riskNote: '清掉后，下次编译要重新下载',
       defaultSelected: false,
       requiresAdmin: false
     },
     {
       id: 'dev_uv',
       tier: 'protected',
-      name: 'Python uv 极速安装缓存',
+      name: 'Python uv 缓存',
       path: path.join(localAppData, 'uv', 'cache'),
-      description: 'uv 硬链接加速缓存，创建虚拟环境秒级复用',
-      riskNote: '清理后新建 Python 环境需重新联网下载包',
+      description: 'uv 下载过的 Python 包',
+      riskNote: '清掉后，新建环境要重新下载',
       defaultSelected: false,
       requiresAdmin: false
     },
@@ -168,8 +169,8 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
       tier: 'protected',
       name: 'pip / npm 下载缓存',
       path: path.join(localAppData, 'pip', 'cache'),
-      description: 'Python pip 离线轮子缓存',
-      riskNote: '清理后重装包需联网下载',
+      description: 'pip 和 npm 下载过的包',
+      riskNote: '清掉后，重装要重新下载',
       defaultSelected: false,
       requiresAdmin: false
     },
@@ -178,18 +179,18 @@ export function getCacheCatalog(): CacheCatalogEntry[] {
       tier: 'protected',
       name: 'NVIDIA 着色器缓存 (DXCache)',
       path: path.join(localAppData, 'NVIDIA', 'DXCache'),
-      description: 'RTX 显卡预编译好的 DirectX 着色器',
-      riskNote: '不建议清理：删后重进 3D 游戏会短暂触发着色器编译卡顿',
+      description: '显卡为游戏编译好的着色器',
+      riskNote: '清掉后，游戏第一次进去会卡一阵',
       defaultSelected: false,
       requiresAdmin: false
     },
     {
       id: 'browser_chrome',
       tier: 'protected',
-      name: 'Chrome 静态资源缓存 (不含登录态)',
+      name: 'Chrome 网页缓存',
       path: path.join(localAppData, 'Google', 'Chrome', 'User Data', 'Default', 'Cache'),
-      description: '网页图片与静态脚本缓存（不碰 Cookie/密码）',
-      riskNote: '保留可加快网页加载；仅在空间紧张或网页显示异常时建议清理',
+      description: '网页图片和脚本，Cookie 和密码不动',
+      riskNote: '清掉后，网页第一次打开慢一点',
       defaultSelected: false,
       requiresAdmin: false
     }
@@ -234,6 +235,11 @@ public static class IgProc {
 function Get-ProcRows { $m = @{}; if ([IntPtr]::Size -eq 8) { try { foreach ($r in [IgProc]::Snapshot()) { $m[[int]$r[0]] = $r } } catch {} }; return $m }
 `;
 
+const plainName = (s: string) => s.toLowerCase().replace(/\s+/g, '');
+
+// These run other people's code, so finding one running says nothing about a particular entry.
+const HOST_RE = /\\(svchost|rundll32|regsvr32|dllhost|conhost|cmd|powershell|pwsh|wscript|cscript|mshta|msiexec|explorer)\.exe$/;
+
 /**
  * Memory behind each startup entry, counting every process once. A program started from the Run key,
  * a folder, a task or the Store owns what runs from its folder. A service only owns its own process:
@@ -254,6 +260,7 @@ function attributeMemory(inventory: Inventory, procs: { i: number; p: string; m:
     sum.window ||= proc.w;
     totals.set(key, sum);
   }
+  const running = new Set(procs.map((p) => plainName(p.p.slice(p.p.lastIndexOf('\\') + 1).replace(/\.exe$/i, ''))).filter(Boolean));
   for (const item of inventory.startup) {
     if (item.source === 'service') {
       // Other accounts' processes have no readable path, so go by the pid the service manager reports.
@@ -262,10 +269,23 @@ function attributeMemory(inventory: Inventory, procs: { i: number; p: string; m:
       item.running = Boolean(proc);
       continue;
     }
-    const sum = totals.get(item.programKey);
+    let sum = totals.get(item.programKey);
+    if (!item.programKey) {
+      // Programs in the Windows folder have no folder of their own, so only the exact exe counts.
+      const exe = exeFromCommand(item.command).toLowerCase();
+      if (!/^[a-z]:\\.+\.exe$/.test(exe) || HOST_RE.test(exe)) item.runningUnknown = true;
+      else {
+        const mine = procs.filter((p) => p.p.toLowerCase() === exe);
+        if (mine.length) sum = { mb: mine.reduce((mb, p) => mb + p.m, 0), window: mine.some((p) => p.w) };
+      }
+    }
     item.memMb = Math.round(sum?.mb ?? 0);
     item.running = Boolean(sum);
     item.hasWindow = Boolean(sum?.window);
+    // A launcher starts the program and exits, leaving it running from another folder. Its memory cannot
+    // be credited to this entry, but saying it is not running would be wrong.
+    const names = [item.label, item.name.slice(item.name.lastIndexOf('\\') + 1)];
+    if (!item.running && names.some((n) => running.has(plainName(n)))) item.runningUnknown = true;
   }
 }
 
@@ -460,7 +480,7 @@ Write-Output "===JSON_END==="
   const [res, inventory] = await Promise.all([runPsReadOnly(psScript, 45000), runInventory(managedServices)]);
   const match = res.stdout.match(/===JSON_BEGIN===\s*([\s\S]*?)\s*===JSON_END===/);
   if (!match) {
-    throw new Error(`体检探针未返回有效数据: ${res.stderr || res.stdout.slice(0, 300)}`);
+    throw new Error(`体检没有读到数据: ${res.stderr || res.stdout.slice(0, 300)}`);
   }
 
   const raw = JSON.parse(match[1]) as RawScanJson;
@@ -573,6 +593,7 @@ Write-Output "===JSON_END==="
       iconPath,
       tray: hasTrayIcon(inventory.trayPaths, def.folder, def.processNames),
       blocked,
+      startupEntries: startupEntriesOf(def, inventory.startup),
       isClean: runningCount === 0 && activeServices.length === 0,
       sideEffect: def.sideEffect,
       rollbackHint: def.rollbackHint
@@ -594,9 +615,9 @@ Write-Output "===JSON_END==="
         metricText:
           st.runningCount > 0
             ? `有 ${st.runningCount} 个进程又在运行`
-            : `服务活跃: ${st.activeServices.join(', ')}`,
+            : `服务在运行: ${st.activeServices.join(', ')}`,
         title: `已拦住的程序又在运行：${st.label}`,
-        description: `检测到 ${st.label} 再次运行，可能由系统更新或隐藏计划任务拉起。`,
+        description: `${st.label} 又在运行，可能是系统更新或计划任务启动的。`,
         sideEffect: st.sideEffect,
         rollbackHint: st.rollbackHint,
         requiresAdmin: true,
@@ -619,10 +640,10 @@ Write-Output "===JSON_END==="
         reason: 'handle_leak',
         severity: 'high',
         metricText: `${pm.handles.toLocaleString()} 句柄`,
-        title: `疑似内核句柄泄漏：${pm.name}`,
-        description: `单个进程组句柄数达到 ${pm.handles.toLocaleString()}（阈值 ${cfg.handleLeakThreshold.toLocaleString()}），长期不处理会拖慢系统对象管理器。`,
-        sideEffect: `仅结束当前异常进程 ${pm.name}（若为常驻助手请视情况关闭其自动更新或加入白名单）。`,
-        rollbackHint: '重新打开对应软件即可恢复运行。',
+        title: `占用的系统句柄过多：${pm.name}`,
+        description: `占用了 ${pm.handles.toLocaleString()} 个系统句柄（超过 ${cfg.handleLeakThreshold.toLocaleString()}），时间长了会拖慢电脑。`,
+        sideEffect: `只结束 ${pm.name}。反复出现时，可以关掉它的自动更新，或加入白名单。`,
+        rollbackHint: '重新打开软件即可。',
         requiresAdmin: false,
         actionKind: 'kill_process',
         targetKey: pm.name
@@ -635,13 +656,13 @@ Write-Output "===JSON_END==="
         reason: 'cpu_spike',
         severity: 'medium',
         metricText: `单核 ${pm.confirmPct}%`,
-        title: `后台高 CPU 波动：${pm.name}`,
-        description: `连续两次采样都偏高（单核 ${pm.cpuDeltaPct}% → ${pm.confirmPct}%，内存 ${pm.wsMb} MB），且不在白名单里。`,
+        title: `处理器占用持续偏高：${pm.name}`,
+        description: `连续两次检查都偏高（单核 ${pm.cpuDeltaPct}% → ${pm.confirmPct}%，内存 ${pm.wsMb} MB）。`,
         sideEffect:
           lower === 'wetype_update'
-            ? '仅重启微信输入法更新子进程，不影响打字本体（wetype_server）；根治建议在输入法内关闭自动更新。'
-            : `结束当前高占用进程 ${pm.name}，若为你正在使用的工作程序请直接点击加入白名单。`,
-        rollbackHint: '软件需要时会自动重新拉起或手动打开即可。',
+            ? '只结束微信输入法的更新进程，打字不受影响。可以在输入法设置里关掉自动更新。'
+            : `结束 ${pm.name}。如果你正在用它，请加入白名单。`,
+        rollbackHint: '需要时重新打开即可。',
         requiresAdmin: false,
         actionKind: 'kill_process',
         targetKey: pm.name
@@ -662,7 +683,7 @@ Write-Output "===JSON_END==="
       kind: 'service',
       isRunning: getSvcRunning('amd3dvcacheSvc'),
       runningCount: getSvcRunning('amd3dvcacheSvc') ? 1 : 0,
-      reason: '依赖 Windows 平衡电源计划停靠非 3D 缓存核心',
+      reason: '需要 Windows 平衡电源计划',
       lockedSystem: true
     },
     {
@@ -672,7 +693,7 @@ Write-Output "===JSON_END==="
       kind: 'service',
       isRunning: getSvcRunning('AsusFanControlService'),
       runningCount: getSvcRunning('AsusFanControlService') ? 1 : 0,
-      reason: '保障机箱与水冷散热风扇曲线不退回默认',
+      reason: '控制机箱和水冷风扇转速',
       lockedSystem: true
     },
     {
@@ -682,7 +703,7 @@ Write-Output "===JSON_END==="
       kind: 'process',
       isRunning: getProcCount('GameViewer') > 0 || getSvcRunning('GameViewerService'),
       runningCount: getProcCount('GameViewer'),
-      reason: '用户指定保留，保障随时无人值守远程连入',
+      reason: '你要求保留，用于远程连接这台电脑',
       lockedSystem: false
     },
     {
@@ -693,8 +714,8 @@ Write-Output "===JSON_END==="
       isRunning: getProcCount('NVIDIA Broadcast') > 0,
       runningCount: getProcCount('NVIDIA Broadcast'),
       reason: hardware.hasNvidiaVirtualAudio
-        ? '检测到系统存在活动 NVIDIA 虚拟音频端点，关闭会导致输出静音'
-        : 'AI 降噪与音频路由组件',
+        ? '声音正在从它输出，关掉会没有声音'
+        : '降噪和音频输出',
       lockedSystem: hardware.hasNvidiaVirtualAudio
     },
     {
@@ -704,7 +725,7 @@ Write-Output "===JSON_END==="
       kind: 'process',
       isRunning: getProcCount('RazerAppEngine') > 0,
       runningCount: getProcCount('RazerAppEngine'),
-      reason: '保障鼠标 DPI、回报率与按键映射生效',
+      reason: '鼠标灵敏度和按键设置需要它',
       lockedSystem: false
     },
     {
@@ -714,7 +735,7 @@ Write-Output "===JSON_END==="
       kind: 'process',
       isRunning: getProcCount('wetype_server') > 0,
       runningCount: getProcCount('wetype_server'),
-      reason: '输入法主服务，任何清理都不触碰本体',
+      reason: '输入法本身，不会清理',
       lockedSystem: false
     }
   ];
@@ -733,48 +754,48 @@ Write-Output "===JSON_END==="
   const tunings: TuningItem[] = [
     {
       id: 'pcie_aspm',
-      name: 'PCIe 链接状态电源管理 (ASPM)',
-      description: '关闭交流电下 PCIe 总线省电降速，消除旗舰显卡 / NVMe / 万兆网卡唤醒微卡顿',
+      name: 'PCIe 省电 (ASPM)',
+      description: '显卡、固态硬盘和网卡空闲时不降速，减少唤醒时的卡顿',
       currentValueLabel:
-        hardware.pcieAspmAc === 0 ? '已关闭 (0 · 最优)' : hardware.pcieAspmAc === 1 ? '中等省电 (1)' : '最大省电 (2)',
+        hardware.pcieAspmAc === 0 ? '已关闭' : hardware.pcieAspmAc === 1 ? '中等省电' : '最大省电',
       isOptimized: hardware.pcieAspmAc === 0,
       locked: false,
-      sideEffect: '仅增加约 2–5W 待机功耗，对台式机无负面影响。',
-      rollbackHint: '可在「更改记录」一键恢复为“中等省电 (1)”。',
+      sideEffect: '待机多耗约 2–5W。',
+      rollbackHint: '可在「更改记录」改回“中等省电”。',
       targetValue: 0
     },
     {
       id: 'usb_suspend',
       name: 'USB 选择性暂停',
-      description: '禁止系统在空闲时暂停 USB 集线器供电，消除无线鼠标接收器 / 耳机 / 麦克风休眠卡顿',
-      currentValueLabel: hardware.usbSuspendAc === 0 ? '已禁用 (0 · 最优)' : '已启用 (1)',
+      description: '空闲时不给 USB 断电，减少无线鼠标、耳机和麦克风唤醒时的卡顿',
+      currentValueLabel: hardware.usbSuspendAc === 0 ? '已禁用' : '已启用',
       isOptimized: hardware.usbSuspendAc === 0,
       locked: false,
-      sideEffect: '几乎无额外功耗副作用，外设响应更稳。',
-      rollbackHint: '可在「更改记录」一键恢复为“已启用 (1)”。',
+      sideEffect: '功耗几乎不变。',
+      rollbackHint: '可在「更改记录」改回“已启用”。',
       targetValue: 0
     },
     {
       id: 'fast_startup',
-      name: 'Windows 快速启动 (Hiberboot)',
-      description: '关闭“假关机”内核休眠机制，确保每次点击关机都彻底清空内核句柄与驱动缓存',
-      currentValueLabel: hardware.fastStartup === 0 ? '已关闭 (0 · 真冷关机)' : '已开启 (1 · 假关机)',
+      name: 'Windows 快速启动',
+      description: '关掉后，每次关机都是完整关机，系统和驱动从头启动',
+      currentValueLabel: hardware.fastStartup === 0 ? '已关闭' : '已开启',
       isOptimized: hardware.fastStartup === 0,
       locked: false,
-      sideEffect: 'NVMe 固态下冷启动仅多花 1–2 秒，不影响睡眠/休眠功能。',
-      rollbackHint: '可在「更改记录」将 HiberbootEnabled 恢复为 1。',
+      sideEffect: '开机慢 1–2 秒左右，睡眠和休眠不受影响。',
+      rollbackHint: '可在「更改记录」改回开启。',
       targetValue: 0
     },
     {
       id: 'x3d_balanced_lock',
       name: hardware.isX3DCpu ? 'X3D 平衡电源计划' : 'Windows 平衡电源计划',
       description: hardware.isX3DCpu
-        ? 'X3D 处理器需要“平衡”电源方案，核心调度服务才能正常工作，不要切到“卓越性能”'
-        : '日常使用推荐“平衡”电源方案：需要时全速，空闲时降频省电',
-      currentValueLabel: hardware.isBalancedPlan ? `${hardware.powerSchemeName}（健康锁定）` : `${hardware.powerSchemeName}（建议切回平衡）`,
+        ? 'X3D 处理器要用“平衡”电源计划，不要切到“卓越性能”'
+        : '需要时全速，空闲时降频',
+      currentValueLabel: hardware.isBalancedPlan ? `${hardware.powerSchemeName}` : `${hardware.powerSchemeName}（建议切回平衡）`,
       isOptimized: hardware.isBalancedPlan,
       locked: hardware.isBalancedPlan,
-      sideEffect: '受保护项，保持平衡模式可避免跨 CCD 调度延迟。',
+      sideEffect: '保持平衡计划。',
       rollbackHint: '系统原生默认方案。',
       targetValue: 0
     }
@@ -817,7 +838,7 @@ Write-Output "===JSON_END==="
         id: `disk_${d.name}`,
         severity: 'high',
         title: `硬盘状态异常：${d.name}`,
-        description: `Windows 报告它的健康状态是 ${d.health}。请尽快备份重要文件，并考虑更换硬盘。`
+        description: `Windows 报告它的健康状态是 ${d.health}。先备份重要文件，再考虑换硬盘。`
       });
     }
   }
@@ -826,7 +847,7 @@ Write-Output "===JSON_END==="
       id: 'low_space',
       severity: 'medium',
       title: `C 盘只剩 ${hardware.cFreeGb} GB`,
-      description: '空间太少会影响系统更新和运行速度。可以在「空间清理」里查看哪些文件最占地方。'
+      description: '空间太少会影响系统更新。可以在「空间清理」里看哪些文件最占地方。'
     });
   }
 

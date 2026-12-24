@@ -82,7 +82,6 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
       {report.anomalies.length === 0 ? (
         <Banner
           title="没有异常"
-          sub={`某个程序占用超过 ${config?.handleLeakThreshold.toLocaleString() ?? '15,000'} 个系统句柄，或处理器占用持续高于 ${config?.cpuSpikeThresholdPct ?? 12}% 时，会在这里提醒你。`}
         />
       ) : (
         report.anomalies.map((an) => (
@@ -98,7 +97,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
             <div className="row wrap between">
               <div className="grow min-w-[260px]">
                 <p>{an.description}</p>
-                <p className="sm mut">处理的影响：{an.sideEffect}</p>
+                <p className="sm mut">影响：{an.sideEffect}</p>
               </div>
               <div className="row wrap">
                 {queueButton(anomalyToAction(an), an.actionKind === 'kill_process' ? '结束它（待确认）' : '再次拦住（待确认）', an.title)}
@@ -120,7 +119,6 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
           <section className="tile">
             <div>
               <h2>白名单</h2>
-              <p className="sm mut">这些程序占用高时不再提醒你。</p>
             </div>
             <div className="chips">
               {config.whitelistProcesses.map((w) => (
@@ -156,12 +154,11 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
         <section className="tile">
           <div>
             <h2>可以拦住的后台程序</h2>
-            <p className="sm mut">会自己在后台启动。薄荷条是能空出来的内存。</p>
           </div>
           {openTargets.length + report.apps.length > 0 ? (
             <ul className="list">{[...openTargets, ...report.apps].map(candidate)}</ul>
           ) : (
-            <p className="mut">能拦的都拦住了。</p>
+            <p className="mut">没有可拦的程序。</p>
           )}
           {blocked.length > 0 && (
             <>
@@ -195,7 +192,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
                   {showClean ? <ChevronUp /> : <ChevronDown />}
                 </button>
               )}
-              <p className="sm mut">想恢复，去“更改记录”。</p>
+              <p className="sm mut">在「更改记录」恢复。</p>
             </>
           )}
         </section>
@@ -205,7 +202,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
           <p className="sm">
             {focus.active
               ? `已暂停 ${focus.paused.length} 个进程。结束后它们会全部恢复。`
-              : '打游戏或赶工时，暂时冻结名单里的程序，结束后原样恢复，不会关掉它们。暂停期间这些程序没有响应。'}
+              : '暂停名单里的程序，结束后恢复。暂停期间它们没有响应。'}
           </p>
           {focusList.length > 0 ? (
             <div className="chips">
@@ -235,7 +232,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
         </section>
 
         <section className="tile">
-          <h2>不会动的程序</h2>
+          <h2>受保护的程序</h2>
           <ul className="list">
             {report.protectedItems.map((p) => (
               <li key={p.id}>

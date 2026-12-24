@@ -18,7 +18,7 @@ export const DiffConfirmModal: React.FC<Props> = ({ actions, executing, onCancel
     <Dialog label="处理前确认" onClose={onCancel} locked={executing} width={640}>
       <div>
         <h2>要改这 {actions.length} 项吗？</h2>
-        <p className="sm mut">处理前会先自动备份，之后可以在「{PAGE_LABEL.rollback}」里整次或逐项撤销。</p>
+        <p className="sm mut">处理前自动备份，可在「{PAGE_LABEL.rollback}」撤销。</p>
       </div>
       <div className="body">
         <ul className="items">
@@ -43,7 +43,7 @@ export const DiffConfirmModal: React.FC<Props> = ({ actions, executing, onCancel
         </ul>
       </div>
       <div className="acts">
-        <span className="grow sm mut">{needsAdmin ? 'Windows 会弹出 1 次管理员确认，点“是”即可' : '不需要管理员权限，点击后立即处理'}</span>
+        <span className="grow sm mut">{needsAdmin ? 'Windows 会弹出 1 次管理员确认，点“是”即可' : '不需要管理员权限'}</span>
         <button data-safe className="btn" onClick={onCancel} disabled={executing}>
           先不改
         </button>

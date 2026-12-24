@@ -195,74 +195,74 @@ export interface SealedTargetDef {
 export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
   {
     key: 'asus_framework',
-    label: '华硕 Armoury 软渲染框架与灯效轮询',
+    label: '华硕 Armoury 灯效服务',
     category: '外设套件',
     processNames: ['asus_framework', 'ArmourySocketServer', 'ArmouryHtmlDebugServer', 'ArmourySwAgent', 'AcPowerNotification'],
     serviceNames: ['SONiXDDRService', 'LightingService'],
     serviceMode: 'Manual',
     taskFilters: ['\\ASUS\\ArmourySocketServer', '\\ASUS\\AcPowerNotification', '\\ASUS\\P508PowerAgent_sdk'],
-    sideEffect: '仅停用后台 WebGL 软渲染与内存/主板 RGB 灯效轮询；严格保留主板风扇温控（AsusFanControlService）。',
-    rollbackHint: '可在「更改记录」一键恢复 LightingService / SONiXDDRService 与 \\ASUS\\ 计划任务。'
+    sideEffect: '停用内存和主板的灯效控制，风扇温控不受影响。',
+    rollbackHint: '可在「更改记录」恢复。'
   },
   {
     key: 'asus_adu',
-    label: '华硕 DriverHub (ADU) 驱动推送助手',
+    label: '华硕 DriverHub',
     category: '外设套件',
     processNames: ['ADU', 'ASUS DriverHub'],
     serviceNames: [],
     serviceMode: 'Disabled',
     taskFilters: ['\\ASUS\\AsusDriverHub'],
-    sideEffect: '停止 ADU 后台句柄泄漏与驱动推送，不影响主板风扇曲线与硬件驱动运行。',
-    rollbackHint: '可在「更改记录」重新启用 \\ASUS\\AsusDriverHub 计划任务。'
+    sideEffect: '停止 DriverHub 后台运行和驱动推送，风扇和驱动不受影响。',
+    rollbackHint: '可在「更改记录」恢复。'
   },
   {
     key: 'onedrive',
-    label: 'Microsoft OneDrive 后台驻留与自唤醒',
+    label: 'Microsoft OneDrive',
     category: '系统附带',
     processNames: ['OneDrive', 'OneDrive.Sync.Service', 'FileCoAuth'],
     serviceNames: ['OneDrive Updater Service'],
     serviceMode: 'Manual',
     taskFilters: ['OneDrive*'],
     startupRunNames: ['OneDrive'],
-    sideEffect: '禁止 OneDrive 开机自启与后台静默同步；绝不删除本地 OneDrive 文件夹中的任何数据。',
-    rollbackHint: '可在「更改记录」一键恢复 OneDrive 自启、服务与计划任务。'
+    sideEffect: 'OneDrive 不再开机启动和后台同步，文件夹里的文件不动。',
+    rollbackHint: '可在「更改记录」恢复。'
   },
   {
     key: 'ccleaner',
-    label: 'CCleaner 7 后台监控与隐藏计划任务',
+    label: 'CCleaner 后台监控',
     category: '清理套件',
     processNames: ['CCleaner', 'CCleaner_service'],
     serviceNames: ['CCleaner7'],
     serviceMode: 'Disabled',
     taskFilters: ['\\Piriform\\*'],
-    sideEffect: '保留软件本体与授权，仅禁止后台实时监控与延迟重新启动；需要时仍可手动恢复。',
-    rollbackHint: '可在「更改记录」一键恢复 CCleaner7 服务与 \\Piriform\\ 计划任务。'
+    sideEffect: '软件保留，只关掉后台监控和让它自动重启的任务。',
+    rollbackHint: '可在「更改记录」恢复。'
   },
   {
     key: 'qiyi',
-    label: '爱奇艺后台驻留服务 (QiyiService)',
+    label: '爱奇艺后台服务',
     category: '国内客户端',
     processNames: ['QiyiService'],
     serviceNames: ['QiyiService'],
     serviceMode: 'Manual',
     taskFilters: [],
-    sideEffect: '关闭开机后台驻留服务，手动打开爱奇艺看视频不受影响。',
-    rollbackHint: '可在「更改记录」将 QiyiService 恢复为 Automatic。'
+    sideEffect: '关掉开机运行的服务，手动打开爱奇艺照常使用。',
+    rollbackHint: '可在「更改记录」恢复。'
   },
   {
     key: 'androws',
-    label: 'AndrowsSvr 卸载残留死服务',
+    label: 'AndrowsSvr（已卸载软件留下的服务）',
     category: '系统残留',
     processNames: [],
     serviceNames: ['AndrowsSvr'],
     serviceMode: 'Disabled',
     taskFilters: [],
-    sideEffect: '禁用已卸载应用遗留的无效服务，消除开机系统日志 Event 7000 报错。',
-    rollbackHint: '可在「更改记录」恢复原服务启动类型。'
+    sideEffect: '停用这个无效服务，系统日志里不再报错。',
+    rollbackHint: '可在「更改记录」恢复。'
   },
   {
     key: 'uwp_bloat',
-    label: 'MSTeams / OpenAI.Codex 开机自启与推广任务',
+    label: 'Teams 和 Codex 开机启动',
     category: '非必需自启',
     processNames: ['codex-computer-use', 'ms-teams'],
     serviceNames: [],
@@ -272,7 +272,7 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
       'HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\MSTeams_8wekyb3d8bbwe\\TeamsTfwStartupTask',
       'HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\OpenAI.Codex_2p2nqsd0c76g0\\App'
     ],
-    sideEffect: '改为按需手动打开，不影响客户端正常使用。',
-    rollbackHint: '可在「更改记录」或 Windows“设置→应用→启动”中一键恢复。'
+    sideEffect: '改成用的时候再打开。',
+    rollbackHint: '可在「更改记录」或 Windows 的启动应用设置里恢复。'
   }
 ];

@@ -24,18 +24,6 @@ export const PAGE_LABEL: Record<PageId, string> = {
   settings: '设置'
 };
 
-/** One short sentence per page: what is this for? (shown under the page title and in Ctrl K) */
-export const PAGE_PURPOSE: Record<PageId, string> = {
-  overview: '体检一次，找出慢在哪里，一键处理',
-  toolbox: '想自己动手时，从这里进',
-  services: '看谁在占用电脑，让不需要的程序别再偷偷运行',
-  startup: '决定哪些程序开机时自动启动',
-  temp: '清掉能放心删的垃圾文件，保留能让电脑更快的缓存',
-  tuning: '调整 Windows 自带的省电和休眠设置，让台式机更稳',
-  rollback: '看改过什么；每次修改前都会自动备份，改错了随时撤销',
-  settings: '外观、后台守护和定期清理'
-};
-
 /** Windows asks for administrator approval; we batch these into a single prompt. */
 export const ADMIN_ONE = '需管理员确认 1 次';
 export const ADMIN_NONE = '无需管理员权限';

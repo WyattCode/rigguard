@@ -5,7 +5,7 @@ import { Empty } from './ui';
 export interface CommandEntry {
   id: string;
   label: string;
-  hint: string;
+  hint?: string;
   keywords: string;
   category: '快捷操作' | '页面跳转' | '系统';
   icon: 'clean' | 'scan' | 'home' | 'grid' | 'shield' | 'power' | 'trash' | 'sliders' | 'rollback' | 'gear' | 'folder' | 'quit' | 'theme';
@@ -28,7 +28,7 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
     if (!q) return true;
     return (
       c.label.toLowerCase().includes(q) ||
-      c.hint.toLowerCase().includes(q) ||
+      (c.hint ?? '').toLowerCase().includes(q) ||
       c.keywords.toLowerCase().includes(q)
     );
   });
@@ -90,14 +90,12 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
       <div className="dlg" role="dialog" aria-modal="true" aria-label="搜索功能" onKeyDown={handleKeyDown}>
         <label className="field">
           <Search />
-          <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="想做什么？例如：清理 / 体检 / 撤销 / 深色 / 退出" aria-label="搜索功能" />
+          <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索，例如：清理、撤销、深色" aria-label="搜索功能" />
           <span className="tag">Esc</span>
         </label>
         <div className="body">
           {filtered.length === 0 ? (
-            <Empty icon={<Search />} title="没找到相关功能">
-              <p>换个说法试试。</p>
-            </Empty>
+            <Empty icon={<Search />} title="没找到相关功能" />
           ) : (
             filtered.map((cmd, idx) => (
               <button
@@ -113,7 +111,7 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
                 <span className={idx === activeIdx ? "acct" : "mut"}>{ICONS[cmd.icon]}</span>
                 <span className="grow">
                   <b className="block truncate">{cmd.label}</b>
-                  <span className="block sm mut truncate">{cmd.hint}</span>
+                  {cmd.hint && <span className="block sm mut truncate">{cmd.hint}</span>}
                 </span>
                 <span className="sm mut">{cmd.category}</span>
                 {idx === activeIdx && <CornerDownLeft className="acct" />}

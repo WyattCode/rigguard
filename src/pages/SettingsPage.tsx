@@ -28,11 +28,11 @@ function updateText(u: UpdateState, auto: boolean): string {
 const THEME_ICON: Record<ThemePref, React.ReactNode> = { system: <Monitor />, light: <Sun />, dark: <Moon /> };
 
 /** One setting per line: what it is on the left, the control on the right, always in the same place. */
-const Row: React.FC<{ title: string; desc: React.ReactNode; dim?: boolean; children: React.ReactNode }> = ({ title, desc, dim, children }) => (
+const Row: React.FC<{ title: string; desc?: React.ReactNode; dim?: boolean; children: React.ReactNode }> = ({ title, desc, dim, children }) => (
   <div className="setrow">
     <div className={dim ? 'opacity-60' : undefined}>
       <h3>{title}</h3>
-      <p className="sm mut">{desc}</p>
+      {desc && <p className="sm mut">{desc}</p>}
     </div>
     {children}
   </div>
@@ -41,21 +41,21 @@ const Row: React.FC<{ title: string; desc: React.ReactNode; dim?: boolean; child
 export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme, update, onCheckUpdate, onInstallUpdate, onUnignore }) => {
   if (!config) return null;
   const rows: { key: 'guardEnabled' | 'launchAtLogin' | 'autoCleanWeekly'; title: string; desc: string; disabled?: boolean }[] = [
-    { key: 'guardEnabled', title: '后台守护', desc: '关窗后留在托盘，发现异常时通知你；不打开时关窗即退出。' },
+    { key: 'guardEnabled', title: '后台守护', desc: '关窗后留在托盘，有异常时通知。' },
     {
       key: 'launchAtLogin',
       title: '开机时自动守护',
-      desc: config.guardEnabled ? '登录 Windows 后直接进托盘，不弹窗口。' : '需要先打开后台守护。',
+      desc: config.guardEnabled ? '开机后直接进托盘。' : '需要先打开后台守护。',
       disabled: !config.guardEnabled
     },
-    { key: 'autoCleanWeekly', title: '每周自动清理', desc: '只删临时文件和崩溃记录；错过的下次打开时补做。' }
+    { key: 'autoCleanWeekly', title: '每周自动清理', desc: '只删临时文件和崩溃记录。' }
   ];
 
   return (
     <div className="stack">
       <section className="tile setrows !gap-0">
         <h2>外观</h2>
-        <Row title="主题" desc="默认跟随 Windows 的明暗设置。">
+        <Row title="主题">
           <div className="seg" role="radiogroup" aria-label="外观">
             {THEME_ORDER.map((p) => (
               <button key={p} role="radio" aria-checked={theme === p} onClick={() => onTheme(p)}>
@@ -95,7 +95,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
             )}
           </Row>
         )}
-        <Row title="自动更新" desc="后台下载，退出时安装。只连接 GitHub，不上传任何内容。">
+        <Row title="自动更新" desc="从 GitHub 下载，退出时安装。">
           <Switch on={config.autoUpdate} label="自动更新" onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />
         </Row>
       </section>

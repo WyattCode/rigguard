@@ -68,12 +68,12 @@ export const SpaceAnalysis: React.FC = () => {
       <div className="row wrap">
         <HardDrive />
         <div className="grow min-w-[220px]">
-          <h2>C 盘的空间去哪了</h2>
-          <p className="sm mut">{busy ? '正在计算各个文件夹的大小，大约半分钟。' : '看看哪些文件夹和大文件最占地方。只查看，不删除。'}</p>
+          <h2>C 盘空间占用</h2>
+          <p className="sm mut">{busy ? '正在计算各个文件夹的大小，大约半分钟。' : '只查看，不删除。'}</p>
         </div>
         <button className="btn" onClick={run} disabled={busy}>
           {busy ? <LoaderCircle className="spin" /> : <Search />}
-          {busy ? '正在统计…' : result ? '重新统计' : '查看空间去向'}
+          {busy ? '正在统计…' : result ? '重新统计' : '开始分析'}
         </button>
       </div>
       {result?.partial && <p className="sm mut">文件太多，标“至少”的文件夹只统计了一部分。</p>}

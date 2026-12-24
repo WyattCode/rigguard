@@ -29,7 +29,7 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
 
   return (
     <div className="col">
-      <Banner title={`${list.length} 项设置里，现在调好了 ${tuned} 项`} sub="每一项都写明了代价。拨动开关只是加入待处理，确认后才改。">
+      <Banner title={`已优化 ${tuned} / ${list.length} 项`} sub="拨动开关后，确认了才会改。">
         <span className="pips wide-pips" aria-hidden="true">
           {list.map((t) => (
             <i key={t.id} className={t.isOptimized ? 'hi' : undefined} />
@@ -48,8 +48,8 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
                 <p>{t.description}</p>
                 <p className="sm mut mt-1">现在：{t.currentValueLabel}</p>
               </div>
-              <p className="sm warnt">代价：{t.sideEffect}</p>
-              <p className="sm mut">撤销：{t.locked ? '不需要，这项不会改。' : t.rollbackHint}</p>
+              {!t.locked && <p className="sm warnt">代价：{t.sideEffect}</p>}
+              {!t.locked && <p className="sm mut">撤销：{t.rollbackHint}</p>}
               <div className="row between">
                 {t.locked ? (
                   <span className="tag">
@@ -68,8 +68,8 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
         })}
       </div>
       <section className="tile">
-        <h2>我们不会碰的设置</h2>
-        <p className="sm mut">不改电源计划（保证处理器正常调度）· 不关闭 SysMain 和系统安全隔离 · 不改网卡和网络代理设置。</p>
+        <h2>不会改动的设置</h2>
+        <p className="sm mut">电源计划、SysMain、系统安全隔离、网卡和代理设置。</p>
       </section>
     </div>
   );

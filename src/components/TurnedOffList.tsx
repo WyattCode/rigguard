@@ -18,8 +18,8 @@ export const TurnedOffList: React.FC<Props> = ({ entries, busy, onRecover }) => 
   return (
     <section className="tile">
       <div>
-        <h2>关掉之后，哪个软件不对劲？</h2>
-        <p className="sm mut">{entries.length > 0 ? `现在有 ${entries.length} 样是关着的。找到它点“恢复”，就和以前一样了。` : '现在没有东西是关着的，开机启动和后台程序都是原样。'}</p>
+        <h2>已关闭的项目</h2>
+        <p className="sm mut">{entries.length > 0 ? `${entries.length} 项` : '没有关闭任何项目。'}</p>
       </div>
       {entries.length > 6 && (
         <label className="field">
@@ -44,7 +44,7 @@ export const TurnedOffList: React.FC<Props> = ({ entries, busy, onRecover }) => 
               </button>
             </li>
           ))}
-          {shown.length === 0 && <li className="mut">没有叫这个名字的。iGuard 没有关过它。</li>}
+          {shown.length === 0 && <li className="mut">没找到。iGuard 没有关过这个软件。</li>}
         </ul>
       )}
     </section>

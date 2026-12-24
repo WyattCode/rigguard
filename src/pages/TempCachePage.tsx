@@ -46,10 +46,7 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
             <div className="row wrap">
               <div className="grow min-w-[170px]">
                 <p className="sm">{c.description}</p>
-                <p className={`sm ${c.tier === 'protected' ? 'warnt' : 'mut'}`}>
-                  {c.tier === 'protected' ? '代价：' : ''}
-                  {c.riskNote}
-                </p>
+                {c.tier === 'protected' && <p className="sm warnt">{c.riskNote}</p>}
                 <p className="sm mut">
                   {c.fileCount.toLocaleString()} 个文件{c.requiresAdmin ? '，需管理员确认' : ''}
                 </p>
@@ -73,12 +70,12 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
   return (
     <div className="col">
       <Banner
-        title={none ? '能放心删的已经清干净了' : `可放心清理 ${fmtMb(noUac)}`}
-        sub={`另有 ${fmtMb(total(kept))} 缓存能让软件更快，建议留着。${uac >= 0.05 ? `还有 ${fmtMb(uac)} 需要管理员确认，要单独加入清理。` : ''}`}
+        title={none ? '没有可清理的文件' : `可清理 ${fmtMb(noUac)}`}
+        sub={`建议保留的缓存 ${fmtMb(total(kept))}。${uac >= 0.05 ? `另有 ${fmtMb(uac)} 需要管理员确认。` : ''}`}
         actions={
           <button className="btn pri big" onClick={onDailyClean} disabled={cleaning || none}>
             {cleaning ? <LoaderCircle className="spin" /> : none ? <Check /> : <Trash2 />}
-            {cleaning ? '清理中…' : none ? '已经清干净' : '一键清理'}
+            {cleaning ? '清理中…' : none ? '已经清干净' : '立即清理'}
           </button>
         }
       >
@@ -90,28 +87,25 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
           <div className="legend">
             <span>
               <i className="key khi" />
-              可以放心删
+              可清理
             </span>
             {total(kept) >= 1 && (
               <span>
                 <i className={`key ${tone(0)}`} />
-                建议留着
+                建议保留
               </span>
             )}
           </div>
-          <p className="sm mut">C 盘还剩 {Math.round(report.hardware.cFreeGb)} GB。“一键清理”点了就删过期的临时文件和崩溃记录，删掉的文件不能找回。</p>
+          <p className="sm mut">C 盘还剩 {Math.round(report.hardware.cFreeGb)} GB。“立即清理”会直接删除过期临时文件和崩溃记录，不能找回。</p>
         </div>
       </Banner>
       <div className="tg halves even">
         <section className="tile">
-          <h2>可以放心删</h2>
+          <h2>可清理</h2>
           {rows(safe)}
         </section>
         <section className="tile">
-          <div>
-            <h2>建议保留</h2>
-            <p className="sm mut">清掉后软件会变慢，除非 C 盘快满了。</p>
-          </div>
+          <h2>建议保留</h2>
           {rows(kept)}
         </section>
       </div>

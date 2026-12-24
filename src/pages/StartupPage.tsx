@@ -58,7 +58,7 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
           <p className="sm mut truncate" title={item.command}>
             {STARTUP_SOURCE_LABEL[item.source]}
             {item.requiresAdmin ? '，改它需要管理员确认' : ''}
-            {item.running ? '' : '，现在没在运行'} · {programPath(item.command)}
+            {item.running || item.runningUnknown ? '' : '，现在没在运行'} · {programPath(item.command)}
           </p>
           {item.caution && item.enabled && <p className="sm warnt">{item.caution}</p>}
         </div>
@@ -90,8 +90,8 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
         title={changed ? `处理后开机启动 ${next.length} 个程序` : `现在开机启动 ${boot.length} 个程序`}
         sub={
           changed
-            ? `现在是 ${boot.length} 个。上面一条里薄荷色是将关闭的，下面一条是处理后的样子。`
-            : `运行中的占 ${fmtMb(sum(boot))}，每一段是一个程序；系统服务不计在内。`
+            ? `现在 ${boot.length} 个。上面的薄荷色部分将关闭，下面是处理后。`
+            : `运行中的占 ${fmtMb(sum(boot))}（不含系统服务）`
         }
         actions={
           <label className="field w-[220px]">
@@ -107,23 +107,20 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
       </Banner>
       {items.length === 0 ? (
         <section className="tile">
-          <Empty icon={<Search />} title={`没找到“${query}”`}>
-            <p>换个词试试，可以搜程序名或公司名。</p>
-          </Empty>
+          <Empty icon={<Search />} title={`没找到“${query}”`} />
         </section>
       ) : (
         <div className="tg two-col">
           <section className="tile">
             <div>
               <h2>开机时会启动（{on.length} 项）</h2>
-              <p className="sm mut">一个程序可能占好几项。关掉开关不会卸载程序。</p>
+              <p className="sm mut">关闭不会卸载软件。</p>
             </div>
             {on.length ? <ul className="list">{on.map(row)}</ul> : <p className="mut">没有符合的项目。</p>}
           </section>
           <section className="tile">
             <div>
               <h2>已经关掉的（{off.length} 项）</h2>
-              <p className="sm mut">打开开关就能恢复开机启动。</p>
             </div>
             {off.length ? (
               <ul className="list">{off.map(row)}</ul>

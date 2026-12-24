@@ -28,7 +28,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
   return (
     <section className="tile">
       <div className="row between wrap">
-        <h2>谁占得最多</h2>
+        <h2>占用排行</h2>
         <div className="seg" role="group" aria-label="排序方式">
           {(Object.keys(METRIC) as By[]).map((k) => (
             <button key={k} onClick={() => setBy(k)} aria-pressed={by === k}>
@@ -37,10 +37,8 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
           ))}
         </div>
       </div>
-      <p className="sm">
-        {sorted[0] ? `现在${METRIC[by]}用得最多的是 ${sorted[0].label}（${show(sorted[0], by)}）。` : '没有正在运行的程序。'}
-        {by === 'ioMbps' ? '这是体检那几秒里读写文件的速度，含硬盘缓存。' : ''}
-      </p>
+      {!sorted[0] && <p className="sm mut">没有正在运行的程序。</p>}
+      {by === 'ioMbps' && <p className="sm mut">体检那几秒的读写速度，含缓存。</p>}
       <ul className="list rank">
         {rows.map((p) => {
           const action = killToAction(p);

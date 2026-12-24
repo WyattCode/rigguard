@@ -29,6 +29,9 @@ export interface PlanProgram {
   name: string;
   memMb: number;
   running: boolean;
+  /** Startup programs folded into this row, on top of programKey. */
+  startKeys?: string[];
+  runningUnknown?: boolean;
   hasWindow: boolean;
   /** Lower-case program folder, shared between the startup and background views of one program. */
   programKey: string;
@@ -110,7 +113,7 @@ export function bootPrograms(report: SystemScanReport): BootProgram[] {
 }
 
 const trayNote = (tray: boolean | undefined) =>
-  tray === false ? undefined : tray ? '有托盘图标，你可能在用，默认不勾选' : '分不清你是否在用，默认不勾选';
+  tray === false ? undefined : tray ? '有托盘图标，可能在用' : '不确定你是否在用';
 
 /** The programs the check would block: running unseen, coming back by themselves, safe to stop. */
 function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
@@ -142,7 +145,7 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       hasWindow: t.hasWindow,
       programKey: `builtin:${t.key}`,
       iconPath: t.iconPath,
-      note: back ? (t.hasWindow ? '你拦住过它，现在它开着窗口，默认不勾选' : '你拦住过它，现在又跑起来了') : trayNote(t.tray),
+      note: back ? (t.hasWindow ? '拦住过，现在开着窗口' : '拦住过，现在又在运行') : trayNote(t.tray),
       optional: back ? t.hasWindow : t.tray !== false,
       actions: [back ? anomalyToAction(back) : blockToAction(t)]
     });
@@ -162,17 +165,15 @@ export const NO_PREFS: Prefs = { kept: new Set(), ignored: new Set() };
 
 /**
  * Built-in programs are known by name, their startup entries by install folder. This ties the two
- * together, so that what the user decided about one holds for the other.
+ * together: they are listed once, and what the user decided about one holds for the other.
  */
 function aliasesOf(report: SystemScanReport): Map<string, Set<string>> {
   const aliases = new Map<string, Set<string>>();
   const link = (a: string, b: string) => aliases.set(a, (aliases.get(a) ?? new Set<string>()).add(b));
   for (const t of report.sealedTargets) {
-    // 64-bit builds usually add "64" to the name, as CCleaner64.exe does.
-    const exes = t.processNames.map((n) => n.toLowerCase()).flatMap((n) => [`\\${n}.exe`, `\\${n}64.exe`]);
+    const own = new Set((t.startupEntries ?? []).map((e) => e.id));
     for (const s of report.startup) {
-      const command = s.command.toLowerCase();
-      if (!exes.some((e) => command.includes(e))) continue;
+      if (!own.has(s.id)) continue;
       link(`builtin:${t.key}`, keyOf(s));
       link(keyOf(s), `builtin:${t.key}`);
     }
@@ -184,25 +185,50 @@ const honour = (list: PlanProgram[], prefs: Prefs, aliases: Map<string, Set<stri
   list
     .map((p) => ({ ...p, keys: [p.programKey, ...(aliases.get(p.programKey) ?? [])] }))
     .filter((p) => !p.keys.some((k) => prefs.ignored.has(k)))
-    .map((p) => (p.keys.some((k) => prefs.kept.has(k)) ? { ...p, optional: true, note: '你上次保留了它，默认不勾选' } : p));
+    .map((p) => (p.keys.some((k) => prefs.kept.has(k)) ? { ...p, optional: true, note: '你上次保留了它' } : p));
+
+/** One protected, driver or must-keep entry vetoes the whole program. */
+const vetoed = (items: StartupItem[]) => items.some((i) => i.locked || i.caution || shouldKeep(i.label, i.name, i.publisher, i.command));
+
+/**
+ * A program offered for blocking takes its own startup entries along, so it is not listed a second
+ * time under startup. Entries the block does not reach are switched off next to it.
+ */
+function absorbStartup(background: PlanProgram[], programs: Map<string, StartupItem[]>, report: SystemScanReport, aliases: Map<string, Set<string>>) {
+  const taken = new Set(background.map((b) => b.programKey));
+  for (const b of background) {
+    const target = report.sealedTargets.find((t) => `builtin:${t.key}` === b.programKey);
+    if (!target) continue;
+    const covered = new Set((target.startupEntries ?? []).filter((e) => e.covered).map((e) => e.id));
+    for (const key of aliases.get(b.programKey) ?? []) {
+      const items = programs.get(key);
+      if (!items || taken.has(key) || vetoed(items)) continue;
+      taken.add(key);
+      b.startKeys = [...(b.startKeys ?? []), key];
+      b.actions = [...b.actions, ...items.filter((i) => !covered.has(i.id)).map(startupToAction)];
+    }
+  }
+  return taken;
+}
 
 export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Diagnosis {
   const hw = report.hardware;
   const programs = startPrograms(report.startup);
   const background = backgroundPrograms(report);
-  const blockedKeys = new Set(background.map((b) => b.programKey));
+  const aliases = aliasesOf(report);
+  const blockedKeys = absorbStartup(background, programs, report, aliases);
 
   const startup: PlanProgram[] = [];
   for (const [key, items] of programs) {
     if (blockedKeys.has(key)) continue;
-    // One protected, driver or must-keep entry vetoes the whole program.
-    if (items.some((i) => i.locked || i.caution || shouldKeep(i.label, i.name, i.publisher, i.command))) continue;
+    if (vetoed(items)) continue;
     const first = items[0];
     startup.push({
       id: `boot:${key}`,
       name: first.label,
       memMb: Math.max(...items.map((i) => i.memMb)),
       running: items.some((i) => i.running),
+      runningUnknown: items.every((i) => i.runningUnknown),
       hasWindow: items.some((i) => i.hasWindow),
       programKey: key,
       iconPath: first.iconPath,
@@ -232,7 +258,6 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     });
 
   // The memory figures below still count every program: ignoring one does not make it lighter.
-  const aliases = aliasesOf(report);
   const shownRunaway = honour(runaway, prefs, aliases);
   const shownBackground = honour(background, prefs, aliases);
   const shownStartup = honour(startup, prefs, aliases);
@@ -288,62 +313,62 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     sub = disk.description;
   } else if (shownRunaway.length > 0) {
     cause = 'runaway';
-    headline = shownRunaway.length === 1 ? `${shownRunaway[0].name} 一直在占着电脑` : `有 ${shownRunaway.length} 个程序占用一直偏高`;
-    sub = '结束会丢掉没保存的内容，所以没有替你勾选。确认不用了，点「看明细」勾上。';
+    headline = shownRunaway.length === 1 ? `${shownRunaway[0].name} 占用一直偏高` : `有 ${shownRunaway.length} 个程序占用一直偏高`;
+    sub = '结束会丢掉没保存的内容，默认没有勾选。';
   } else if (total > 0 && free / total < 0.15) {
     cause = 'memory';
     headline = '内存快用满了';
-    sub = `${Math.round(hw.totalRamGb)} GB 内存只剩 ${gb(free)} 可用，切换程序会发卡。`;
+    sub = `${Math.round(hw.totalRamGb)} GB 内存只剩 ${gb(free)} 可用。`;
   } else if (lowSpace) {
     cause = 'space';
     headline = `C 盘快满了，只剩 ${Math.round(hw.cFreeGb)} GB`;
-    sub = '系统更新和软件缓存都要用 C 盘，太满会拖慢电脑。';
+    sub = 'C 盘太满会影响系统更新和运行速度。';
   } else if (suggestions >= 3 && startCount >= 3) {
     cause = 'startup';
     // Only claim they are a burden when the memory they hold says so.
     const heavy = [...sureStartup, ...sure].reduce((a, p) => a + p.memMb, 0) >= 500;
-    headline = `开机时有 ${startCount} 个程序${heavy ? '抢着启动' : '自动启动'}`;
+    headline = `开机时有 ${startCount} 个程序自动启动`;
     sub = heavy
-      ? '这是现在最值得处理的一项。开机后它们大多不退出，一直占着内存。'
-      : `其中 ${suggestions} 个不必开机就启动。内存现在还够用，关掉它们主要是让开机少等一些。`;
+      ? '它们开机后一直占着内存。'
+      : `其中 ${suggestions} 个不必开机启动。`;
   } else if (sure.length > 0) {
     cause = 'background';
     headline = `有 ${sure.length} 个程序一直在后台运行`;
-    sub = '你没有打开它们，它们也在占内存。';
+    sub = '它们没有打开窗口，一直占着内存。';
   } else if (sureStartup.length > 0) {
     cause = 'fewStartup';
     headline = `有 ${sureStartup.length} 个程序不必开机就启动`;
-    sub = '关掉之后，要用时照常打开就行。';
+    sub = '软件不卸载，要用时手动打开。';
   } else if (shownBackground.length > 0) {
     cause = 'background';
-    headline = `有 ${shownBackground.length} 个程序在后台运行，用不用由你定`;
-    sub = '没有替你勾选。用不着的，点「看明细」勾上就能拦住。';
+    headline = `有 ${shownBackground.length} 个程序在后台运行`;
+    sub = '默认没有勾选。';
   } else if (shownStartup.length > 0) {
     cause = 'fewStartup';
-    headline = `有 ${shownStartup.length} 个开机启动，关不关由你定`;
-    sub = '没有替你勾选。用不着的，点「看明细」勾上就能关掉。';
+    headline = `有 ${shownStartup.length} 个开机启动项`;
+    sub = '默认没有勾选。';
   } else {
     cause = 'none';
     // Saying nothing was found would be untrue while some are being left out on request.
     headline = hidden > 0 ? '没有别的需要处理的' : '没有发现拖慢电脑的东西';
-    sub = hidden > 0 ? `你选了「别再建议」的 ${hidden} 个程序没有算在里面。` : '现在不需要做任何事。';
+    sub = hidden > 0 ? `你选了「别再建议」的 ${hidden} 个程序没有算在里面。` : '';
   }
 
   const advice: Advice[] = [];
   if (hw.uptimeHours >= 24 * 7) {
-    advice.push({ id: 'restart', text: `已经 ${Math.floor(hw.uptimeHours / 24)} 天没有重启。重启一次能清掉越积越多的占用。`, button: '现在重启' });
+    advice.push({ id: 'restart', text: `已经 ${Math.floor(hw.uptimeHours / 24)} 天没有重启。`, button: '现在重启' });
   }
   if (hw.totalRamGb <= 8.5 && total > 0 && free / total < 0.35) {
-    advice.push({ id: 'ram', text: `这台电脑只有 ${Math.round(hw.totalRamGb)} GB 内存，网页开得多还是会吃紧。加一条内存比任何软件都管用。` });
+    advice.push({ id: 'ram', text: `这台电脑只有 ${Math.round(hw.totalRamGb)} GB 内存，网页开多了会吃紧，加内存最管用。` });
   }
   if (report.disks.some((d) => d.system && d.mediaType === 'HDD')) {
-    advice.push({ id: 'ssd', text: 'Windows 装在机械硬盘上。换成固态硬盘，是这台电脑提速最明显的办法。' });
+    advice.push({ id: 'ssd', text: 'Windows 装在机械硬盘上，换固态硬盘提速最明显。' });
   }
   if (hw.powerSchemeGuid === POWER_SAVER) {
-    advice.push({ id: 'power', text: '电脑现在是节能模式，性能被压低了。', button: '打开电源设置' });
+    advice.push({ id: 'power', text: '电脑现在是节能模式。', button: '打开电源设置' });
   }
   if (hw.totalRamGb <= 8.5 && hw.animationsOn) {
-    advice.push({ id: 'animations', text: '关掉 Windows 的动画效果，老电脑操作起来更跟手。', button: '打开动画设置' });
+    advice.push({ id: 'animations', text: '关掉 Windows 动画效果，老电脑操作会快一些。', button: '打开动画设置' });
   }
 
   return {
@@ -367,11 +392,14 @@ export type Choices = Record<string, boolean>;
 
 export const isTicked = (p: PlanProgram, choices: Choices) => choices[p.id] ?? !p.optional;
 
+/** Every startup program that dealing with this row switches off. */
+export const startKeysOf = (p: PlanProgram) => [p.programKey, ...(p.startKeys ?? [])];
+
 /** What the ticked programs add up to, for the "after" panel and the button. */
 export function planOf(d: Diagnosis, choices: Choices, clean: boolean) {
   const chosen = d.groups.map((g) => ({ kind: g.kind, programs: g.programs.filter((p) => isTicked(p, choices)) })).filter((g) => g.programs.length > 0);
   const programs = chosen.flatMap((g) => g.programs.map((p) => ({ ...p, kind: g.kind })));
-  const stopping = new Set(programs.filter((p) => p.kind !== 'runaway').map((p) => p.programKey));
+  const stopping = new Set(programs.filter((p) => p.kind !== 'runaway').flatMap(startKeysOf));
   return {
     groups: chosen,
     actions: [...programs.flatMap((p) => p.actions), ...(clean ? d.cleanActions : [])],
@@ -418,14 +446,19 @@ export function outcomeOf(groups: PlanGroup[], before: SystemScanReport, after: 
       } else if (kind === 'background') {
         const key = String(program.actions[0]?.payload.targetKey);
         const target = after.sealedTargets.find((t) => t.key === key);
+        const extra = program.actions.filter((a) => a.kind === 'set_startup' && stillOn.has(String(a.payload.startupId)));
+        out.failed.push(...extra.map((a) => a.id));
+        // Entries the block was meant to switch off by itself have no action of their own, so look at them too.
+        const left = after.startup.filter((s) => s.enabled && s.source !== 'service' && program.startKeys?.includes(keyOf(s)));
         // Blocking it again only counts if it actually stopped.
         const again = before.sealedTargets.some((t) => t.key === key && t.blocked);
         if (!target?.blocked || (again && !target.isClean)) {
           missed(again ? '还在运行' : '没有改成');
           out.failed.push(...program.actions.map((a) => a.id));
         } else {
-          done(target.isClean ? '拦住后台运行' : '已经拦住，但现在还有进程在运行');
-          out.off.add(program.programKey);
+          done(left.length > 0 ? '拦住了后台运行，开机启动没有全部关掉' : target.isClean ? '拦住后台运行' : '已经拦住，但现在还有进程在运行');
+          // With a startup entry still on, only the block itself counts.
+          for (const k of left.length > 0 ? [program.programKey] : startKeysOf(program)) out.off.add(k);
         }
       } else if (running.has(String(program.actions[0]?.payload.processName).toLowerCase())) {
         missed('还在运行');

@@ -484,8 +484,8 @@ function defineAppTarget(app: BackgroundApp, startup: StartupItem[]): void {
     folder: app.folder,
     startupRefs,
     startupPrevHex,
-    sideEffect: `结束 ${app.label} 的后台进程，并关掉它的开机自启、服务和计划任务；不会卸载软件，需要时仍可手动打开。`,
-    rollbackHint: '可在「更改记录」一键恢复它的服务、计划任务和开机自启。'
+    sideEffect: `结束 ${app.label} 的后台进程，关掉它的开机启动、服务和计划任务；软件不卸载。`,
+    rollbackHint: '可在「更改记录」恢复。'
   };
   saveCustomTarget(def);
 }
@@ -558,7 +558,7 @@ export async function executeActionPlan(
   };
   const snapJsonPath = path.join(snapDir, 'snapshot.json');
   fs.writeFileSync(snapJsonPath, JSON.stringify(record, null, 2), 'utf8');
-  logs.push(`已生成回滚快照: ${snapJsonPath}`);
+  logs.push(`已备份: ${snapJsonPath}`);
 
   onStep('user');
   // 2. Execute non-admin actions first (Zero UAC)
@@ -575,7 +575,7 @@ export async function executeActionPlan(
       if (!entry) continue;
       if (!entry.requiresAdmin) {
         const res = cleanUserCacheById(cacheId);
-        logs.push(`[安全清理] ${entry.name}: 删除 ${res.deletedFiles} 个文件，释放 ${res.freedMb} MB`);
+        logs.push(`[清理] ${entry.name}: 删除 ${res.deletedFiles} 个文件，释放 ${res.freedMb} MB`);
       } else {
         adminCleanSnippets.push(buildAdminCleanSnippet(entry));
       }
@@ -598,9 +598,9 @@ try {
 }`);
         const km = killRes.stdout.match(/RG_KILL=(\w+)(?::\s*(.*))?/);
         if (km && km[1] === 'stopped') {
-          logs.push(`[进程治理] 已结束 ${pname}`);
+          logs.push(`[进程] 已结束 ${pname}`);
         } else if (km && km[1] === 'not_found') {
-          logs.push(`[进程治理] ${pname} 当前未在运行，无需结束`);
+          logs.push(`[进程] ${pname} 当前未在运行，无需结束`);
         } else {
           logs.push(`>>> Error 结束 ${pname} 失败${km?.[2]?.trim() ? `：${km[2].trim()}` : ''}`);
         }
@@ -788,6 +788,6 @@ export async function rollbackSnapshot(snapshotId: string, actionIds?: string[])
   return {
     success,
     snapshotId,
-    logs: targetItems.map((t) => `已回滚: ${t.title}`)
+    logs: targetItems.map((t) => `已撤销: ${t.title}`)
   };
 }

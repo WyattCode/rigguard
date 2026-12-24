@@ -282,13 +282,8 @@ svg.lucide {
   font-size: 20px;
   flex: none;
 }
-.head p {
-  color: rgb(var(--c-mute));
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.head-in > .btn {
+  margin-left: auto;
 }
 .view {
   flex: 1;
@@ -607,6 +602,19 @@ svg.lucide {
   gap: var(--gap);
 }
 .stats .tile {
+  gap: 8px;
+}
+.stats.one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tile.hwline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px 40px;
+}
+.hwline p {
+  display: flex;
+  align-items: baseline;
   gap: 8px;
 }
 .stats p.sm {

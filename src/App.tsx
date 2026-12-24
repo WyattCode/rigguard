@@ -13,7 +13,7 @@ import { DiffConfirmModal } from './components/DiffConfirmModal';
 import { CommandPalette, CommandEntry } from './components/CommandPalette';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { useTheme, THEME_LABEL, THEME_ORDER } from './theme';
-import { PAGE_LABEL, PAGE_PURPOSE, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
+import { PAGE_LABEL, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
 import { bootPrograms, diagnose, outcomeOf, planOf, NO_PREFS, type Choices, type PlanProgram, type Prefs } from './lib/diagnose';
 import { turnedOff, type TurnedOff } from './lib/turnedOff';
 import type { UpdateState } from '../electron/engine/types';
@@ -151,7 +151,7 @@ export default function App() {
       showToast(res.success ? 'success' : 'error', res.message);
       await runScan();
     } catch (e) {
-      showToast('error', `一键清理失败：${e instanceof Error ? e.message : String(e)}`);
+      showToast('error', `清理失败：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setDailyCleaning(false);
     }
@@ -177,7 +177,7 @@ export default function App() {
       const userLevel = list.some((a) => !a.requiresAdmin);
       const changed = res.success || (Boolean(res.snapshotId) && (!res.uacCancelled || userLevel));
       if (res.success) {
-        showToast('success', `已完成 ${list.length} 项更改，处理前已自动备份，可在「${PAGE_LABEL.rollback}」里撤销。正在重新体检…`);
+        showToast('success', `改好了 ${list.length} 项，可在「${PAGE_LABEL.rollback}」撤销。正在重新体检…`);
       } else {
         const rest = res.uacCancelled && userLevel ? '其余不需要管理员权限的项目已经处理好。' : '';
         showToast('error', `${res.error || '没有处理完'}${rest}`);
@@ -222,7 +222,7 @@ export default function App() {
           showToast('error', res.error || `「${entry.name}」没有恢复成功`);
           break;
         }
-        if (ref === entry.refs[entry.refs.length - 1]) showToast('success', `已恢复「${entry.name}」。要现在就用它，手动打开一次。以后体检不会再替你勾选它。`);
+        if (ref === entry.refs[entry.refs.length - 1]) showToast('success', `已恢复「${entry.name}」。现在要用的话，手动打开一次。`);
       } catch (e) {
         showToast('error', `恢复失败：${e instanceof Error ? e.message : String(e)}`);
         break;
@@ -367,8 +367,8 @@ export default function App() {
     () => [
       {
         id: 'cmd_daily',
-        label: '一键清理临时文件',
-        hint: '清掉过期临时文件和崩溃记录，不动开发和显卡缓存',
+        label: '清理临时文件',
+        hint: '只删过期临时文件和崩溃记录',
         keywords: 'clean temp daily 清理 日清 临时 垃圾',
         category: '快捷操作',
         icon: 'clean',
@@ -377,7 +377,7 @@ export default function App() {
       {
         id: 'cmd_scan',
         label: '重新体检',
-        hint: '约 10 秒，只看不改',
+        hint: '只检查，不改动',
         keywords: 'scan refresh 体检 检查 刷新 扫描 句柄',
         category: '快捷操作',
         icon: 'scan',
@@ -389,7 +389,6 @@ export default function App() {
       {
         id: 'cmd_nav_overview',
         label: `前往：${PAGE_LABEL.overview}`,
-        hint: PAGE_PURPOSE.overview,
         keywords: 'overview home 总览 概览 首页',
         category: '页面跳转',
         icon: 'home',
@@ -398,7 +397,6 @@ export default function App() {
       {
         id: 'cmd_nav_toolbox',
         label: `前往：${PAGE_LABEL.toolbox}`,
-        hint: PAGE_PURPOSE.toolbox,
         keywords: 'toolbox tools 工具 工具箱',
         category: '页面跳转',
         icon: 'grid',
@@ -407,7 +405,6 @@ export default function App() {
       {
         id: 'cmd_nav_services',
         label: `前往：${PAGE_LABEL.services}`,
-        hint: PAGE_PURPOSE.services,
         keywords: 'services process adu asus onedrive ccleaner 进程 服务 封印 白名单 后台 后台程序 偷跑 占用',
         category: '页面跳转',
         icon: 'shield',
@@ -416,7 +413,6 @@ export default function App() {
       {
         id: 'cmd_nav_startup',
         label: `前往：${PAGE_LABEL.startup}`,
-        hint: PAGE_PURPOSE.startup,
         keywords: 'startup autorun boot 开机 启动 自启 自启动 开机启动',
         category: '页面跳转',
         icon: 'power',
@@ -425,7 +421,6 @@ export default function App() {
       {
         id: 'cmd_nav_temp',
         label: `前往：${PAGE_LABEL.temp}`,
-        hint: PAGE_PURPOSE.temp,
         keywords: 'cache temp storage 缓存 磁盘 空间 空间清理 清理空间 临时 垃圾 清理',
         category: '页面跳转',
         icon: 'trash',
@@ -434,7 +429,6 @@ export default function App() {
       {
         id: 'cmd_nav_tuning',
         label: `前往：${PAGE_LABEL.tuning}`,
-        hint: PAGE_PURPOSE.tuning,
         keywords: 'tuning power aspm usb fastboot 调优 优化 性能优化 系统性能设置 护栏 开关 电源 休眠 设置',
         category: '页面跳转',
         icon: 'sliders',
@@ -443,7 +437,6 @@ export default function App() {
       {
         id: 'cmd_nav_rollback',
         label: `前往：${PAGE_LABEL.rollback}`,
-        hint: PAGE_PURPOSE.rollback,
         keywords: 'rollback snapshot undo 回滚 还原 快照 备份 撤销 撤销更改 更改记录 记录',
         category: '页面跳转',
         icon: 'rollback',
@@ -452,7 +445,6 @@ export default function App() {
       {
         id: 'cmd_nav_settings',
         label: `前往：${PAGE_LABEL.settings}`,
-        hint: PAGE_PURPOSE.settings,
         keywords: 'settings guard tray schedule 设置 守护 托盘 定期 自动清理',
         category: '页面跳转',
         icon: 'gear',
@@ -461,7 +453,6 @@ export default function App() {
       ...THEME_ORDER.map<CommandEntry>((p) => ({
         id: `cmd_theme_${p}`,
         label: `外观：${THEME_LABEL[p]}`,
-        hint: p === 'system' ? '明暗随 Windows 设置自动切换（默认）' : `固定使用${THEME_LABEL[p]}主题`,
         keywords: 'theme dark light system appearance 主题 外观 深色 浅色 夜间 白天 黑夜 跟随系统',
         category: '系统',
         icon: 'theme',
@@ -470,7 +461,6 @@ export default function App() {
       {
         id: 'cmd_open_snap',
         label: '打开备份文件夹',
-        hint: '每次修改前的自动备份都存放在这里',
         keywords: 'folder snapshots dir 快照目录 备份 文件夹',
         category: '系统',
         icon: 'folder',
@@ -479,7 +469,7 @@ export default function App() {
       {
         id: 'cmd_quit',
         label: '退出 iGuard',
-        hint: '完全关闭，包括托盘里的后台守护',
+        hint: '后台守护也会一起关闭',
         keywords: 'quit exit close 退出 关闭',
         category: '系统',
         icon: 'quit',
@@ -551,7 +541,6 @@ export default function App() {
           <header className="head">
             <div className="head-in">
             <h1>{PAGE_LABEL[page]}</h1>
-            <p>{PAGE_PURPOSE[page]}</p>
             {page === 'rollback' && (
               <button className="btn" onClick={() => window.iguard.openSnapshotsDir()}>
                 <FolderOpen />

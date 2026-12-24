@@ -24,7 +24,7 @@ export const ToolboxPage: React.FC<Props> = ({ report, onOpen }) => {
       </span>
       <span>
         <span className="num stat">{report ? stat : '正在读取…'}</span>
-        <span className="sm mut">{report ? note : '只读取，不改动'}</span>
+        <span className="sm mut">{report ? note : ''}</span>
       </span>
       {viz && <span className="viz">{viz}</span>}
     </button>
@@ -56,22 +56,22 @@ export const ToolboxPage: React.FC<Props> = ({ report, onOpen }) => {
       {tool(
         'startup',
         <Power />,
-        `${boot.length} 个开着`,
-        bootMb >= 1 ? `运行中的占 ${fmtMb(bootMb)} 内存，每一段是一个程序` : '不含系统服务',
+        `${boot.length} 个已开启`,
+        bootMb >= 1 ? `运行中的占 ${fmtMb(bootMb)} 内存` : '不含系统服务',
         <Strip parts={boot.map((p) => ({ key: p.key, name: p.name, value: p.mb }))} max={bootMb || 1} label="开机启动程序占用的内存" />
       )}
       {tool(
         'temp',
         <Trash2 />,
         `可清 ${fmtMb(safeMb)}`,
-        safeMb < 1 ? '能放心删的已经清干净了' : '薄荷色部分删了没有影响，灰色建议留着',
+        safeMb < 1 ? '没有可清理的文件' : '灰色部分建议保留',
         <SegBar label="缓存文件构成" parts={caches.map((c) => ({ key: c.id, value: c.sizeMb, tone: c.tier === 'safe' ? 'khi' : 'k3' }))} />
       )}
       {tool(
         'tuning',
         <SlidersHorizontal />,
-        `${tuned}/${tunings.length} 已调好`,
-        'Windows 自带的省电和休眠设置',
+        `已优化 ${tuned} / ${tunings.length} 项`,
+        '省电和休眠设置',
         <span className="pips" aria-hidden="true">
           {tunings.map((t) => (
             <i key={t.id} className={t.isOptimized ? 'hi' : undefined} />

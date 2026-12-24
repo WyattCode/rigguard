@@ -118,8 +118,8 @@ export function runSafeDailyClean(): DailyCleanResult {
     remainingTempMb,
     message:
       totalFiles > 0
-        ? `已安全清理 ${totalFiles} 个过期临时/转储文件，释放 ${freedMb} MB（%TEMP% 剩余 ${remainingTempMb} MB）`
-        : `临时目录已经很干净，无需清理（%TEMP% 当前 ${remainingTempMb} MB）`
+        ? `清理了 ${totalFiles} 个临时文件，释放 ${freedMb} MB（%TEMP% 剩余 ${remainingTempMb} MB）`
+        : `临时目录里没有可清理的文件（%TEMP% 现有 ${remainingTempMb} MB）`
   };
 }
 

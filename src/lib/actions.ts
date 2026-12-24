@@ -44,7 +44,7 @@ export function cacheToAction(c: CacheItem): ActionItem {
     kind: 'clean_cache',
     title: `清理 ${c.name} (${c.sizeMb} MB)`,
     impactNote: c.riskNote,
-    rollbackNote: '文件清理不可撤销（不影响软件本体与账号登录态）',
+    rollbackNote: '删掉的文件不能找回。',
     requiresAdmin: c.requiresAdmin,
     payload: { cacheId: c.id }
   };
@@ -58,8 +58,8 @@ export function startupToAction(item: StartupItem): ActionItem {
     title: `${enable ? '开启' : '关闭'}开机启动：${item.label}`,
     impactNote: enable
       ? '下次开机时它会重新自动启动。'
-      : `下次开机不再自动启动；不会卸载软件，需要时手动打开即可。${item.caution ? `注意：${item.caution}。` : ''}`,
-    rollbackNote: '可在「更改记录」恢复原来的开机启动设置。',
+      : `下次开机不再自动启动，软件不卸载。${item.caution ? `注意：${item.caution}。` : ''}`,
+    rollbackNote: '可在「更改记录」恢复。',
     requiresAdmin: item.requiresAdmin,
     payload: { startupId: item.id, enable }
   };
@@ -71,7 +71,7 @@ export function killToAction(p: ProcessRow): ActionItem {
     kind: 'kill_process',
     title: `结束程序：${p.label}`,
     impactNote: `结束 ${p.count} 个 ${p.name} 进程，没保存的内容会丢失。`,
-    rollbackNote: '需要时重新打开软件即可。',
+    rollbackNote: '重新打开软件即可。',
     requiresAdmin: false,
     payload: { processName: p.name }
   };
@@ -85,9 +85,9 @@ export function blockToAction(target: BackgroundApp | SealedTargetStatus): Actio
     kind: 'seal_target',
     title: `禁止后台运行：${target.label}`,
     impactNote: isApp
-      ? `结束它的后台进程，并关掉它的开机自启、服务和计划任务；不会卸载软件。${target.caution ? `注意：${target.caution}。` : ''}`
+      ? `结束它的后台进程，关掉它的开机启动、服务和计划任务；软件不卸载。${target.caution ? `注意：${target.caution}。` : ''}`
       : target.sideEffect,
-    rollbackNote: isApp ? '可在「更改记录」一键恢复。' : target.rollbackHint,
+    rollbackNote: isApp ? '可在「更改记录」恢复。' : target.rollbackHint,
     requiresAdmin: true,
     payload: { targetKey: target.key }
   };

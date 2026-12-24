@@ -72,6 +72,8 @@ export interface SealedTargetStatus {
   tray?: boolean;
   /** The user asked for this one to stay off. */
   blocked: boolean;
+  /** Startup entries of the same software; `covered` ones are switched off by blocking it. */
+  startupEntries?: { id: string; covered: boolean }[];
   isClean: boolean;
   sideEffect: string;
   rollbackHint: string;
@@ -154,6 +156,8 @@ export interface StartupItem {
   /** Memory the whole program holds right now, shared by all of its entries. */
   memMb: number;
   running: boolean;
+  /** The command runs through a host such as conhost, so whether it is running cannot be told. */
+  runningUnknown?: boolean;
   hasWindow: boolean;
   /** The program's exe, for its icon. */
   iconPath?: string;

@@ -24,7 +24,7 @@ import {
   Zap
 } from 'lucide-react';
 import type { ExecStep, QuickFacts, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
-import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, type Advice, type BootProgram, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
+import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, startKeysOf, type Advice, type BootProgram, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
 import type { LastSeen, SeenProgram } from '../lib/lastSeen';
 import { describeItems } from '../lib/turnedOff';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
@@ -100,32 +100,57 @@ interface Figure {
   hi?: boolean;
   note: React.ReactNode;
   warn?: boolean;
+  /** Memory and disk: one line of text while all of them are fine. */
+  hardware?: boolean;
 }
 
-const Stats: React.FC<{ items: Figure[] }> = ({ items }) => (
-  <div className="stats">
-    {items.map((f) => (
-      <section key={f.label} className="tile">
-        <h3>{f.label}</h3>
-        <p className="num big-num">
-          {f.value}
-          {f.unit && <small>{f.unit}</small>}
-        </p>
-        <Bar value={f.used} max={f.max} hi={f.hi} />
-        <p className={`sm ${f.warn ? 'warnt' : 'mut'}`}>{f.note}</p>
-      </section>
-    ))}
-  </div>
-);
+const Stats: React.FC<{ items: Figure[] }> = ({ items }) => {
+  const hardware = items.filter((f) => f.hardware);
+  const quiet = hardware.length > 0 && !hardware.some((f) => f.warn);
+  // A figure with nothing to show yet is left out rather than given a whole row.
+  const cards = quiet ? items.filter((f) => !f.hardware && f.value !== '—') : items;
+  return (
+    <>
+      {cards.length > 0 && (
+        <div className={quiet ? 'stats one' : 'stats'}>
+          {cards.map((f) => (
+            <section key={f.label} className="tile">
+              <h3>{f.label}</h3>
+              <p className="num big-num">
+                {f.value}
+                {f.unit && <small>{f.unit}</small>}
+              </p>
+              <Bar value={f.used} max={f.max} hi={f.hi} />
+              <p className={`sm ${f.warn ? 'warnt' : 'mut'}`}>{f.note}</p>
+            </section>
+          ))}
+        </div>
+      )}
+      {quiet && (
+        <section className="tile hwline">
+          {hardware.map((f) => (
+            <p key={f.label}>
+              <span className="mut">{f.label}</span>
+              <b className="num">
+                {f.value} {f.unit}
+              </b>
+              <span className="mut">/ {Math.round(f.max)} {f.unit}</span>
+            </p>
+          ))}
+        </section>
+      )}
+    </>
+  );
+};
 
 const ramFigure = (free: number, total: number): Figure => {
   const fine = total > 0 && free / total > 0.3;
-  return { label: '可用内存', value: free, unit: 'GB', used: Math.max(0, total - free), max: total, warn: !fine, note: `一共 ${Math.round(total)} GB，${fine ? '很够用' : '有点紧'}` };
+  return { hardware: true, label: '可用内存', value: free, unit: 'GB', used: Math.max(0, total - free), max: total, warn: !fine, note: `一共 ${Math.round(total)} GB，${fine ? '很够用' : '有点紧'}` };
 };
 
 const diskFigure = (free: number, total: number): Figure => {
   const fine = free >= 20 && free / total >= 0.08;
-  return { label: 'C 盘剩余', value: Math.round(free), unit: 'GB', used: Math.max(0, total - free), max: total, warn: !fine, note: `一共 ${Math.round(total)} GB，${fine ? '还够用' : '快满了'}` };
+  return { hardware: true, label: 'C 盘剩余', value: Math.round(free), unit: 'GB', used: Math.max(0, total - free), max: total, warn: !fine, note: `一共 ${Math.round(total)} GB，${fine ? '还够用' : '快满了'}` };
 };
 
 const hardwareFigures = (free: number, total: number, cFree: number, cTotal: number): Figure[] => [ramFigure(free, total), ...(cTotal > 0 ? [diskFigure(cFree, cTotal)] : [])];
@@ -151,7 +176,7 @@ const BootTile: React.FC<{ programs: SeenProgram[]; when: string; onOpen: Props[
         </div>
       )}
       <p className="sm mut">
-        {shown.length === 0 ? `${programs.length} 个程序当时都没占内存。` : rest > 0 ? `另外 ${rest} 个占得更少或没在运行。` : ''}
+        {shown.length === 0 ? `${programs.length} 个程序当时都没占内存。` : rest > 0 ? `另外 ${rest} 个没有列出。` : ''}
         {when}
       </p>
     </section>
@@ -177,8 +202,8 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, onCheck, onOpen, onRestart
   return (
     <div className="stack">
       <Banner
-        title="电脑变慢了？先体检一下"
-        sub="看开机启动、后台程序、临时文件和系统设置。只看不改，大约 10 秒。"
+        title="还没有体检"
+        sub="只检查不改动，大约 10 秒。"
         actions={
           <button className="btn pri big" onClick={onCheck}>
             <ScanSearch />
@@ -200,10 +225,8 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, onCheck, onOpen, onRestart
       <section className="tile foot">
         {last ? <RotateCcw /> : <Clock />}
         <div className="grow">
-          <h3>{last ? `上次处理：${did}` : facts ? `距上次重启 ${uptimeText(facts.uptimeHours)}` : '改动都能查到'}</h3>
-          <p className="sm mut">
-            {last ? `${day(last.timestamp)}${facts ? `，距上次重启 ${uptimeText(facts.uptimeHours)}` : ''}` : '关掉的启动项和后台程序都能恢复；删掉的文件不能找回。'}
-          </p>
+          <h3>{last ? `上次处理：${did}` : facts ? `距上次重启 ${uptimeText(facts.uptimeHours)}` : '还没有处理记录'}</h3>
+          {last && <p className="sm mut">{`${day(last.timestamp)}${facts ? `，距上次重启 ${uptimeText(facts.uptimeHours)}` : ''}`}</p>}
         </div>
         {longUp && (
           <button className="btn" onClick={onRestart}>
@@ -239,7 +262,7 @@ const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => {
         title="正在体检"
         sub={
           <>
-            {secs < 20 ? '只看不改，一般 10 秒左右。' : '这台电脑读得慢一些，请再等一下。'}
+            {secs < 20 ? '只检查不改动，大约 10 秒。' : '比平时慢，请稍等。'}
             <span aria-hidden="true">已用 {secs} 秒</span>
           </>
         }
@@ -297,11 +320,11 @@ const Failed: React.FC<Props> = ({ busy, onCheck, onCancel }) => {
 // 2. The verdict ----------------------------------------------------------------
 const GROUP_TEXT: Record<PlanKind, { title: (n: number) => string; note: string }> = {
   runaway: { title: (n) => `结束 ${n} 个占用过高的程序`, note: '没保存的内容会丢失，请先确认。' },
-  background: { title: (n) => `拦住 ${n} 个后台程序`, note: '它们一直在后台运行。软件不会卸载。' },
-  startup: { title: (n) => `关掉 ${n} 个开机启动`, note: '程序还在，要用时照常打开。' }
+  background: { title: (n) => `拦住 ${n} 个后台程序`, note: '软件不卸载。' },
+  startup: { title: (n) => `关掉 ${n} 个开机启动`, note: '软件不卸载。' }
 };
 
-const memLabel = (p: PlanProgram) => (p.memMb >= 1 ? fmtMb(p.memMb) : p.running ? '占用很小' : '没在运行');
+const memLabel = (p: PlanProgram) => (p.memMb >= 1 ? fmtMb(p.memMb) : p.running ? '占用很小' : p.runningUnknown ? '' : '没在运行');
 
 /** One line of the to-do list: tick, what it is, whether it can be undone, details. */
 const PlanRow: React.FC<{
@@ -363,8 +386,8 @@ const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTic
       noteTitle={`${GROUP_TEXT[group.kind].note} ${names}`}
       note={
         <>
-          {spared > 0 && <span className="warnt">{spared} 个没替你勾选 · </span>}
           {names}
+          {spared > 0 && <span className="warnt"> · {spared} 个未勾选</span>}
         </>
       }
       irreversible={group.kind === 'runaway' ? '不能撤销' : null}
@@ -385,7 +408,7 @@ const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTic
                 <div className="row wrap !gap-2">
                   <ProgramIcon name={p.name} path={p.iconPath} size={20} />
                   <h3>{p.name}</h3>
-                  <span className="tag">{memLabel(p)}</span>
+                  {memLabel(p) && <span className="tag">{memLabel(p)}</span>}
                 </div>
                 {p.memMb > 0 && (
                   <div className="mt-1.5 mb-1">
@@ -395,7 +418,6 @@ const Group: React.FC<{ group: PlanGroup; choices: Choices; onTick: Props['onTic
                 {p.note && <p className="sm mut">{p.note}</p>}
                 {p.actions[0] && (
                   <p className="sm">
-                    <span className="mut">处理后会怎样：</span>
                     {p.actions[0].impactNote}
                   </p>
                 )}
@@ -450,7 +472,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const boot = bootPrograms(report);
   useProgramIcons(d.groups.flatMap((g) => g.programs.map((p) => p.iconPath || '')));
 
-  const stopping = new Set(plan.groups.filter((g) => g.kind !== 'runaway').flatMap((g) => g.programs.map((p) => p.programKey)));
+  const stopping = new Set(plan.groups.filter((g) => g.kind !== 'runaway').flatMap((g) => g.programs.flatMap(startKeysOf)));
   const saved = totalMb(boot.filter((p) => stopping.has(p.key)));
   const off = d.startCount - plan.startAfter;
   const any = plan.actions.length > 0;
@@ -471,7 +493,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
             </button>
             <button className="btn pri big" onClick={onExecute} disabled={!any}>
               <Zap />
-              {any ? `处理勾选的 ${plan.things} 件事` : '请先在下面勾选'}
+              {any ? `处理勾选的 ${plan.things} 项` : '请先在下面勾选'}
             </button>
           </>
         }
@@ -485,7 +507,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
             used: off,
             max: d.startCount,
             hi: true,
-            note: saved >= 1 ? <span className="acct">勾选的现在占 {fmtMb(saved)} 内存</span> : off > 0 ? '勾选的现在没占内存' : '还没勾选要关的'
+            note: saved >= 1 ? <span className="acct">勾选项占 {fmtMb(saved)} 内存</span> : off > 0 ? '勾选项没占内存' : '还没有勾选'
           },
           ...hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb, report.hardware.cFreeGb, report.hardware.cTotalGb)
         ]}
@@ -494,7 +516,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
         <section className="tile !gap-1">
           <div className="title">
             <h2>要处理的项目</h2>
-            <span className="sm mut">现在还什么都没改，处理前会先备份</span>
+            <span className="sm mut">处理前自动备份</span>
           </div>
           <div className="prows">
             {d.groups.map((g) => (
@@ -545,9 +567,9 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs
       {boot.length > 0 && <BootTile programs={boot} when={d.hiddenRunaway > 0 ? `有 ${d.hiddenRunaway} 个占用异常的程序已忽略。` : ''} onOpen={onOpen} />}
       <section className="tile foot">
         <CircleHelp />
-        <p className="grow">还是觉得卡？</p>
+        <p className="grow">还是觉得慢？</p>
         <button className="btn" onClick={() => onOpen('services')}>
-          看现在谁在占用
+          查看占用排行
         </button>
         {d.cleanMb >= 1 && (
           <button className="btn" onClick={() => onOpen('temp')}>
@@ -598,7 +620,7 @@ const Working: React.FC<{ run: Run }> = ({ run }) => {
   const steps: { id: ExecStep; title: string }[] = [
     { id: 'backup', title: '备份现在的设置' },
     // Both halves can read the same, so say which one asks for permission.
-    ...(userText ? [{ id: 'user' as ExecStep, title: both ? `${userText}（直接完成）` : userText }] : []),
+    ...(userText ? [{ id: 'user' as ExecStep, title: both ? userText : userText }] : []),
     ...(adminText ? [{ id: 'admin' as ExecStep, title: both ? `${adminText}（需要管理员确认）` : adminText }] : [])
   ];
   // With nothing to do unprompted, the "user" stage passes straight to the prompt.
@@ -629,7 +651,7 @@ const Working: React.FC<{ run: Run }> = ({ run }) => {
           <div className="grow min-w-[240px]">
             <h2>在 Windows 弹出的窗口里点「是」</h2>
             <p className="mt-1.5 mut">
-              程序名会显示 Windows PowerShell，这是正常的。点「否」只跳过这一步{userText ? '，前面做完的保留' : ''}。
+              弹窗里的程序名是 Windows PowerShell。点「否」只跳过这一步{userText ? '，前面做完的保留' : ''}。
             </p>
             <p className="sm mut mt-1">旁边是示意图。</p>
           </div>
@@ -657,8 +679,8 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
   // Never "done" when nothing was: the title follows what the computer shows.
   const title = !changed ? '没有改成' : error || missed.length > 0 ? '处理了一部分' : '处理好了';
   const note = !changed
-    ? '电脑和处理前一样。下面写了是哪一项。'
-    : `${switchedOff.length > 0 ? '重启后开机部分才完全生效。' : '改动已经生效。'}${cleanedGain > 0.05 ? '清掉的文件不能找回。' : ''}`;
+    ? '电脑没有变化，见下方。'
+    : `${switchedOff.length > 0 ? '开机启动的改动重启后生效。' : '改动已经生效。'}${cleanedGain > 0.05 ? '清掉的文件不能找回。' : ''}`;
 
   return (
     <div className="stack">
@@ -754,7 +776,7 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
       {snapshot && changed && (
         <section className="tile foot">
           <CircleHelp />
-          <p className="grow">之后有软件不正常？去更改记录里把它恢复。</p>
+          <p className="grow">软件不正常时，可在更改记录里恢复。</p>
           <button className="btn" onClick={() => onOpen('rollback')}>
             去更改记录
           </button>

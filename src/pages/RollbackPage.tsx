@@ -29,14 +29,14 @@ export const RollbackPage: React.FC<Props> = ({ turnedOff, onRecover, snapshots,
           <section className="tile">
             <div>
               <h2>前后对比</h2>
-              <p className="sm mut">{history.length > 1 ? `左边是 ${new Date(first.t).toLocaleDateString('zh-CN')} 第一次记录` : '刚开始记录'}，右边是现在。内存和进程数会随正在用的软件变化。</p>
+              {history.length > 1 && <p className="sm mut">{new Date(first.t).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}至今</p>}
             </div>
             <ul className="list">
               {(
                 [
                   ['开机启动项', first.startupOn, last.startupOn, '项'],
                   ['运行中的进程', first.processCount, last.processCount, '个'],
-                  ['空闲内存', first.freeRamGb, last.freeRamGb, 'GB'],
+                  ['可用内存', first.freeRamGb, last.freeRamGb, 'GB'],
                   ['C 盘剩余', first.cFreeGb, last.cFreeGb, 'GB']
                 ] as const
               ).map(([label, before, now, unit]) => (
@@ -51,7 +51,7 @@ export const RollbackPage: React.FC<Props> = ({ turnedOff, onRecover, snapshots,
               ))}
             </ul>
             <button className="btn plain self-start" onClick={onResetHistory}>
-              从现在重新记录
+              重新记录
             </button>
           </section>
         )}
@@ -59,13 +59,10 @@ export const RollbackPage: React.FC<Props> = ({ turnedOff, onRecover, snapshots,
 
       <section className="tile">
         <div>
-          <h2>每次改了什么</h2>
-          <p className="sm mut">每次修改前都会自动备份，可以整次撤销，也可以只撤销其中一项。</p>
+          <h2>历史记录</h2>
         </div>
         {snapshots.length === 0 ? (
-          <Empty icon={<RotateCcw />} title="还没有改过任何东西">
-            <p>处理过后，会记在这里。</p>
-          </Empty>
+          <Empty icon={<RotateCcw />} title="还没有记录" />
         ) : (
           <div>
             {snapshots.map((snap) => {
