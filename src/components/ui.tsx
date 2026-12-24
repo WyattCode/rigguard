@@ -17,7 +17,8 @@ export const Lane: React.FC<{ name: string; value: number; max: number; label: s
   <div className="lane">
     <span title={name}>{name}</span>
     <Bar value={value} max={max} hi={hi} />
-    <span className={`num${hi ? ' acct' : ''}`}>{label}</span>
+    {/* Mint means something is won back, so a program holding nothing is not coloured. */}
+    <span className={`num${value < 1 ? ' mut' : hi ? ' acct' : ''}`}>{label}</span>
   </div>
 );
 

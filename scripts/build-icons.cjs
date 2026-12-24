@@ -1,4 +1,6 @@
-// Renders build/icon.svg (macOS 27 grid, 824px superellipse tile) into all app icon assets.
+// Renders build/icon.svg into all app icon assets. The tile fills the canvas, as Windows icons do.
+// build/icon-small.svg is the simplified drawing used up to 32px. build/icon-layers holds the
+// unmasked layers for Apple's Icon Composer.
 // Run with: npm run icons   (electron scripts/build-icons.cjs)
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
@@ -6,7 +8,9 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const SIZE = 1024;
-const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
+// Every size Windows asks for at 100% to 250% scaling, so none has to be resampled.
+const ICO_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
+const SMALL_UP_TO = 32;
 
 function buildDib(bgra, w, h) {
   const header = Buffer.alloc(40);
@@ -82,9 +86,6 @@ app.disableHardwareAcceleration();
 
 app.whenReady().then(async () => {
   try {
-    const svg = fs.readFileSync(path.join(ROOT, 'build', 'icon.svg'), 'utf8');
-    const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}svg{display:block;width:${SIZE}px;height:${SIZE}px}</style></head><body>${svg}</body></html>`;
-
     const win = new BrowserWindow({
       width: SIZE,
       height: SIZE,
@@ -94,14 +95,20 @@ app.whenReady().then(async () => {
       backgroundColor: '#00000000',
       webPreferences: { offscreen: true, backgroundThrottling: false }
     });
-    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-    await new Promise((r) => setTimeout(r, 600));
-
-    const captured = await win.webContents.capturePage({ x: 0, y: 0, width: SIZE, height: SIZE });
-    const sz = captured.getSize();
-    if (captured.isEmpty() || sz.width !== SIZE || sz.height !== SIZE) {
-      throw new Error(`unexpected capture: empty=${captured.isEmpty()} size=${sz.width}x${sz.height}`);
-    }
+    const render = async (name) => {
+      const svg = fs.readFileSync(path.join(ROOT, 'build', name), 'utf8');
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}svg{display:block;width:${SIZE}px;height:${SIZE}px}</style></head><body>${svg}</body></html>`;
+      await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+      await new Promise((r) => setTimeout(r, 600));
+      const shot = await win.webContents.capturePage({ x: 0, y: 0, width: SIZE, height: SIZE });
+      const sz = shot.getSize();
+      if (shot.isEmpty() || sz.width !== SIZE || sz.height !== SIZE) {
+        throw new Error(`unexpected capture of ${name}: empty=${shot.isEmpty()} size=${sz.width}x${sz.height}`);
+      }
+      return shot;
+    };
+    const captured = await render('icon.svg');
+    const capturedSmall = await render('icon-small.svg');
 
     for (const d of ['build', 'public', path.join('src', 'assets')]) {
       fs.mkdirSync(path.join(ROOT, d), { recursive: true });
@@ -112,7 +119,8 @@ app.whenReady().then(async () => {
 
     const frames = [];
     for (const s of ICO_SIZES) {
-      const resized = captured.resize({ width: s, height: s, quality: 'best' });
+      const source = s <= SMALL_UP_TO ? capturedSmall : captured;
+      const resized = source.resize({ width: s, height: s, quality: 'best' });
       if (s >= 256) {
         const png = resized.toPNG();
         frames.push({ size: s, data: png });

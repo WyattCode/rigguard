@@ -2,78 +2,78 @@
 @tailwind components;
 
 /*
- * 「夜航便当」: deep ink background, tiles separated by lightness, mint only for what can be won
- * back and for the main action. Theme tokens are space-separated RGB so Tailwind alpha works.
+ * 「石墨薄荷」: neutral graphite background, tiles lifted by lightness and a hairline, mint only for
+ * what can be won back and for the main action. Theme tokens are space-separated RGB so Tailwind alpha works.
  * src/theme.ts sets <html data-theme>, before the first paint.
  */
 :root {
   color-scheme: light;
-  --c-win: 245 248 249;
-  --c-bg: 229 235 239;
+  --c-win: 250 250 251;
+  --c-bg: 238 240 242;
   --c-card: 255 255 255;
-  --c-hover: 240 244 246;
-  --c-sel: 224 232 236;
-  --c-line: 224 232 236;
-  --c-line2: 184 199 209;
-  --c-fg: 14 27 37;
-  --c-mute: 70 89 103;
-  --c-accent: 5 99 71;
-  --c-fill: 59 220 166;
-  --c-fillhi: 39 207 152;
-  --c-onfill: 3 36 25;
-  --c-mint: 15 174 124;
-  --c-tint: 220 246 236;
-  --c-tint2: 201 239 224;
-  --c-bar: 127 151 171;
-  --c-track: 220 229 234;
-  --c-ok: 5 99 71;
-  --c-okbg: 201 239 224;
+  --c-hover: 244 245 247;
+  --c-sel: 232 234 238;
+  --c-line: 232 234 238;
+  --c-line2: 190 195 203;
+  --c-fg: 23 25 29;
+  --c-mute: 88 94 104;
+  --c-accent: 6 108 78;
+  --c-fill: 12 122 89;
+  --c-fillhi: 10 104 76;
+  --c-onfill: 255 255 255;
+  --c-mint: 6 108 78;
+  --c-tint: 255 255 255;
+  --c-tint2: 220 242 233;
+  --c-bar: 138 146 158;
+  --c-track: 228 231 235;
+  --c-ok: 6 108 78;
+  --c-okbg: 220 242 233;
   --c-warn: 110 82 0;
   --c-warnbg: 251 242 210;
   --c-bad: 171 31 59;
   --c-badbg: 252 231 235;
-  --s0: #2e4354;
-  --s1: #4f6b84;
-  --s2: #7591a8;
-  --s3: #9bb1c3;
-  --s4: #bccbd7;
-  --edge: 0 1px 2px rgba(20, 40, 55, 0.08);
+  --s0: #7f8996;
+  --s1: #98a1ad;
+  --s2: #adb5bf;
+  --s3: #c0c6cf;
+  --s4: #d0d5dc;
+  --edge: inset 0 0 0 1px rgba(20, 25, 35, 0.07);
   --scrim: rgba(20, 35, 48, 0.46);
   --shadow-pop: 0 16px 48px rgba(0, 0, 0, 0.22);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --c-win: 13 20 28;
-  --c-bg: 9 15 21;
-  --c-card: 19 29 40;
-  --c-hover: 26 39 52;
-  --c-sel: 37 53 69;
-  --c-line: 37 53 69;
-  --c-line2: 58 77 97;
-  --c-fg: 234 242 246;
-  --c-mute: 163 181 195;
-  --c-accent: 110 239 192;
-  --c-fill: 110 239 192;
-  --c-fillhi: 147 245 209;
-  --c-onfill: 3 36 25;
-  --c-mint: 110 239 192;
-  --c-tint: 16 47 44;
-  --c-tint2: 23 64 58;
-  --c-bar: 100 128 154;
-  --c-track: 34 49 63;
-  --c-ok: 110 239 192;
-  --c-okbg: 23 64 58;
+  --c-win: 22 23 26;
+  --c-bg: 16 17 19;
+  --c-card: 31 33 37;
+  --c-hover: 40 43 48;
+  --c-sel: 48 52 58;
+  --c-line: 48 52 58;
+  --c-line2: 82 88 97;
+  --c-fg: 242 243 245;
+  --c-mute: 163 168 177;
+  --c-accent: 104 222 174;
+  --c-fill: 104 222 174;
+  --c-fillhi: 136 233 195;
+  --c-onfill: 5 35 25;
+  --c-mint: 104 222 174;
+  --c-tint: 31 33 37;
+  --c-tint2: 40 58 52;
+  --c-bar: 120 127 137;
+  --c-track: 52 56 63;
+  --c-ok: 104 222 174;
+  --c-okbg: 40 58 52;
   --c-warn: 237 213 132;
   --c-warnbg: 43 40 24;
   --c-bad: 255 157 175;
   --c-badbg: 47 27 39;
-  --s0: #c3d5e4;
-  --s1: #93aec5;
-  --s2: #6d8ba6;
-  --s3: #536d86;
-  --s4: #3f566c;
-  --edge: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --s0: #7e8691;
+  --s1: #6b727c;
+  --s2: #5a6069;
+  --s3: #4b5159;
+  --s4: #3f444b;
+  --edge: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   --scrim: rgba(3, 7, 11, 0.74);
   --shadow-pop: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
@@ -219,7 +219,7 @@ svg.lucide {
   color: rgb(var(--c-accent));
 }
 .navbtn.upd {
-  background: rgb(var(--c-tint));
+  background: rgb(var(--c-tint2));
   color: rgb(var(--c-accent));
   font-weight: 700;
   line-height: 1.35;
@@ -565,7 +565,7 @@ svg.lucide {
   align-items: center;
   gap: 12px;
   padding: 9px 0;
-  border-top: 1px solid rgb(var(--c-tint2));
+  border-top: 1px solid rgb(var(--c-line));
 }
 .checks li svg {
   color: rgb(var(--c-accent));
@@ -703,7 +703,7 @@ svg.lucide {
   stroke-width: 3;
 }
 .tile.irrev {
-  box-shadow: inset 0 0 0 1px rgb(var(--c-bad));
+  box-shadow: inset 0 0 0 1px rgb(var(--c-line2));
 }
 .indent {
   padding-left: 48px;

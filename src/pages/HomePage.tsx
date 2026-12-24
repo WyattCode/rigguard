@@ -121,7 +121,7 @@ const SpaceTiles: React.FC<{ freeRam: number; totalRam: number; cFree: number; c
         <small>GB 可用</small>
       </p>
       <Bar value={Math.max(0, totalRam - freeRam)} max={totalRam} tall />
-      <p className="sm mut">深色部分是正在用的</p>
+      <p className="sm mut">填色部分是正在用的</p>
     </section>
     {cTotal > 0 && (
       <section className="tile">
@@ -134,7 +134,7 @@ const SpaceTiles: React.FC<{ freeRam: number; totalRam: number; cFree: number; c
           <small>GB 剩余</small>
         </p>
         <Bar value={Math.max(0, cTotal - cFree)} max={cTotal} tall />
-        <p className="sm mut">深色部分是已经用掉的</p>
+        <p className="sm mut">填色部分是已经用掉的</p>
       </section>
     )}
   </div>
@@ -268,7 +268,7 @@ const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => {
             <h1>正在体检</h1>
             <p>只看不改，可以随时停下。</p>
           </div>
-          <button className="btn pri big" onClick={onCancel}>
+          <button className="btn big" onClick={onCancel}>
             <X />
             停止体检
           </button>
@@ -474,7 +474,7 @@ const BeforeAfter: React.FC<{ before: BootProgram[]; after: BootProgram[]; off: 
       <Strip parts={parts(before, true)} max={max} label={`${labels[0]} ${fmtMb(a)}`} />
       <div className="row between">
         <span className="sm">{labels[1]}</span>
-        <b className="num acct">{fmtMb(b)}</b>
+        <b className={`num${fmtMb(a) === fmtMb(b) ? '' : ' acct'}`}>{fmtMb(b)}</b>
       </div>
       <Strip parts={parts(after, false)} max={max} label={`${labels[1]} ${fmtMb(b)}`} />
     </div>
