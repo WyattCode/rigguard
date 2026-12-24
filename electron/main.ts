@@ -193,8 +193,10 @@ function registerIpcHandlers(): void {
     return lastSpace;
   });
 
-  ipcMain.handle('iguard:junk-scan', async () => {
-    const report = await junkReport();
+  ipcMain.handle('iguard:junk-scan', async (event) => {
+    const report = await junkReport((items) => {
+      if (!event.sender.isDestroyed()) event.sender.send('iguard:junk-scan-progress', items);
+    });
     lastInstallers = report.installers;
     return report;
   });

@@ -465,6 +465,64 @@ svg.lucide {
   background: rgb(var(--c-mint));
   animation: sweep 1.4s ease-in-out infinite;
 }
+/* The scan: how far it is, with light running along it so it never looks stopped. */
+.scanbar {
+  position: relative;
+  height: 12px;
+  border-radius: 99px;
+  background: rgb(var(--c-track));
+  overflow: hidden;
+  flex: none;
+}
+.scanbar i {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: rgb(var(--c-mint));
+  overflow: hidden;
+  transition: width 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.scanbar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
+  animation: sweep 1.2s linear infinite;
+}
+.scangroup + .scangroup {
+  margin-top: -2px;
+}
+.scangrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px 14px;
+  margin-top: 2px;
+}
+.scangrid li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 27px;
+  padding: 0 10px;
+  border-radius: 10px;
+  transition: background-color 0.25s;
+}
+.scangrid li.busy {
+  background: rgb(var(--c-hover));
+}
+.scangrid li.hit svg {
+  color: rgb(var(--c-accent));
+}
+.scangrid li.none {
+  color: rgb(var(--c-mute));
+}
+@media (max-width: 760px) {
+  .scangrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .lanes {
   display: grid;
   gap: 6px;
@@ -1206,6 +1264,16 @@ button.tile.tool {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+  /* "Still working" has to stay visible: without movement a wait looks like a freeze. */
+  .spin {
+    animation: spin 1.6s linear infinite !important;
+  }
+  .bar.busy i {
+    animation: sweep 2.4s ease-in-out infinite !important;
+  }
+  .scanbar::after {
+    display: none;
   }
 }
 

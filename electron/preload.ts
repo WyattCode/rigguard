@@ -6,6 +6,7 @@ import {
   ExecuteResult,
   QuickFacts,
   FocusState,
+  JunkItem,
   JunkReport,
   JunkResult,
   SnapshotRecord,
@@ -27,6 +28,8 @@ export interface IGuardApi {
   openSnapshotsDir: () => Promise<boolean>;
   analyzeSpace: () => Promise<SpaceReport>;
   junkScan: () => Promise<JunkReport>;
+  /** Every item with the figures so far, several times a second while junkScan runs. */
+  onJunkScan: (cb: (items: JunkItem[]) => void) => () => void;
   junkClean: (ids: string[]) => Promise<JunkResult>;
   /** The rule being cleaned, then 'admin' while Windows asks and 'approved' once it has said yes. */
   onJunkProgress: (cb: (id: string) => void) => () => void;
@@ -70,6 +73,11 @@ const api: IGuardApi = {
   openSnapshotsDir: () => ipcRenderer.invoke('iguard:open-snapshots-dir'),
   analyzeSpace: () => ipcRenderer.invoke('iguard:analyze-space'),
   junkScan: () => ipcRenderer.invoke('iguard:junk-scan'),
+  onJunkScan: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, items: JunkItem[]) => cb(items);
+    ipcRenderer.on('iguard:junk-scan-progress', listener);
+    return () => ipcRenderer.removeListener('iguard:junk-scan-progress', listener);
+  },
   junkClean: (ids) => ipcRenderer.invoke('iguard:junk-clean', ids),
   onJunkProgress: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, id: string) => cb(id);

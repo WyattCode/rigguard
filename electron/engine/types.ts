@@ -294,6 +294,8 @@ export interface JunkItem {
   unknown: boolean;
   /** Only partly measured: the real size is larger. */
   partial: boolean;
+  /** Still being counted: the figures so far. */
+  measuring?: boolean;
 }
 
 export interface JunkLog {

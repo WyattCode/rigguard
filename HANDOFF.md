@@ -44,6 +44,8 @@ npm run start           # 构建后打开
 npm run dist            # 安装包、latest.yml、blockmap
 ```
 
+**不要改一点就发版。**改完先打本地安装包（`npx electron-builder --win nsis --publish never -c.directories.output=release/local`）给用户装，用户装过并要求发布后再推送和发版；小改动攒在一起发。
+
 发版步骤：
 
 1. `npx tsc --noEmit -p tsconfig.json` 和 `-p tsconfig.electron.json` 通过。

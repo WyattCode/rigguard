@@ -1,5 +1,5 @@
-import React, { useEffect, useSyncExternalStore } from 'react';
-import { LoaderCircle, RefreshCw, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useSyncExternalStore } from 'react';
+import { Check, LoaderCircle, RefreshCw, Trash2 } from 'lucide-react';
 import type { JunkGroup, JunkItem, JunkReport, JunkResult } from '../../electron/engine/types';
 import { SpaceAnalysis } from '../components/SpaceAnalysis';
 import { Banner, Dialog, Tick, fmtMb } from '../components/ui';
@@ -8,6 +8,8 @@ interface State {
   report: JunkReport | null;
   picked: Set<string>;
   scanning: boolean;
+  /** The figures so far, while a measurement runs. */
+  live: JunkItem[] | null;
   /** The rule being cleaned, 'admin' while Windows asks, 'approved' after a yes. */
   cleaning: string | null;
   result: JunkResult | null;
@@ -15,7 +17,7 @@ interface State {
 }
 
 // Kept outside the component: leaving the page must not lose a measurement or a clean in progress.
-let state: State = { report: null, picked: new Set(), scanning: false, cleaning: null, result: null, error: '' };
+let state: State = { report: null, picked: new Set(), scanning: false, live: null, cleaning: null, result: null, error: '' };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => {
   state = { ...state, ...patch };
@@ -37,14 +39,17 @@ let again = false;
 
 async function scan(keepResult = false) {
   if (state.scanning) return;
-  set({ scanning: true, error: '', ...(keepResult ? {} : { result: null }) });
+  set({ scanning: true, live: null, error: '', ...(keepResult ? {} : { result: null }) });
+  const off = window.iguard.onJunkScan((live) => set({ live }));
   try {
     const report = await window.iguard.junkScan();
-    set({ report, picked: new Set(report.items.filter((i) => i.defaultSelected && shown(i)).map((i) => i.id)) });
+    // Everything found starts ticked; the confirm dialog still lists it all before anything is deleted.
+    set({ report, picked: new Set(report.items.filter(shown).map((i) => i.id)) });
   } catch (e) {
     set({ error: `统计失败：${message(e)}` });
   } finally {
-    set({ scanning: false });
+    off();
+    set({ scanning: false, live: null });
     if (again) {
       again = false;
       void scan(true);
@@ -82,7 +87,8 @@ const GROUPS: { group: JunkGroup; title: string }[] = [
 ];
 
 const total = (items: JunkItem[]) => items.reduce((a, i) => a + i.sizeMb, 0);
-const size = (i: JunkItem) => (i.unknown ? '大小未知' : `${i.partial ? '至少 ' : ''}${fmtMb(i.sizeMb)}`);
+const figure = (mb: number) => (mb < 1 ? '不到 1 MB' : fmtMb(mb));
+const size = (i: JunkItem) => (i.unknown ? '大小未知' : `${i.partial ? '至少 ' : ''}${figure(i.sizeMb)}`);
 const day = (iso: string) => {
   const d = new Date(iso);
   return `${d.getMonth() + 1}月${d.getDate()}日`;
@@ -98,6 +104,54 @@ function outcome(r: JunkResult): { title: string; sub: string } {
   return { title: r.deletedFiles > 0 ? `释放了 ${fmtMb(r.freedMb)}` : '没有删掉任何文件', sub: notes.join('') };
 }
 
+/** A figure that runs up to its new value instead of jumping there. */
+function useRunningFigure(target: number): number {
+  const [value, setValue] = React.useState(target);
+  const from = useRef(target);
+  useEffect(() => {
+    if (target <= from.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      from.current = target;
+      setValue(target);
+      return;
+    }
+    const start = from.current;
+    const began = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const t = Math.min(1, (now - began) / 260);
+      from.current = start + (target - start) * t;
+      setValue(from.current);
+      if (t < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+  return value;
+}
+
+/** Every kind being looked at, each ticking off as it finishes. */
+const Scanning: React.FC<{ items: JunkItem[] }> = ({ items }) => (
+  <section className="tile">
+    {GROUPS.map(({ group, title }) => (
+      <div className="scangroup" key={group}>
+        <h3 className="mut">{title}</h3>
+        <ul className="scangrid">
+          {items
+            .filter((i) => i.group === group)
+            .map((i) => {
+              const found = i.fileCount > 0;
+              return (
+                <li key={i.id} className={i.measuring ? 'busy' : found || i.unknown ? 'hit' : 'none'}>
+                  {i.measuring ? <LoaderCircle className="spin" /> : <Check aria-hidden="true" />}
+                  <span className="grow truncate">{i.name}</span>
+                  <span className="num">{found ? (i.measuring ? figure(i.sizeMb) : size(i)) : i.measuring ? '' : i.unknown ? '需管理员' : '无'}</span>
+                </li>
+              );
+            })}
+        </ul>
+      </div>
+    ))}
+  </section>
+);
+
 export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => {
   const s = useSyncExternalStore(subscribe, () => state);
   const [asking, setAsking] = React.useState(false);
@@ -111,6 +165,9 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
   const pickedMb = total(picked);
   const cleaning = s.cleaning !== null;
   const busy = cleaning || s.scanning;
+  const live = s.scanning && !cleaning ? (s.live ?? []) : [];
+  const checked = live.filter((i) => !i.measuring).length;
+  const found = useRunningFigure(total(live));
 
   const toggle = (id: string) => {
     const next = new Set(state.picked);
@@ -119,9 +176,6 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
   };
 
   const current = items.find((i) => i.id === s.cleaning);
-  // Nothing is ticked for you when there is nothing of the safe kind to tick.
-  const clear = !items.some((i) => i.defaultSelected);
-  const cacheMb = total(items.filter((i) => i.group === 'cache'));
   const done = s.result ? outcome(s.result) : null;
   const head = cleaning
     ? {
@@ -130,13 +184,14 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
       }
     : done
       ? done
+      : s.scanning
+        ? { title: found >= 1 ? `已找到 ${fmtMb(found)}` : '正在扫描…', sub: live.length ? `已查完 ${checked} / ${live.length} 类。只读取，不删除。` : '只读取，不删除。' }
       : !s.report
-        ? { title: s.error ? '没能统计' : '正在统计…', sub: s.error || '只读取，不删除，大约 10 秒。' }
+        ? { title: '没能统计', sub: s.error }
         : {
-            title: picked.length > 0 ? (pickedMb >= 0.1 ? `可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : clear ? '残留文件已经清干净' : '还没有勾选项目',
+            title: picked.length > 0 ? (pickedMb >= 0.1 ? `可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '还没有勾选项目',
             sub: [
               s.error,
-              picked.length === 0 && cacheMb >= 1 ? `缓存有 ${fmtMb(cacheMb)}，可以按需勾选。` : '',
               s.report.cFreeGb === null ? '' : `C 盘剩余 ${s.report.cFreeGb} GB。`,
               s.report.log ? `上次清理 ${day(s.report.log.lastAt)}，释放 ${fmtMb(s.report.log.lastFreedMb)}。` : ''
             ].join('')
@@ -147,7 +202,8 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
       <Banner
         title={head.title}
         sub={head.sub}
-        status
+        // The figure changes several times a second; it is announced once, when the scan is over.
+        status={!s.scanning}
         actions={
           <>
             <button className="btn big" onClick={() => scan()} disabled={busy}>
@@ -160,10 +216,27 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
             </button>
           </>
         }
-      />
+      >
+        {(cleaning || s.scanning) && (
+          <div className="wide">
+            {cleaning ? (
+              <div className="bar tall busy">
+                <i />
+              </div>
+            ) : (
+              <div className="scanbar" role="progressbar" aria-label="扫描进度" aria-valuemin={0} aria-valuemax={live.length || 1} aria-valuenow={checked}>
+                <i style={{ width: `${live.length ? Math.max(4, (checked / live.length) * 100) : 4}%` }} />
+              </div>
+            )}
+          </div>
+        )}
+      </Banner>
 
-      {s.report &&
-        GROUPS.map(({ group, title }) => {
+      {s.scanning && !cleaning && live.length > 0 && <Scanning items={live} />}
+
+      {!s.scanning && s.report && (
+        <div className="col enter">
+      {GROUPS.map(({ group, title }) => {
           const rows = items.filter((i) => i.group === group);
           if (group !== 'leftover') rows.sort((a, b) => b.sizeMb - a.sizeMb);
           if (rows.length === 0 && group === 'recycle') return null;
@@ -199,7 +272,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
           );
         })}
 
-      {s.report && s.report.installers.length > 0 && (
+      {s.report.installers.length > 0 && (
         <section className="tile">
           <div className="row between">
             <h2>下载里的安装包（{s.report.installers.length}）</h2>
@@ -223,7 +296,11 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
         </section>
       )}
 
-      <SpaceAnalysis />
+        </div>
+      )}
+
+      {/* Stays in place during a rescan, so an analysis on screen is not thrown away. */}
+      {s.report && <SpaceAnalysis />}
 
       {asking && (
         <Dialog label="清理这些内容？" onClose={() => setAsking(false)} alert width={460}>
@@ -238,6 +315,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
           </ul>
           <p>
             删掉的文件不能找回。
+            {picked.some((i) => i.group === 'cache') && '缓存清掉后，下次用到要重新下载或生成。'}
             {picked.some((i) => i.group === 'recycle') && '回收站里的文件会永久删除。'}
             {picked.some((i) => i.requiresAdmin) && '会弹出一次 Windows 管理员确认。'}
           </p>

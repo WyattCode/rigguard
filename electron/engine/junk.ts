@@ -279,8 +279,7 @@ async function sweep(rule: JunkRule, root: string, tally: Tally, remove: boolean
 }
 
 /** Only the deleted items themselves; each drive keeps one folder per account and we can read our own. */
-async function sweepRecycleBin(roots: string[], deadline: number): Promise<Tally> {
-  const tally = emptyTally();
+async function sweepRecycleBin(roots: string[], deadline: number, tally: Tally): Promise<Tally> {
   const all: JunkRule = { id: 'recycle_bin', group: 'recycle', name: '', description: '', consequence: '', requiresAdmin: false, defaultSelected: false, minAgeHours: 0, roots: [] };
   for (const root of roots) {
     for (const account of subfolders(root)) {
@@ -302,10 +301,10 @@ async function sweepRecycleBin(roots: string[], deadline: number): Promise<Tally
   return tally;
 }
 
-async function measureRule(rule: JunkRule, budgetMs: number): Promise<Tally> {
+/** Counts into the tally as it goes, so a caller can read the figures while it runs. */
+async function measureRule(rule: JunkRule, budgetMs: number, tally: Tally = emptyTally()): Promise<Tally> {
   const deadline = Date.now() + budgetMs;
-  if (rule.group === 'recycle') return sweepRecycleBin(rule.roots, deadline);
-  const tally = emptyTally();
+  if (rule.group === 'recycle') return sweepRecycleBin(rule.roots, deadline, tally);
   for (const root of rule.roots) await sweep(rule, root, tally, false, deadline);
   return tally;
 }
@@ -324,10 +323,27 @@ const toItem = (rule: JunkRule, t: Tally): JunkItem => ({
   partial: t.partial
 });
 
+/** How often the figures are reported while a measurement runs. */
+const REPORT_MS = 120;
+
 /** Read-only. */
-export async function measureJunk(rules: JunkRule[] = junkRules(), budgetMs = 15000): Promise<JunkItem[]> {
-  const tallies = await Promise.all(rules.map((r) => measureRule(r, budgetMs)));
-  return rules.map((r, i) => toItem(r, tallies[i]));
+export async function measureJunk(rules: JunkRule[] = junkRules(), budgetMs = 15000, onProgress?: (items: JunkItem[]) => void): Promise<JunkItem[]> {
+  const tallies = rules.map(emptyTally);
+  const running = rules.map(() => true);
+  const now = () => rules.map((r, i) => ({ ...toItem(r, tallies[i]), measuring: running[i] }));
+  onProgress?.(now());
+  const timer = onProgress && setInterval(() => onProgress(now()), REPORT_MS);
+  try {
+    await Promise.all(
+      rules.map(async (r, i) => {
+        await measureRule(r, budgetMs, tallies[i]);
+        running[i] = false;
+      })
+    );
+  } finally {
+    clearInterval(timer);
+  }
+  return now();
 }
 
 const INSTALLER_RE = /\.(exe|msi|msix|msixbundle|appx|iso)$/i;
@@ -470,8 +486,8 @@ export function recordClean(freedMb: number): void {
   }
 }
 
-export async function junkReport(): Promise<JunkReport> {
-  const [items, installers] = await Promise.all([measureJunk(), oldInstallers()]);
+export async function junkReport(onProgress?: (items: JunkItem[]) => void): Promise<JunkReport> {
+  const [items, installers] = await Promise.all([measureJunk(junkRules(), 15000, onProgress), oldInstallers()]);
   let cFreeGb: number | null = null;
   try {
     const s = await fs.promises.statfs(`${process.env.SystemDrive || 'C:'}\\`);
