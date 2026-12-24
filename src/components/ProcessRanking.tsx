@@ -73,7 +73,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
                   {offLimits ? (
                     <button className="btn" disabled title={why}>
                       <Lock />
-                      锁定
+                      受保护
                     </button>
                   ) : (
                     <QueueButton queued={queued} idle="结束（待确认）" undo="取消结束" label={`${queued ? '取消结束' : '加入待结束'} ${p.label}`} onClick={() => onToggleAction(action)} />

@@ -26,7 +26,7 @@ export const ToolboxPage: React.FC<Props> = ({ report, onOpen }) => {
         <span className="num stat">{report ? stat : '正在读取…'}</span>
         <span className="sm mut">{report ? note : '只读取，不改动'}</span>
       </span>
-      {viz}
+      {viz && <span className="viz">{viz}</span>}
     </button>
   );
 

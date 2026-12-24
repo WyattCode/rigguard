@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, LoaderCircle, RotateCcw, Undo2 } from 'lucid
 import type { MetricPoint, SnapshotRecord } from '../../electron/engine/types';
 import type { TurnedOff } from '../lib/turnedOff';
 import { TurnedOffList } from '../components/TurnedOffList';
+import { describeItems } from '../lib/turnedOff';
 import { Empty } from '../components/ui';
 
 interface Props {
@@ -76,11 +77,10 @@ export const RollbackPage: React.FC<Props> = ({ turnedOff, onRecover, snapshots,
                   <button className="rh" onClick={() => setExpandedId(open ? null : snap.id)} aria-expanded={open}>
                     {open ? <ChevronDown /> : <ChevronRight />}
                     <span className="grow">
-                      <b>{snap.summary}</b>
+                      <b>{describeItems(snap.items.filter((i) => !i.failed)) || (snap.items.every((i) => i.failed) ? '没有改成' : snap.summary)}</b>
                       <br />
                       <span className="sm mut">
-                        {new Date(snap.timestamp).toLocaleString('zh-CN', { hour12: false })} · {snap.items.length} 项
-                        {snap.restored ? '' : `，${reversible.length} 项可撤销`}
+                        {new Date(snap.timestamp).toLocaleString('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} · {snap.restored ? `${snap.items.length} 项` : reversible.length > 0 ? `${reversible.length} 项可撤销` : '不能撤销'}
                       </span>
                     </span>
                     {snap.restored && <span className="tag ok">已撤销</span>}
@@ -91,6 +91,7 @@ export const RollbackPage: React.FC<Props> = ({ turnedOff, onRecover, snapshots,
                         <li key={it.actionId}>
                           <span className="grow">
                             {it.title}
+                            {it.failed && <span className="tag warn ml-2">没有改成</span>}
                             <br />
                             <span className="sm mut">{it.rollbackHint}</span>
                           </span>

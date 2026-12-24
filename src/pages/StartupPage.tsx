@@ -4,13 +4,16 @@ import type { ActionItem, StartupItem, SystemScanReport } from '../../electron/e
 import { startupToAction, STARTUP_SOURCE_LABEL } from '../lib/actions';
 import { bootPrograms } from '../lib/diagnose';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
-import { Bar, Empty, Strip, Switch, fmtMb } from '../components/ui';
+import { Banner, Bar, Empty, Strip, Switch, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
 }
+
+/** The program a start command runs, without its quotes and arguments; the full command stays in the tooltip. */
+const programPath = (cmd: string) => (cmd.match(/^"([^"]+)"/)?.[1] ?? cmd.match(/^.*?\.exe\b/i)?.[0] ?? cmd).replace(/(?<!^)\\{2,}/g, '\\');
 
 export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggleAction }) => {
   const [query, setQuery] = useState('');
@@ -55,21 +58,23 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
           <p className="sm mut truncate" title={item.command}>
             {STARTUP_SOURCE_LABEL[item.source]}
             {item.requiresAdmin ? '，改它需要管理员确认' : ''}
-            {item.running ? '' : '，现在没在运行'} · {item.command}
+            {item.running ? '' : '，现在没在运行'} · {programPath(item.command)}
           </p>
           {item.caution && item.enabled && <p className="sm warnt">{item.caution}</p>}
         </div>
-        {item.locked ? (
-          <span className="tag flex-none">
-            <Lock />
-            受保护
-          </span>
-        ) : (
-          <div className="swbox">
-            <Switch on={target} label={`${item.label} 开机启动`} onClick={() => onToggleAction(startupToAction(item))} />
-            {isQueued && <span>{item.enabled ? '将关闭' : '将开启'}</span>}
-          </div>
-        )}
+        <div className="ctl">
+          {item.locked ? (
+            <span className="tag">
+              <Lock />
+              受保护
+            </span>
+          ) : (
+            <div className="swbox">
+              <Switch on={target} label={`${item.label} 开机启动`} onClick={() => onToggleAction(startupToAction(item))} />
+              {isQueued && <span>{item.enabled ? '将关闭' : '将开启'}</span>}
+            </div>
+          )}
+        </div>
       </li>
     );
   };
@@ -81,38 +86,25 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
           <p className="warnt">这次没有读到开机启动项，请回首页点“重新体检”。</p>
         </section>
       )}
-      <section className={`tile${changed ? ' lead' : ''}`}>
-        <div className="row between wrap">
-          <div className="times">
-            <div>
-              <p className="sm mut">现在开机启动的程序</p>
-              <span className="num big-num">
-                {boot.length}
-                <small>个 · 运行中占 {fmtMb(sum(boot))}</small>
-              </span>
-            </div>
-            {changed && (
-              <div>
-                <p className="sm mut">确认执行后</p>
-                <span className="num big-num acct">
-                  {next.length}
-                  <small>个 · {fmtMb(sum(next))}</small>
-                </span>
-              </div>
-            )}
-          </div>
+      <Banner
+        title={changed ? `处理后开机启动 ${next.length} 个程序` : `现在开机启动 ${boot.length} 个程序`}
+        sub={
+          changed
+            ? `现在是 ${boot.length} 个。上面一条里薄荷色是将关闭的，下面一条是处理后的样子。`
+            : `运行中的占 ${fmtMb(sum(boot))}，每一段是一个程序；系统服务不计在内。`
+        }
+        actions={
           <label className="field w-[220px]">
             <Search />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜程序或公司名" aria-label="搜索开机启动程序" />
           </label>
+        }
+      >
+        <div className="wide">
+          <Strip parts={boot.map((p) => ({ key: p.key, name: p.name, value: p.mb, hi: !staying.has(p.key) }))} max={span} label="现在开机启动程序占用的内存" />
+          {changed && <Strip parts={next.map((p) => ({ key: p.key, name: p.name, value: p.mb }))} max={span} label="处理后开机启动程序占用的内存" />}
         </div>
-        <Strip parts={boot.map((p) => ({ key: p.key, name: p.name, value: p.mb, hi: !staying.has(p.key) }))} max={span} label="现在开机启动程序占用的内存" />
-        {changed && <Strip parts={next.map((p) => ({ key: p.key, name: p.name, value: p.mb }))} max={span} label="执行后开机启动程序占用的内存" />}
-        <p className="sm">
-          {changed ? '上面一条里薄荷色是将关闭的；下面一条是执行后的样子。' : '每一段是一个程序，越长占的内存越多。拨下面的开关，这里会先显示变化。'}
-          系统服务不计在内。
-        </p>
-      </section>
+      </Banner>
       {items.length === 0 ? (
         <section className="tile">
           <Empty icon={<Search />} title={`没找到“${query}”`}>

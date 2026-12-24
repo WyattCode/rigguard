@@ -496,7 +496,7 @@ export async function executeActionPlan(
   onStep: (step: ExecStep) => void = () => {}
 ): Promise<ExecuteResult> {
   if (!requested || requested.length === 0) {
-    return { success: false, logs: [], error: '未选择任何待执行项' };
+    return { success: false, logs: [], error: '还没有选任何项目' };
   }
 
   const startupItems = new Map<string, StartupItem>();
@@ -672,7 +672,7 @@ try {
         snapshotPath: kept.length > 0 ? snapJsonPath : undefined,
         uacCancelled: true,
         logs,
-        error: '已取消 Windows 管理员权限确认（UAC），系统级更改未执行。'
+        error: '已取消 Windows 管理员权限确认（UAC），需要管理员权限的改动没有做。'
       };
     }
     logs.push(...elev.logOutput.split(/\r?\n/).filter((l) => l.startsWith('>>>') || l.includes('Error')));
@@ -682,13 +682,18 @@ try {
         snapshotId,
         snapshotPath: snapJsonPath,
         logs,
-        error: `提权执行返回退出码 ${elev.exitCode}`
+        error: `需要管理员权限的部分出错，代码 ${elev.exitCode}`
       };
     }
   }
 
   onStep('done');
   for (const key of sealedKeys) setBlocked(key, true);
+  try {
+    fs.writeFileSync(snapJsonPath, JSON.stringify({ ...record, logs }, null, 2), 'utf8');
+  } catch {
+    // The log is only for looking into problems; the backup itself is already on disk.
+  }
 
   const failed = logs.filter((l) => l.startsWith('>>> Error'));
   return {
@@ -698,6 +703,19 @@ try {
     logs,
     error: failed.length > 0 ? failed.map((l) => l.replace('>>> Error ', '')).join('；') : undefined
   };
+}
+
+/** Notes which changes of a backup did not take, after the computer has been checked again. */
+export function markFailed(snapshotId: string, actionIds: string[]): void {
+  if (!/^[\w-]+$/.test(snapshotId)) return;
+  const file = path.join(getSnapshotsDir(), snapshotId, 'snapshot.json');
+  try {
+    const record = JSON.parse(fs.readFileSync(file, 'utf8')) as SnapshotRecord;
+    for (const item of record.items) if (actionIds.includes(item.actionId)) item.failed = true;
+    fs.writeFileSync(file, JSON.stringify(record, null, 2), 'utf8');
+  } catch {
+    // Without the file there is nothing to correct.
+  }
 }
 
 export function listSnapshots(): SnapshotRecord[] {

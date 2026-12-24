@@ -27,28 +27,36 @@ function updateText(u: UpdateState, auto: boolean): string {
 
 const THEME_ICON: Record<ThemePref, React.ReactNode> = { system: <Monitor />, light: <Sun />, dark: <Moon /> };
 
+/** One setting per line: what it is on the left, the control on the right, always in the same place. */
+const Row: React.FC<{ title: string; desc: React.ReactNode; dim?: boolean; children: React.ReactNode }> = ({ title, desc, dim, children }) => (
+  <div className="setrow">
+    <div className={dim ? 'opacity-60' : undefined}>
+      <h3>{title}</h3>
+      <p className="sm mut">{desc}</p>
+    </div>
+    {children}
+  </div>
+);
+
 export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme, update, onCheckUpdate, onInstallUpdate, onUnignore }) => {
   if (!config) return null;
   const rows: { key: 'guardEnabled' | 'launchAtLogin' | 'autoCleanWeekly'; title: string; desc: string; disabled?: boolean }[] = [
-    { key: 'guardEnabled', title: '后台守护', desc: '关掉窗口后留在右下角托盘，每 5 分钟轻量检查一次：程序持续占用过高，或拦住的程序又在运行时通知你。' },
+    { key: 'guardEnabled', title: '后台守护', desc: '关窗后留在托盘，发现异常时通知你；不打开时关窗即退出。' },
     {
       key: 'launchAtLogin',
       title: '开机时自动守护',
       desc: config.guardEnabled ? '登录 Windows 后直接进托盘，不弹窗口。' : '需要先打开后台守护。',
       disabled: !config.guardEnabled
     },
-    { key: 'autoCleanWeekly', title: '每周自动清理', desc: '只清能放心删的临时文件和崩溃记录。到期时如果 iGuard 没在运行，下次打开时补做。' }
+    { key: 'autoCleanWeekly', title: '每周自动清理', desc: '只删临时文件和崩溃记录；错过的下次打开时补做。' }
   ];
 
   return (
-    <div className="tg halves">
-      <div className="col">
-        <section className="tile">
-          <div>
-            <h2>外观</h2>
-            <p className="sm mut">默认跟随 Windows 的明暗设置。</p>
-          </div>
-          <div className="themes" role="radiogroup" aria-label="外观">
+    <div className="stack">
+      <section className="tile setrows !gap-0">
+        <h2>外观</h2>
+        <Row title="主题" desc="默认跟随 Windows 的明暗设置。">
+          <div className="seg" role="radiogroup" aria-label="外观">
             {THEME_ORDER.map((p) => (
               <button key={p} role="radio" aria-checked={theme === p} onClick={() => onTheme(p)}>
                 {THEME_ICON[p]}
@@ -56,79 +64,55 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
               </button>
             ))}
           </div>
-        </section>
-        <section className="tile">
-          <div>
-            <h2>平时帮你留意</h2>
-            <p className="sm mut">不打开后台守护时，关掉窗口 iGuard 就完全退出。</p>
-          </div>
-          <ul className="list">
-            {rows.map((r) => {
-              const on = config[r.key] && !r.disabled;
-              return (
-                <li key={r.key}>
-                  <div className={`grow${r.disabled ? ' opacity-60' : ''}`}>
-                    <h3>{r.title}</h3>
-                    <p className="sm mut">{r.desc}</p>
-                  </div>
-                  <Switch on={on} label={r.title} disabled={r.disabled} onClick={() => onChange({ [r.key]: !config[r.key] })} />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      </div>
+        </Row>
+      </section>
 
-      <div className="col">
-        <section className={`tile${update?.status === 'ready' ? ' lead' : ''}`}>
-          <div className="row between">
-            <h2>版本与更新</h2>
-            {update && <span className="num mut">当前 {update.current}</span>}
-          </div>
-          {update && <p role="status">{updateText(update, config.autoUpdate)}</p>}
-          {update &&
-            (update.status === 'ready' ? (
-              <button className="btn pri big" onClick={onInstallUpdate}>
+      <section className="tile setrows !gap-0">
+        <h2>后台和清理</h2>
+        {rows.map((r) => (
+          <Row key={r.key} title={r.title} desc={r.desc} dim={r.disabled}>
+            <Switch on={config[r.key] && !r.disabled} label={r.title} disabled={r.disabled} onClick={() => onChange({ [r.key]: !config[r.key] })} />
+          </Row>
+        ))}
+      </section>
+
+      <section className="tile setrows !gap-0">
+        <h2>版本与更新</h2>
+        {update && (
+          <Row title={`当前版本 ${update.current}`} desc={<span role="status">{updateText(update, config.autoUpdate)}</span>}>
+            {update.status === 'ready' ? (
+              <button className="btn pri" onClick={onInstallUpdate}>
                 <Download />
                 重启更新
               </button>
+            ) : update.status !== 'unsupported' ? (
+              <button className="btn" onClick={onCheckUpdate} disabled={update.status === 'checking' || update.status === 'downloading'}>
+                <RefreshCw />
+                检查更新
+              </button>
             ) : (
-              update.status !== 'unsupported' && (
-                <button className="btn self-start" onClick={onCheckUpdate} disabled={update.status === 'checking' || update.status === 'downloading'}>
-                  <RefreshCw />
-                  检查更新
-                </button>
-              )
-            ))}
-          <ul className="list">
-            <li>
-              <div className="grow">
-                <h3>自动更新</h3>
-                <p className="sm mut">新版本在后台下载，退出时装好。检查时会连接 GitHub，不上传你的文件和体检结果。</p>
-              </div>
-              <Switch on={config.autoUpdate} label="自动更新" onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />
-            </li>
-          </ul>
-        </section>
-        <section className="tile">
-          <div>
-            <h2>不再建议的程序</h2>
-            <p className="sm mut">{config.ignored.length ? '首页体检不会再提这些程序。' : '还没有。在体检结果里点“别再建议”的程序会出现在这里。'}</p>
+              <span />
+            )}
+          </Row>
+        )}
+        <Row title="自动更新" desc="后台下载，退出时安装。只连接 GitHub，不上传任何内容。">
+          <Switch on={config.autoUpdate} label="自动更新" onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />
+        </Row>
+      </section>
+
+      {config.ignored.length > 0 && (
+      <section className="tile setrows !gap-0">
+        <h2>不再建议的程序</h2>
+        {config.ignored.map((i) => (
+          <div key={i.key} className="setrow">
+            <span className="truncate">{i.name}</span>
+            <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`重新建议 ${i.name}`}>
+              重新建议
+            </button>
           </div>
-          {config.ignored.length > 0 && (
-            <ul className="list">
-              {config.ignored.map((i) => (
-                <li key={i.key}>
-                  <span className="grow truncate">{i.name}</span>
-                  <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`重新建议 ${i.name}`}>
-                    重新建议
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+        ))}
+      </section>
+      )}
     </div>
   );
 };

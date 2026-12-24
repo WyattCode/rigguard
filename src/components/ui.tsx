@@ -104,3 +104,15 @@ export const Dialog: React.FC<{ label: string; onClose: () => void; locked?: boo
     </div>
   );
 };
+
+/** The first card of a page: one sentence on the left, its buttons on the right, anything wider below. */
+export const Banner: React.FC<{ title: string; sub?: React.ReactNode; bad?: boolean; status?: boolean; tall?: boolean; actions?: React.ReactNode; children?: React.ReactNode }> = (p) => (
+  <section className="tile banner" role={p.status ? 'status' : undefined}>
+    <div className="grow">
+      <h1 className={p.bad ? 'badt' : undefined}>{p.title}</h1>
+      {p.sub && <p>{p.sub}</p>}
+    </div>
+    {p.actions && <div className="acts">{p.actions}</div>}
+    {p.children}
+  </section>
+);

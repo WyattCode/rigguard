@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, Sparkles, RefreshCw, ShieldCheck, Trash2, Sliders, RotateCcw, FolderOpen, Power, CornerDownLeft, SunMoon } from 'lucide-react';
+import { Search, Sparkles, RefreshCw, ShieldCheck, Trash2, SlidersHorizontal, RotateCcw, FolderOpen, Power, CornerDownLeft, SunMoon, Home, LayoutGrid, Settings, LogOut } from 'lucide-react';
 import { Empty } from './ui';
 
 export interface CommandEntry {
@@ -8,7 +8,7 @@ export interface CommandEntry {
   hint: string;
   keywords: string;
   category: '快捷操作' | '页面跳转' | '系统';
-  icon: 'clean' | 'scan' | 'shield' | 'trash' | 'sliders' | 'rollback' | 'folder' | 'quit' | 'theme';
+  icon: 'clean' | 'scan' | 'home' | 'grid' | 'shield' | 'power' | 'trash' | 'sliders' | 'rollback' | 'gear' | 'folder' | 'quit' | 'theme';
   run: () => void;
 }
 
@@ -45,6 +45,13 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
     setActiveIdx(0);
   }, [query]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const ICONS: Record<CommandEntry['icon'], React.ReactNode> = {
@@ -52,18 +59,19 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
     scan: <RefreshCw />,
     shield: <ShieldCheck />,
     trash: <Trash2 />,
-    sliders: <Sliders />,
+    home: <Home />,
+    grid: <LayoutGrid />,
+    power: <Power />,
+    gear: <Settings />,
+    sliders: <SlidersHorizontal />,
     rollback: <RotateCcw />,
     folder: <FolderOpen />,
-    quit: <Power />,
+    quit: <LogOut />,
     theme: <SunMoon />
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose();
-    } else if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActiveIdx((i) => (filtered.length ? (i + 1) % filtered.length : 0));
     } else if (e.key === 'ArrowUp') {

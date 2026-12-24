@@ -1,7 +1,7 @@
 import React from 'react';
 import { Lock } from 'lucide-react';
 import type { ActionItem, SystemScanReport, TuningItem } from '../../electron/engine/types';
-import { Switch } from '../components/ui';
+import { Banner, Switch } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -29,19 +29,13 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
 
   return (
     <div className="col">
-      <section className="tile">
-        <div>
-          <h2>
-            {list.length} 项设置里，现在调好了 {tuned} 项
-          </h2>
-          <p className="sm mut">每一项都写明了代价。拨动开关只是加入待执行，确认后才改；不喜欢再拨回来。</p>
-        </div>
-        <span className="pips" aria-hidden="true">
+      <Banner title={`${list.length} 项设置里，现在调好了 ${tuned} 项`} sub="每一项都写明了代价。拨动开关只是加入待处理，确认后才改。">
+        <span className="pips wide-pips" aria-hidden="true">
           {list.map((t) => (
             <i key={t.id} className={t.isOptimized ? 'hi' : undefined} />
           ))}
         </span>
-      </section>
+      </Banner>
       <div className="tg tunes">
         {list.map((t) => {
           const action = actionFor(t);
@@ -55,12 +49,12 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
                 <p className="sm mut mt-1">现在：{t.currentValueLabel}</p>
               </div>
               <p className="sm warnt">代价：{t.sideEffect}</p>
-              <p className="sm mut">撤回：{t.rollbackHint}</p>
+              <p className="sm mut">撤销：{t.locked ? '不需要，这项不会改。' : t.rollbackHint}</p>
               <div className="row between">
                 {t.locked ? (
                   <span className="tag">
                     <Lock />
-                    已锁定
+                    受保护
                   </span>
                 ) : (
                   <>

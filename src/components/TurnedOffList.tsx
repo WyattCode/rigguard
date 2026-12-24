@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { CircleCheck, Search, Undo2 } from 'lucide-react';
+import { Search, Undo2 } from 'lucide-react';
 import type { TurnedOff } from '../lib/turnedOff';
 import { ProgramIcon, useProgramIcons } from './ProgramIcon';
-import { Empty } from './ui';
 
 interface Props {
   entries: TurnedOff[];
@@ -20,7 +19,7 @@ export const TurnedOffList: React.FC<Props> = ({ entries, busy, onRecover }) => 
     <section className="tile">
       <div>
         <h2>关掉之后，哪个软件不对劲？</h2>
-        <p className="sm mut">{entries.length > 0 ? `现在有 ${entries.length} 样是关着的。找到它点“恢复”，就和以前一样了。` : '现在没有东西是关着的。'}</p>
+        <p className="sm mut">{entries.length > 0 ? `现在有 ${entries.length} 样是关着的。找到它点“恢复”，就和以前一样了。` : '现在没有东西是关着的，开机启动和后台程序都是原样。'}</p>
       </div>
       {entries.length > 6 && (
         <label className="field">
@@ -28,11 +27,7 @@ export const TurnedOffList: React.FC<Props> = ({ entries, busy, onRecover }) => 
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="输入软件名字" aria-label="按名字查找已关闭的软件" />
         </label>
       )}
-      {entries.length === 0 ? (
-        <Empty icon={<CircleCheck />} title="没有被关掉的东西">
-          <p>开机启动和后台程序都是原样。</p>
-        </Empty>
-      ) : (
+      {entries.length > 0 && (
         <ul className="list max-h-80 overflow-y-auto">
           {shown.map((e) => (
             <li key={e.name}>

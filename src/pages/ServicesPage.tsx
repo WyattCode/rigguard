@@ -4,7 +4,7 @@ import type { ActionItem, BackgroundApp, FocusState, SealedTargetStatus, SystemS
 import { anomalyToAction, blockToAction } from '../lib/actions';
 import { ProcessRanking } from '../components/ProcessRanking';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
-import { Bar, QueueButton, fmtMb } from '../components/ui';
+import { Banner, Bar, QueueButton, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -60,19 +60,19 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
           <h3 className="grow truncate">
             {a.label} <span className="sm mut font-normal">{isApp && a.publisher !== a.label ? a.publisher : ''}</span>
           </h3>
+          {queueButton(blockToAction(a), '拦住（待确认）', a.label)}
         </div>
         {a.memMb > 0 && (
           <div className="my-1.5">
             <Bar value={a.memMb} max={memMax} hi />
           </div>
         )}
-        <p className="sm">
+        <p className="sm mut">
           {a.runningCount ? `正在运行 ${a.runningCount} 个进程，占 ${fmtMb(a.memMb)} 内存` : '现在没在运行'}
-          {ways ? `（靠 ${ways} 启动）` : ''}
+          {ways ? `（靠 ${ways}启动）` : ''}
         </p>
         {!isApp && <p className="sm mut">{a.sideEffect}</p>}
         {isApp && a.caution && <p className="sm warnt">{a.caution}</p>}
-        <div className="mt-2">{queueButton(blockToAction(a), '拦住（待确认）', a.label)}</div>
       </li>
     );
   };
@@ -80,15 +80,10 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   return (
     <div className="tg two-col">
       {report.anomalies.length === 0 ? (
-        <section className="tile lead full">
-          <div className="row">
-            <CircleCheck className="acct" />
-            <h2>没有异常</h2>
-          </div>
-          <p>
-            后台没有发现偷偷占用资源的程序。某个程序占用超过 {config?.handleLeakThreshold.toLocaleString() ?? '15,000'} 个系统句柄，或 CPU 持续高于 {config?.cpuSpikeThresholdPct ?? 12}% 时，会在这里提醒你。
-          </p>
-        </section>
+        <Banner
+          title="没有异常"
+          sub={`某个程序占用超过 ${config?.handleLeakThreshold.toLocaleString() ?? '15,000'} 个系统句柄，或处理器占用持续高于 ${config?.cpuSpikeThresholdPct ?? 12}% 时，会在这里提醒你。`}
+        />
       ) : (
         report.anomalies.map((an) => (
           <section key={an.id} className="tile alarm full">
@@ -174,14 +169,13 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
               <ul className="list">
                 {dirty.map((t) => (
                   <li key={t.key} className="stack">
-                    <div className="row between">
-                      <h3>{t.label}</h3>
-                      <span className="tag warn">又在运行 {t.runningCount}</span>
-                    </div>
-                    <p className="sm mut">{t.sideEffect}</p>
-                    <div className="mt-2">
+                    <div className="row">
+                      <h3 className="grow">
+                        {t.label} <span className="tag warn ml-1">又在运行 {t.runningCount}</span>
+                      </h3>
                       {queueButton({ id: `seal_${t.key}`, kind: 'seal_target', title: `禁止后台运行：${t.label}`, impactNote: t.sideEffect, rollbackNote: t.rollbackHint, requiresAdmin: true, payload: { targetKey: t.key } }, '再次拦住（待确认）', t.label)}
                     </div>
+                    <p className="sm mut">{t.sideEffect}</p>
                   </li>
                 ))}
                 {showClean &&

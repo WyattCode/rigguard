@@ -3,7 +3,7 @@ import { Check, LoaderCircle, Trash2 } from 'lucide-react';
 import type { ActionItem, CacheItem, SystemScanReport } from '../../electron/engine/types';
 import { cacheToAction } from '../lib/actions';
 import { SpaceAnalysis } from '../components/SpaceAnalysis';
-import { Bar, QueueButton, SegBar, fmtMb } from '../components/ui';
+import { Banner, Bar, QueueButton, SegBar, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -26,12 +26,14 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
   const max = Math.max(1, ...report.caches.map((c) => c.sizeMb));
   const tone = (n: number) => `k${1 + (n % 3)}`;
 
+  const isEmpty = (c: CacheItem) => c.sizeMb < 0.1 && c.fileCount === 0;
+  // Empty folders are counted in one line instead of taking a row each.
   const rows = (list: CacheItem[]) => (
+    <>
     <ul className="list">
-      {list.map((c) => {
+      {list.filter((c) => !isEmpty(c)).map((c) => {
         const action = cacheToAction(c);
         const queued = selectedActions.has(action.id);
-        const empty = c.sizeMb < 0.1 && c.fileCount === 0;
         return (
           <li key={c.id} className="stack">
             <div className="row between">
@@ -54,10 +56,9 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
               </div>
               <QueueButton
                 queued={queued}
-                idle={empty ? '已清空' : '加入清理'}
+                idle="加入清理"
                 undo="取消清理"
                 label={`${queued ? '取消清理' : '加入待清理'} ${c.name}`}
-                disabled={empty}
                 onClick={() => onToggleAction(action)}
               />
             </div>
@@ -65,42 +66,42 @@ export const TempCachePage: React.FC<Props> = ({ report, selectedActions, onTogg
         );
       })}
     </ul>
+    {list.some(isEmpty) && <p className="sm mut">另外 {list.filter(isEmpty).length} 处已经是空的。</p>}
+    </>
   );
 
   return (
     <div className="col">
-      <section className="tile lead">
-        <div className="row between wrap">
-          <div className="grow min-w-[250px]">
-            <h2>{none ? '能放心删的已经清干净了' : `可放心清理 ${fmtMb(noUac)}`}</h2>
-            <p className="sm">
-              另有 {fmtMb(total(kept))} 缓存能让软件更快，建议留着。
-              {uac >= 0.05 ? `还有 ${fmtMb(uac)} 需要管理员确认，要单独加入清理。` : ''}
-            </p>
-          </div>
+      <Banner
+        title={none ? '能放心删的已经清干净了' : `可放心清理 ${fmtMb(noUac)}`}
+        sub={`另有 ${fmtMb(total(kept))} 缓存能让软件更快，建议留着。${uac >= 0.05 ? `还有 ${fmtMb(uac)} 需要管理员确认，要单独加入清理。` : ''}`}
+        actions={
           <button className="btn pri big" onClick={onDailyClean} disabled={cleaning || none}>
             {cleaning ? <LoaderCircle className="spin" /> : none ? <Check /> : <Trash2 />}
             {cleaning ? '清理中…' : none ? '已经清干净' : '一键清理'}
           </button>
-        </div>
-        <SegBar
-          label="缓存文件构成"
-          parts={report.caches.map((c) => ({ key: c.id, value: c.sizeMb, tone: c.tier === 'safe' ? 'khi' : tone(kept.indexOf(c)), title: `${c.name} ${fmtMb(c.sizeMb)}` }))}
-        />
-        <div className="legend">
-          <span>
-            <i className="key khi" />
-            可以放心删
-          </span>
-          {kept.map((c, n) => c.sizeMb >= 1 && (
-            <span key={c.id}>
-              <i className={`key ${tone(n)}`} />
-              {c.name}（建议留）
+        }
+      >
+        <div className="wide">
+          <SegBar
+            label="缓存文件构成"
+            parts={report.caches.map((c) => ({ key: c.id, value: c.sizeMb, tone: c.tier === 'safe' ? 'khi' : tone(0), title: `${c.name} ${fmtMb(c.sizeMb)}` }))}
+          />
+          <div className="legend">
+            <span>
+              <i className="key khi" />
+              可以放心删
             </span>
-          ))}
+            {total(kept) >= 1 && (
+              <span>
+                <i className={`key ${tone(0)}`} />
+                建议留着
+              </span>
+            )}
+          </div>
+          <p className="sm mut">C 盘还剩 {Math.round(report.hardware.cFreeGb)} GB。“一键清理”点了就删过期的临时文件和崩溃记录，删掉的文件不能找回。</p>
         </div>
-        <p className="sm mut">C 盘还剩 {report.hardware.cFreeGb} GB。“一键清理”点了就删过期的临时文件和崩溃记录，删掉的文件不能找回。</p>
-      </section>
+      </Banner>
       <div className="tg halves even">
         <section className="tile">
           <h2>可以放心删</h2>

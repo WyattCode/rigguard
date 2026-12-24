@@ -18,6 +18,20 @@ export interface TurnedOff {
 
 const afterColon = (title: string) => title.slice(title.indexOf('：') + 1);
 
+/** What a set of changes amounts to, in one short line. */
+export function describeItems(items: SnapshotRecord['items']): string {
+  const count = (kind: string) => items.filter((i) => i.kind === kind).length;
+  return [
+    count('set_startup') && `改了 ${count('set_startup')} 个开机启动项`,
+    count('seal_target') && `拦住了 ${count('seal_target')} 个后台程序`,
+    count('clean_cache') && '清理了临时文件',
+    count('set_tuning') && `调整了 ${count('set_tuning')} 项系统设置`,
+    count('kill_process') && `结束了 ${count('kill_process')} 个程序`
+  ]
+    .filter(Boolean)
+    .join('，');
+}
+
 export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport | null): TurnedOff[] {
   const found = new Map<string, TurnedOff>();
   const newestFirst = [...snapshots].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
@@ -31,7 +45,8 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
       if (item.kind === 'set_startup') {
         const prev = (item.prevState as { item?: StartupItem } | undefined)?.item;
         // Only entries iGuard turned off; turning one on is not something to "recover" from.
-        if (!prev?.enabled) continue;
+        // One that did not take is still on, so there is nothing to recover either.
+        if (!prev?.enabled || item.failed) continue;
         // Switched back on elsewhere, for example in Task Manager.
         if (report?.startup.some((s) => s.id === prev.id && s.enabled)) continue;
         name = prev.label;

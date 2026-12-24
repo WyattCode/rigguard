@@ -18,6 +18,7 @@ export interface IGuardApi {
   dailyClean: () => Promise<DailyCleanResult>;
   execute: (actions: ActionItem[]) => Promise<ExecuteResult>;
   listSnapshots: () => Promise<SnapshotRecord[]>;
+  markFailed: (snapshotId: string, actionIds: string[]) => Promise<void>;
   rollback: (snapshotId: string, actionIds?: string[]) => Promise<ExecuteResult>;
   getConfig: () => Promise<UserConfig>;
   saveConfig: (cfg: UserConfig) => Promise<UserConfig>;
@@ -56,6 +57,7 @@ const api: IGuardApi = {
   dailyClean: () => ipcRenderer.invoke('iguard:daily-clean'),
   execute: (actions) => ipcRenderer.invoke('iguard:execute', actions),
   listSnapshots: () => ipcRenderer.invoke('iguard:list-snapshots'),
+  markFailed: (snapshotId: string, actionIds: string[]) => ipcRenderer.invoke('iguard:mark-failed', snapshotId, actionIds),
   rollback: (snapshotId, actionIds) => ipcRenderer.invoke('iguard:rollback', snapshotId, actionIds),
   getConfig: () => ipcRenderer.invoke('iguard:get-config'),
   saveConfig: (cfg) => ipcRenderer.invoke('iguard:save-config', cfg),

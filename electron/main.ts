@@ -11,7 +11,7 @@ import { analyzeSpace } from './engine/space';
 import { applyBackgroundSettings, initBackground, staysResident } from './background';
 import { runSystemScan } from './engine/scanner';
 import { runSafeDailyClean } from './engine/cleaner';
-import { executeActionPlan, listSnapshots, rollbackSnapshot } from './engine/executor';
+import { executeActionPlan, listSnapshots, markFailed, rollbackSnapshot } from './engine/executor';
 import { ActionItem, SpaceReport, StartupItem, SystemScanReport, UserConfig, QuickFacts } from './engine/types';
 import { migrateLegacyData } from './engine/migrate';
 import { psq, runPsReadOnly } from './engine/powershell';
@@ -305,6 +305,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('iguard:restart', () => {
     execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'shutdown.exe'), ['/r', '/t', '5'], { windowsHide: true });
     return true;
+  });
+
+  ipcMain.handle('iguard:mark-failed', async (_event, snapshotId: string, actionIds: string[]) => {
+    markFailed(String(snapshotId), Array.isArray(actionIds) ? actionIds.map(String) : []);
   });
 
   ipcMain.handle('iguard:list-snapshots', async () => {

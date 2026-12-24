@@ -388,6 +388,8 @@ export interface Outcome {
   missed: { program: PlanProgram; why: string }[];
   /** Keys of the programs that will no longer start or run by themselves. */
   off: Set<string>;
+  /** Ids of the actions that did not take. */
+  failed: string[];
 }
 
 /**
@@ -397,15 +399,17 @@ export interface Outcome {
 export function outcomeOf(groups: PlanGroup[], before: SystemScanReport, after: SystemScanReport): Outcome {
   const stillOn = new Set(after.startup.filter((s) => s.enabled).map((s) => s.id));
   const running = new Set(after.processes.map((p) => p.name.toLowerCase()));
-  const out: Outcome = { done: [], missed: [], off: new Set() };
+  const out: Outcome = { done: [], missed: [], off: new Set(), failed: [] };
 
   for (const { kind, programs } of groups) {
     for (const program of programs) {
       const done = (what: string) => out.done.push({ program, kind, what });
       const missed = (why: string) => out.missed.push({ program, why });
       if (kind === 'startup') {
-        const count = program.actions.filter((a) => !stillOn.has(String(a.payload.startupId))).length;
-        if (count === 0) missed('没有改成');
+        const left = program.actions.filter((a) => stillOn.has(String(a.payload.startupId)));
+        out.failed.push(...left.map((a) => a.id));
+        const count = program.actions.length - left.length;
+        if (count === 0) missed('关掉后再检查，它仍然是开机启动。可以在这个软件自己的设置里关。');
         else if (count < program.actions.length) done('只关掉了一部分开机启动');
         else {
           done('关掉开机启动');
@@ -416,13 +420,17 @@ export function outcomeOf(groups: PlanGroup[], before: SystemScanReport, after: 
         const target = after.sealedTargets.find((t) => t.key === key);
         // Blocking it again only counts if it actually stopped.
         const again = before.sealedTargets.some((t) => t.key === key && t.blocked);
-        if (!target?.blocked || (again && !target.isClean)) missed(again ? '还在运行' : '没有改成');
-        else {
+        if (!target?.blocked || (again && !target.isClean)) {
+          missed(again ? '还在运行' : '没有改成');
+          out.failed.push(...program.actions.map((a) => a.id));
+        } else {
           done(target.isClean ? '拦住后台运行' : '已经拦住，但现在还有进程在运行');
           out.off.add(program.programKey);
         }
-      } else if (running.has(String(program.actions[0]?.payload.processName).toLowerCase())) missed('还在运行');
-      else done('已经结束');
+      } else if (running.has(String(program.actions[0]?.payload.processName).toLowerCase())) {
+        missed('还在运行');
+        out.failed.push(...program.actions.map((a) => a.id));
+      } else done('已经结束');
     }
   }
   return out;

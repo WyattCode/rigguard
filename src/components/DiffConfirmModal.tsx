@@ -15,10 +15,10 @@ interface Props {
 export const DiffConfirmModal: React.FC<Props> = ({ actions, executing, onCancel, onConfirm }) => {
   const needsAdmin = actions.some((a) => a.requiresAdmin);
   return (
-    <Dialog label="执行前确认" onClose={onCancel} locked={executing} width={640}>
+    <Dialog label="处理前确认" onClose={onCancel} locked={executing} width={640}>
       <div>
         <h2>要改这 {actions.length} 项吗？</h2>
-        <p className="sm mut">执行前会先自动备份，之后可以在「{PAGE_LABEL.rollback}」里整次或逐项撤销。</p>
+        <p className="sm mut">处理前会先自动备份，之后可以在「{PAGE_LABEL.rollback}」里整次或逐项撤销。</p>
       </div>
       <div className="body">
         <ul className="items">
@@ -31,7 +31,7 @@ export const DiffConfirmModal: React.FC<Props> = ({ actions, executing, onCancel
                   <h3 className={final ? 'badt' : undefined}>{a.title}</h3>
                   <span className={`tag ${final ? 'bad' : 'ok'}`}>
                     {final ? <TriangleAlert /> : <Undo2 />}
-                    {final ? '不能撤回' : '可撤回'}
+                    {final ? '不能撤销' : '可以撤销'}
                   </span>
                 </div>
                 <p className="sm">影响：{a.impactNote}</p>
@@ -43,12 +43,12 @@ export const DiffConfirmModal: React.FC<Props> = ({ actions, executing, onCancel
         </ul>
       </div>
       <div className="acts">
-        <span className="grow sm mut">{needsAdmin ? 'Windows 会弹出 1 次管理员确认，点“是”即可' : '不需要管理员权限，点击后立即执行'}</span>
+        <span className="grow sm mut">{needsAdmin ? 'Windows 会弹出 1 次管理员确认，点“是”即可' : '不需要管理员权限，点击后立即处理'}</span>
         <button data-safe className="btn" onClick={onCancel} disabled={executing}>
           先不改
         </button>
         <button className="btn pri" onClick={onConfirm} disabled={executing}>
-          {executing ? '正在备份并执行…' : '备份并执行'}
+          {executing ? '正在备份并处理…' : '备份并处理'}
         </button>
       </div>
     </Dialog>

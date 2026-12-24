@@ -14,7 +14,7 @@ import { CommandPalette, CommandEntry } from './components/CommandPalette';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { useTheme, THEME_LABEL, THEME_ORDER } from './theme';
 import { PAGE_LABEL, PAGE_PURPOSE, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
-import { bootPrograms, diagnose, planOf, NO_PREFS, type Choices, type PlanProgram, type Prefs } from './lib/diagnose';
+import { bootPrograms, diagnose, outcomeOf, planOf, NO_PREFS, type Choices, type PlanProgram, type Prefs } from './lib/diagnose';
 import { turnedOff, type TurnedOff } from './lib/turnedOff';
 import type { UpdateState } from '../electron/engine/types';
 import appIcon from './assets/icon.png';
@@ -177,10 +177,10 @@ export default function App() {
       const userLevel = list.some((a) => !a.requiresAdmin);
       const changed = res.success || (Boolean(res.snapshotId) && (!res.uacCancelled || userLevel));
       if (res.success) {
-        showToast('success', `已完成 ${list.length} 项更改，执行前已自动备份，可在「${PAGE_LABEL.rollback}」里撤销。正在重新检查…`);
+        showToast('success', `已完成 ${list.length} 项更改，处理前已自动备份，可在「${PAGE_LABEL.rollback}」里撤销。正在重新体检…`);
       } else {
-        const rest = res.uacCancelled && userLevel ? '其余不需要管理员权限的项目已经执行。' : '';
-        showToast('error', `${res.error || '执行未完成'}${rest}`);
+        const rest = res.uacCancelled && userLevel ? '其余不需要管理员权限的项目已经处理好。' : '';
+        showToast('error', `${res.error || '没有处理完'}${rest}`);
       }
       if (changed) {
         setSelectedActions(new Map());
@@ -188,7 +188,7 @@ export default function App() {
       }
     } catch (e) {
       setDiffModalOpen(false);
-      showToast('error', `执行异常：${e instanceof Error ? e.message : String(e)}`);
+      showToast('error', `处理时出错：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setExecuting(false);
     }
@@ -198,7 +198,7 @@ export default function App() {
     setRollingBackId(snapshotId);
     try {
       const res = await window.iguard.rollback(snapshotId, actionIds);
-      if (res.success) showToast('success', '已撤销所选更改，正在重新检查…');
+      if (res.success) showToast('success', '已撤销所选更改，正在重新体检…');
       else showToast('error', res.error || '没有撤销成功');
       // Per-user switches are restored before the administrator prompt, so refresh either way.
       await runScan();
@@ -263,11 +263,11 @@ export default function App() {
         error: res.success
           ? undefined
           : res.uacCancelled
-            ? '你在 Windows 的确认框里点了「否」，需要管理员权限的部分没有执行。可以重新体检后再试。'
-            : res.error || '有一部分没有执行成功。'
+            ? '你在 Windows 的确认框里点了「否」，需要管理员权限的部分没有处理。可以重新体检后再试。'
+            : res.error || '有一部分没有处理成功。'
       };
     } catch (e) {
-      result = { error: `执行时出错：${e instanceof Error ? e.message : String(e)}` };
+      result = { error: `处理时出错：${e instanceof Error ? e.message : String(e)}` };
     } finally {
       off();
     }
@@ -279,8 +279,14 @@ export default function App() {
       // Without a second check there is nothing honest to compare.
       setRun(null);
       setChecked(false);
-      showToast('error', '处理已经执行，但没能重新检查。请到「更改记录」核对。');
+      showToast('error', '处理已经执行，但没能重新体检。请到「更改记录」核对。');
       return;
+    }
+    // Write down what did not take, so it is not later counted as done.
+    const { failed } = outcomeOf(started.groups, started.before, after);
+    if (result.snapshotId && failed.length > 0) {
+      await window.iguard.markFailed(result.snapshotId, failed);
+      await refreshSnapshots();
     }
     setRun((r) => (r ? { ...r, result } : r));
   };
@@ -333,7 +339,7 @@ export default function App() {
   const handleUpdateWhitelist = async (nextList: string[]) => {
     if (!config) return;
     await saveSettings({ whitelistProcesses: nextList });
-    showToast('success', '白名单已更新，正在重新检查…');
+    showToast('success', '白名单已更新，正在重新体检…');
     await runScan();
   };
 
@@ -362,7 +368,7 @@ export default function App() {
       {
         id: 'cmd_daily',
         label: '一键清理临时文件',
-        hint: '清掉过期的临时文件和崩溃记录，不动开发和显卡缓存，无需管理员权限',
+        hint: '清掉过期临时文件和崩溃记录，不动开发和显卡缓存',
         keywords: 'clean temp daily 清理 日清 临时 垃圾',
         category: '快捷操作',
         icon: 'clean',
@@ -370,8 +376,8 @@ export default function App() {
       },
       {
         id: 'cmd_scan',
-        label: '重新检查电脑',
-        hint: '约 10 秒，只读检查，不会改动任何东西',
+        label: '重新体检',
+        hint: '约 10 秒，只看不改',
         keywords: 'scan refresh 体检 检查 刷新 扫描 句柄',
         category: '快捷操作',
         icon: 'scan',
@@ -381,22 +387,22 @@ export default function App() {
         }
       },
       {
-        id: 'cmd_nav_toolbox',
-        label: `前往：${PAGE_LABEL.toolbox}`,
-        hint: PAGE_PURPOSE.toolbox,
-        keywords: 'toolbox tools 工具 工具箱',
-        category: '页面跳转',
-        icon: 'sliders',
-        run: () => setPage('toolbox')
-      },
-      {
         id: 'cmd_nav_overview',
         label: `前往：${PAGE_LABEL.overview}`,
         hint: PAGE_PURPOSE.overview,
         keywords: 'overview home 总览 概览 首页',
         category: '页面跳转',
-        icon: 'scan',
+        icon: 'home',
         run: () => setPage('overview')
+      },
+      {
+        id: 'cmd_nav_toolbox',
+        label: `前往：${PAGE_LABEL.toolbox}`,
+        hint: PAGE_PURPOSE.toolbox,
+        keywords: 'toolbox tools 工具 工具箱',
+        category: '页面跳转',
+        icon: 'grid',
+        run: () => setPage('toolbox')
       },
       {
         id: 'cmd_nav_services',
@@ -413,17 +419,8 @@ export default function App() {
         hint: PAGE_PURPOSE.startup,
         keywords: 'startup autorun boot 开机 启动 自启 自启动 开机启动',
         category: '页面跳转',
-        icon: 'sliders',
+        icon: 'power',
         run: () => setPage('startup')
-      },
-      {
-        id: 'cmd_nav_settings',
-        label: `前往：${PAGE_LABEL.settings}`,
-        hint: PAGE_PURPOSE.settings,
-        keywords: 'settings guard tray schedule 设置 守护 托盘 定期 自动清理',
-        category: '页面跳转',
-        icon: 'sliders',
-        run: () => setPage('settings')
       },
       {
         id: 'cmd_nav_temp',
@@ -451,6 +448,15 @@ export default function App() {
         category: '页面跳转',
         icon: 'rollback',
         run: () => setPage('rollback')
+      },
+      {
+        id: 'cmd_nav_settings',
+        label: `前往：${PAGE_LABEL.settings}`,
+        hint: PAGE_PURPOSE.settings,
+        keywords: 'settings guard tray schedule 设置 守护 托盘 定期 自动清理',
+        category: '页面跳转',
+        icon: 'gear',
+        run: () => setPage('settings')
       },
       ...THEME_ORDER.map<CommandEntry>((p) => ({
         id: `cmd_theme_${p}`,
@@ -509,20 +515,15 @@ export default function App() {
         <span className="flex-1" />
         {focus.active && <span className="px-3 pb-1 sm warnt">专注模式中</span>}
         {update?.status === 'ready' && (
-          <button className="navbtn upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null}>
+          <button className="navbtn upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null} title={`新版本 ${update.version} 已下载好`}>
             <Download />
-            <span>
-              新版本 {update.version} 已就绪
-              <span className="block sm">{config?.autoUpdate === false ? '点这里安装' : '点这里重启更新'}</span>
-            </span>
+            {config?.autoUpdate === false ? '安装更新' : '重启更新'}
           </button>
         )}
         <button className="navbtn find app-no-drag" onClick={() => setPaletteOpen(true)} aria-label="搜索功能 (Ctrl K)">
           <Search />
-          <span>
-            搜索功能
-            <kbd>Ctrl K</kbd>
-          </span>
+          搜索
+          <kbd>Ctrl K</kbd>
         </button>
       </nav>
 
@@ -546,14 +547,9 @@ export default function App() {
           </div>
         </header>
 
-        {page !== 'overview' && (
+        {(
           <header className="head">
-            {inTools && (
-              <button className="btn" onClick={() => setPage('toolbox')}>
-                <ChevronLeft />
-                {PAGE_LABEL.toolbox}
-              </button>
-            )}
+            <div className="head-in">
             <h1>{PAGE_LABEL[page]}</h1>
             <p>{PAGE_PURPOSE[page]}</p>
             {page === 'rollback' && (
@@ -562,6 +558,13 @@ export default function App() {
                 打开备份文件夹
               </button>
             )}
+            {inTools && (
+              <button className="btn" onClick={() => setPage('toolbox')}>
+                <ChevronLeft />
+                返回{PAGE_LABEL.toolbox}
+              </button>
+            )}
+            </div>
           </header>
         )}
 
@@ -646,10 +649,10 @@ export default function App() {
         </main>
 
         {showQueue && (
-          <div className="pbar" role="region" aria-label="待执行的改动">
+          <div className="pbar" role="region" aria-label="待处理的改动">
             <div className="grow">
               <b>
-                <span className="num">{actionList.length}</span> 项待执行
+                <span className="num">{actionList.length}</span> 项待处理
               </b>
               ，还没有改动 · {actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE}
               <div className="names">{actionList.map((a) => a.title).join('；')}</div>
@@ -658,7 +661,7 @@ export default function App() {
               清空
             </button>
             <button className="btn pri" onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)}>
-              查看更改并执行
+              查看更改并处理
               <ArrowRight />
             </button>
           </div>

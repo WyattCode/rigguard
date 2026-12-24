@@ -70,7 +70,16 @@ export const cautionFor = (text: string): string | undefined =>
   HARDWARE_RE.test(text) ? '和硬件驱动有关，关掉后对应功能可能失效' : undefined;
 export const isSecurity = (text: string) => SECURITY_RE.test(text);
 
+// Browsers and a few others register under names nobody would recognise.
+const KNOWN_NAMES: [RegExp, string][] = [
+  [/^MicrosoftEdgeAutoLaunch/i, 'Microsoft Edge'],
+  [/^GoogleChromeAutoLaunch/i, 'Google Chrome'],
+  [/^Mozilla-Firefox-/i, 'Firefox']
+];
+
 function friendly(name: string): string {
+  const known = KNOWN_NAMES.find(([re]) => re.test(name));
+  if (known) return known[1];
   // Some installers register themselves as "Name.Name".
   return name.replace(/^electron\.app\./i, '').replace(/\.lnk$/i, '').replace(/^(.+)\.\1$/i, '$1').replace(/_[0-9A-F]{8,}$/i, '').replace(/[-_]?\{[0-9A-F-]{30,}\}/i, '');
 }

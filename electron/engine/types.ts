@@ -292,6 +292,8 @@ export interface SnapshotItemRecord {
   payload: Record<string, string | number | boolean | string[]>;
   /** This one change has been undone. */
   restored?: boolean;
+  /** The check afterwards showed this change had not taken. */
+  failed?: boolean;
 }
 
 export interface SnapshotRecord {
@@ -301,6 +303,8 @@ export interface SnapshotRecord {
   items: SnapshotItemRecord[];
   rollbackScriptPath: string;
   restored?: boolean;
+  /** What the run printed, to find out later why something did not take. */
+  logs?: string[];
 }
 
 export interface UserConfig {
