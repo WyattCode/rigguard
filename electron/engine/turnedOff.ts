@@ -1,8 +1,10 @@
 /**
  * Everything iGuard switched off and has not switched back on, one entry per program. This is what
  * answers "something stopped working since": no need to know which day or which change it was.
+ * Programs in `leave` are ones the user said to keep: finding those on again is no news.
  * Pure functions, so the rules can be checked without the app.
  */
+import { productName } from './about';
 import type { SnapshotRecord, StartupItem, SystemScanReport } from './types';
 
 export interface TurnedOff {
@@ -14,18 +16,36 @@ export interface TurnedOff {
   when: string;
   /** What to undo, newest change first. */
   refs: { snapshotId: string; actionIds: string[] }[];
+  /** Switched off here, yet starting by itself again although nobody undid it in iGuard. */
+  backOn?: StartupItem;
 }
 
 const afterColon = (title: string) => title.slice(title.indexOf('：') + 1);
 
 type Item = SnapshotRecord['items'][number];
 
-/** The program a change was about, as it was called then. */
-function subject(item: Item): string {
-  const prev = (item.prevState as { item?: StartupItem } | undefined)?.item;
+const before = (item: Item) => (item.prevState as { item?: StartupItem } | undefined)?.item;
+
+/** The name a change was filed under. */
+function filedAs(item: Item): string {
   // "结束异常进程：name (figures)" carries what it measured at the time.
-  const name = prev?.label || afterColon(item.title);
+  const name = before(item)?.label || afterColon(item.title);
   return item.title.startsWith('结束异常进程') ? name.replace(/ \([^()]*\)$/, '') : name;
+}
+
+/** The program a change was about. Older records may hold a file name people would not recognise. */
+function subject(item: Item): string {
+  const name = filedAs(item);
+  const known = item.kind === 'set_startup' || item.kind === 'kill_process';
+  return (known && productName([name, before(item)?.name, item.payload?.processName as string | undefined])) || name;
+}
+
+export const titleOf = (item: Item) => item.title.replace(filedAs(item), () => subject(item));
+
+/** The entry this change switched off, if it is on again now. */
+export function onAgain(item: Item, report: SystemScanReport | null): StartupItem | undefined {
+  const prev = item.kind === 'set_startup' && !item.failed && !item.restored ? before(item) : undefined;
+  return prev?.enabled ? report?.startup.find((s) => s.id === prev.id && s.enabled) : undefined;
 }
 
 /** Up to two names, then a count: "A、B 等 5 个程序". Latin letters get a space between them and Chinese. */
@@ -58,13 +78,17 @@ export function describeItems(items: SnapshotRecord['items']): string {
     .join('，');
 }
 
-export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport | null): TurnedOff[] {
+export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport | null, leave: ReadonlySet<string> = new Set()): TurnedOff[] {
   const found = new Map<string, TurnedOff>();
+  /** Startup entries whose newest change has been looked at: only that one says what the user wanted last. */
+  const decided = new Set<string>();
   const newestFirst = [...snapshots].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   for (const snap of newestFirst) {
-    if (snap.restored) continue;
     for (const item of snap.items) {
-      if (!item.reversible || item.restored) continue;
+      const id = item.kind === 'set_startup' && !item.failed ? before(item)?.id : undefined;
+      const newest = id !== undefined && !decided.has(id);
+      if (id !== undefined) decided.add(id);
+      if (!item.reversible || item.restored || snap.restored) continue;
       let name: string;
       let what: string;
       let iconPath: string | undefined;
@@ -74,8 +98,13 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
         // One that did not take is still on, so there is nothing to recover either.
         if (!prev?.enabled || item.failed) continue;
         // Switched back on elsewhere, for example in Task Manager.
-        if (report?.startup.some((s) => s.id === prev.id && s.enabled)) continue;
-        name = prev.label;
+        const on = onAgain(item, report);
+        if (on) {
+          const wanted = leave.has(on.programKey || on.id.toLowerCase());
+          if (newest && !on.locked && !wanted) found.set(`on:${on.id}`, { name: subject(item), iconPath: on.iconPath, whats: ['开机启动又是开着的'], when: snap.timestamp, refs: [], backOn: on });
+          continue;
+        }
+        name = subject(item);
         what = prev.source === 'service' ? '系统服务改成了手动启动' : '开机启动已关闭';
         iconPath = prev.iconPath;
       } else if (item.kind === 'seal_target') {

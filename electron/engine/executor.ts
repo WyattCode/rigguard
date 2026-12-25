@@ -550,7 +550,7 @@ export async function executeActionPlan(
       const rule = defaultJunk().find((r) => r.id === String(action.payload.cacheId || ''));
       if (!rule) continue;
       const res = await cleanJunk([rule.id]);
-      recordClean(res.freedMb);
+      recordClean(res);
       logs.push(`[清理] ${rule.name}: 删除 ${res.deletedFiles} 个文件，释放 ${res.freedMb} MB`);
     } else if (action.kind === 'kill_process') {
       // The name is quoted and wildcard-escaped, never rewritten: stripping characters would turn

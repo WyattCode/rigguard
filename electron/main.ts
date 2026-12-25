@@ -13,7 +13,7 @@ import { applyBackgroundSettings, initBackground, staysResident } from './backgr
 import { runSystemScan } from './engine/scanner';
 import { cleanJunk, junkReport, recordClean, runSafeDailyClean } from './engine/junk';
 import { executeActionPlan, listSnapshots, markFailed, rollbackSnapshot } from './engine/executor';
-import { ActionItem, SpaceEntry, SpaceReport, StartupItem, SystemScanReport, UserConfig, QuickFacts } from './engine/types';
+import { ActionItem, ScanPart, SpaceEntry, SpaceReport, StartupItem, SystemScanReport, UserConfig, QuickFacts } from './engine/types';
 import { migrateLegacyData } from './engine/migrate';
 import { psq, runPsReadOnly } from './engine/powershell';
 import { systemDrive } from './engine/lowSpace';
@@ -200,8 +200,12 @@ function saveEditableConfig(next: UserConfig): UserConfig {
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.handle('iguard:scan', async () => {
-    lastReport = await runSystemScan(managedServices());
+  ipcMain.handle('iguard:scan', async (event) => {
+    const parts: ScanPart[] = [];
+    lastReport = await runSystemScan(managedServices(), (part) => {
+      parts.push(part);
+      if (!event.sender.isDestroyed()) event.sender.send('iguard:scan-progress', parts);
+    });
     return lastReport;
   });
 
@@ -227,7 +231,7 @@ function registerIpcHandlers(): void {
           if (!event.sender.isDestroyed()) event.sender.send('iguard:junk-progress', steps);
         }
       });
-      recordClean(result.freedMb);
+      recordClean(result);
       return result;
     } finally {
       working--;

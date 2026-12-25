@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useSyncExternalStore } from 'react';
-import { Check, LoaderCircle, RefreshCw, Trash2 } from 'lucide-react';
-import type { JunkGroup, JunkItem, JunkReport, JunkResult, JunkStep } from '../../electron/engine/types';
+import { Check, LoaderCircle, Minus, RefreshCw, Trash2 } from 'lucide-react';
+import type { JunkItem, JunkReport, JunkResult, JunkStep } from '../../electron/engine/types';
 import { SpaceAnalysis } from '../components/SpaceAnalysis';
 import { Banner, Dialog, Tick, fmtMb } from '../components/ui';
 
@@ -96,11 +96,10 @@ export function junkChanged() {
   else if (!cleaningNow()) set({ report: null, run: null });
 }
 
-const GROUPS: { group: JunkGroup; title: string }[] = [
-  { group: 'leftover', title: '残留文件' },
-  { group: 'cache', title: '缓存' },
-  { group: 'recycle', title: '回收站' }
-];
+/** Leftovers cost nothing to lose, caches have to be built again, the recycle bin holds the person's own files. */
+const ORDER = ['leftover', 'cache', 'recycle'];
+const ordered = (items: JunkItem[]) => [...items].sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || b.sizeMb - a.sizeMb);
+const listed = (names: string[]) => names.join('、');
 
 const total = (items: JunkItem[]) => items.reduce((a, i) => a + i.sizeMb, 0);
 const figure = (mb: number) => (mb < 1 ? '不到 1 MB' : fmtMb(mb));
@@ -136,25 +135,19 @@ function useRunningFigure(target: number): number {
 /** Every kind being looked at, each ticking off as it finishes. */
 const Scanning: React.FC<{ items: JunkItem[] }> = ({ items }) => (
   <section className="tile">
-    {GROUPS.map(({ group, title }) => (
-      <div className="scangroup" key={group}>
-        <h3 className="mut">{title}</h3>
-        <ul className="scangrid">
-          {items
-            .filter((i) => i.group === group)
-            .map((i) => {
-              const found = i.fileCount > 0;
-              return (
-                <li key={i.id} className={i.measuring ? 'busy' : found || i.unknown ? 'hit' : 'none'}>
-                  {i.measuring ? <LoaderCircle className="spin" /> : <Check aria-hidden="true" />}
-                  <span className="grow truncate">{i.name}</span>
-                  <span className="num">{found ? (i.measuring ? figure(i.sizeMb) : size(i)) : i.measuring ? '' : i.unknown ? '读不到' : '无'}</span>
-                </li>
-              );
-            })}
-        </ul>
-      </div>
-    ))}
+    {/* In the order they are looked at: sorting by size would shuffle the rows while they are read. */}
+    <ul className="scangrid">
+      {items.map((i) => {
+        const found = i.fileCount > 0;
+        return (
+          <li key={i.id} className={i.measuring ? 'busy' : found || i.unknown ? 'hit' : 'none'}>
+            {i.measuring ? <LoaderCircle className="spin" /> : <Check aria-hidden="true" />}
+            <span className="grow truncate">{i.name}</span>
+            <span className="num">{found ? (i.measuring ? figure(i.sizeMb) : size(i)) : i.measuring ? '' : i.unknown ? '读不到' : '无'}</span>
+          </li>
+        );
+      })}
+    </ul>
   </section>
 );
 
@@ -192,13 +185,14 @@ const Steps: React.FC<{ run: Run }> = ({ run }) => (
         const freed = step?.freedMb ?? 0;
         const share = st === 'done' ? 1 : i.sizeMb > 0 ? Math.min(1, freed / i.sizeMb) : 0;
         const failed = run.result?.failed.includes(i.name);
+        const nothing = st === 'done' && (failed || (step?.files === 0 && step.skipped > 0));
         return (
-          <li key={i.id} className={st}>
+          <li key={i.id} className={nothing ? 'done nothing' : st}>
             <i className="fill" style={{ transform: `scaleX(${st === 'running' ? share : 0})` }} />
-            <span className="mark">{st === 'running' ? <LoaderCircle className="spin" /> : st === 'done' ? <Check aria-hidden="true" /> : <b />}</span>
+            <span className="mark">{st === 'running' ? <LoaderCircle className="spin" /> : nothing ? <Minus aria-hidden="true" /> : st === 'done' ? <Check aria-hidden="true" /> : <b />}</span>
             <span className="grow truncate">{i.name}</span>
-            {st === 'done' && !!step?.skipped && <span className="sm mut">{step.skipped.toLocaleString()} 个留下了</span>}
-            <span className="num">{st === 'waiting' ? size(i) : failed ? '没有清掉' : st === 'done' && freed === 0 ? '没有删除' : figure(freed)}</span>
+            <span className="sm mut left">{st === 'done' && !!step?.skipped && `${step.skipped.toLocaleString()} 个在使用`}</span>
+            <span className="num">{st === 'waiting' ? size(i) : nothing ? '没清掉' : st === 'done' && step?.files === 0 ? '没有文件' : figure(freed)}</span>
           </li>
         );
       })}
@@ -218,10 +212,15 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
   const result = run?.result ?? null;
   const phase = run ? (result ? 'done' : 'cleaning') : s.scanning || (!report && !s.error) ? 'scanning' : report ? 'ready' : 'failed';
 
-  const items = (report?.items ?? []).filter(shown);
+  const items = ordered((report?.items ?? []).filter(shown));
   const picked = items.filter((i) => s.picked.has(i.id));
   const pickedMb = total(picked);
   const allMb = total(items);
+  const on = picked.length;
+  // Counted before anything is deleted, so files that turn out to be in use make it less;
+  // a folder too large to finish counting can make it more.
+  const upTo = picked.some((i) => i.partial) ? '大约' : '最多';
+  const openApps = [...new Set(picked.flatMap((i) => i.openApp ?? []))];
 
   const live = phase === 'scanning' ? (s.live ?? []) : [];
   const checked = live.filter((i) => !i.measuring).length;
@@ -261,15 +260,15 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
     title = result.deletedFiles === 0 ? '没有删掉任何文件' : result.freedMb < 1 ? '已清理' : `释放了 ${fmtMb(figureMb)}`;
     sub = [
       result.deletedFiles > 0 ? `删除了 ${result.deletedFiles.toLocaleString()} 个文件。` : '',
-      result.skippedFiles > 0 ? `${result.skippedFiles.toLocaleString()} 个正在使用或没有权限，留下了。` : '',
+      result.skippedFiles > 0 ? `${result.skippedFiles.toLocaleString()} 个正在使用或没有权限，没有删。` : '',
       result.failed.length > 0 ? `${result.failed.join('、')}没有清掉。` : ''
     ].join('');
   } else if (phase === 'ready' && report) {
-    title = picked.length > 0 ? (pickedMb >= 0.1 ? `可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '还没有勾选项目';
+    title = picked.length > 0 ? (pickedMb >= 0.1 ? `${upTo}可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '还没有勾选项目';
     sub = [
       s.error,
       report.cFreeGb === null ? '' : `C 盘剩余 ${report.cFreeGb} GB。`,
-      report.log ? `上次清理 ${day(report.log.lastAt)}，释放 ${fmtMb(report.log.lastFreedMb)}。` : ''
+      report.log && report.log.lastFreedMb > 0 ? `上次清理 ${day(report.log.lastAt)}，释放 ${fmtMb(report.log.lastFreedMb)}。` : ''
     ].join('');
   } else title = '没能统计';
 
@@ -287,8 +286,8 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
         <Drawn />
       </Dial>
     ) : phase === 'ready' ? (
-      // How much of what was found is ticked.
-      <Dial value={items.length === 0 ? 1 : allMb > 0 ? pickedMb / allMb : picked.length / items.length} label="已勾选的比例">
+      // Nothing is under way, so the ring stays empty.
+      <Dial value={0} label="">
         {items.length === 0 ? <Check /> : <Trash2 />}
       </Dial>
     ) : undefined;
@@ -338,40 +337,31 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
 
       {phase === 'ready' && report && (
         <div className="col enter">
-          {GROUPS.map(({ group, title }) => {
-            const rows = items.filter((i) => i.group === group);
-            if (group !== 'leftover') rows.sort((a, b) => b.sizeMb - a.sizeMb);
-            if (rows.length === 0) return null;
-            const on = rows.filter((i) => s.picked.has(i.id)).length;
-            return (
-              <section className="tile" key={group}>
-                <div className="row grouphead">
-                  <Tick
-                    state={on === 0 ? false : on === rows.length ? true : 'mixed'}
-                    label={`全选${title}`}
-                    onClick={() => flip(rows.map((i) => i.id), on !== rows.length)}
-                  />
-                  <h2 className="grow">{title}</h2>
-                  <b className="num">{fmtMb(total(rows))}</b>
-                </div>
-                <ul className="list">
-                  {rows.map((i) => (
-                    <li key={i.id} className={s.picked.has(i.id) ? undefined : 'off'}>
-                      <Tick state={s.picked.has(i.id)} label={`清理 ${i.name}`} onClick={() => flip([i.id], !s.picked.has(i.id))} />
-                      <div className="grow">
-                        <h3>{i.name}</h3>
-                        <p className="sm mut">
-                          {i.description}
-                          {i.consequence}
-                        </p>
-                      </div>
-                      <b className={`num${i.unknown ? ' mut' : ''}`}>{size(i)}</b>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
+          {items.length > 0 && (
+            <section className="tile">
+              <div className="row grouphead">
+                <Tick state={on === 0 ? false : on === items.length ? true : 'mixed'} label="全选" onClick={() => flip(items.map((i) => i.id), on !== items.length)} />
+                <h2 className="grow">{on === items.length ? `全部 ${items.length} 项` : `已选 ${on} / ${items.length} 项`}</h2>
+                <b className="num">{fmtMb(allMb)}</b>
+              </div>
+              <ul className="list">
+                {items.map((i) => (
+                  <li key={i.id} className={s.picked.has(i.id) ? undefined : 'off'}>
+                    <Tick state={s.picked.has(i.id)} label={`清理 ${i.name}`} onClick={() => flip([i.id], !s.picked.has(i.id))} />
+                    <div className="grow">
+                      <h3>{i.name}</h3>
+                      <p className="sm mut">
+                        {i.description}
+                        {i.consequence}
+                      </p>
+                      {(i.openApp || i.stuck) && <p className="sm warnt">{i.openApp ? `${i.openApp} 还在运行，退出后才能清干净。` : '上次清理时正在使用，没清掉。'}</p>}
+                    </div>
+                    <b className={`num${i.unknown ? ' mut' : ''}`}>{size(i)}</b>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {report.installers.length > 0 && (
             <section className="tile">
@@ -404,8 +394,8 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
 
       {asking && (
         <Dialog label="清理这些内容？" onClose={() => setAsking(false)} alert width={460}>
-          <h2>清理这些内容？</h2>
-          <ul className="list body">
+          <h2>{pickedMb >= 0.1 ? `清理 ${picked.length} 项，${upTo}释放 ${fmtMb(pickedMb)}？` : `清理 ${picked.length} 项？`}</h2>
+          <ul className="list body tight">
             {picked.map((i) => (
               <li key={i.id}>
                 <span className="grow">{i.name}</span>
@@ -418,6 +408,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
             {picked.some((i) => i.group === 'cache') && '缓存清掉后，下次用到要重新下载或生成。'}
             {picked.some((i) => i.group === 'recycle') && '回收站里的文件会永久删除。'}
           </p>
+          {openApps.length > 0 && <p className="warnt">{listed(openApps)} 还在运行，先退出能清得更多。</p>}
           <div className="acts">
             <button data-safe className="btn" onClick={() => setAsking(false)}>
               取消

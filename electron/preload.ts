@@ -9,7 +9,7 @@ import {
   JunkItem,
   JunkReport,
   JunkResult,
-  BootEffect, BootWait, JunkStep,
+  BootEffect, BootWait, JunkStep, ScanPart,
   SnapshotRecord,
   SpaceReport,
   SystemScanReport,
@@ -19,6 +19,8 @@ import {
 
 export interface IGuardApi {
   scan: () => Promise<SystemScanReport>;
+  /** Which parts of the running check are finished. */
+  onScanPart: (cb: (done: ScanPart[]) => void) => () => void;
   dailyClean: () => Promise<DailyCleanResult>;
   execute: (actions: ActionItem[]) => Promise<ExecuteResult>;
   listSnapshots: () => Promise<SnapshotRecord[]>;
@@ -67,8 +69,21 @@ export interface IGuardApi {
   ignoreProgram: (key: string, name: string, ignored: boolean) => Promise<UserConfig>;
 }
 
+// Remembered, so a page opened half way through a check does not show finished parts as still to do.
+let partsDone: ScanPart[] = [];
+ipcRenderer.on('iguard:scan-progress', (_e, done: ScanPart[]) => (partsDone = done));
+
 const api: IGuardApi = {
-  scan: () => ipcRenderer.invoke('iguard:scan'),
+  scan: () => {
+    partsDone = [];
+    return ipcRenderer.invoke('iguard:scan');
+  },
+  onScanPart: (cb) => {
+    cb(partsDone);
+    const listener = (_e: Electron.IpcRendererEvent, done: ScanPart[]) => cb(done);
+    ipcRenderer.on('iguard:scan-progress', listener);
+    return () => ipcRenderer.removeListener('iguard:scan-progress', listener);
+  },
   dailyClean: () => ipcRenderer.invoke('iguard:daily-clean'),
   execute: (actions) => ipcRenderer.invoke('iguard:execute', actions),
   listSnapshots: () => ipcRenderer.invoke('iguard:list-snapshots'),

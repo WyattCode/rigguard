@@ -2,6 +2,7 @@
  * Junk cleaning. The only places that may be deleted from are the ones listed in junkRules();
  * callers pass rule ids, never paths. Product rules: docs/垃圾清理.md.
  */
+import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -375,10 +376,10 @@ try { Clear-RecycleBin -Force; Write-Output 'RG_BIN=ok' } catch { Write-Output (
  */
 export async function cleanJunk(ids: string[], deps: CleanDeps = {}): Promise<JunkResult> {
   const rules = (deps.rules ?? junkRules()).filter((r) => ids.includes(r.id));
-  const result: JunkResult = { freedMb: 0, deletedFiles: 0, skippedFiles: 0, failed: [] };
+  const result: JunkResult = { freedMb: 0, deletedFiles: 0, skippedFiles: 0, failed: [], stuck: [], tried: rules.map((r) => r.id) };
   const tallies = rules.map(emptyTally);
   const states: JunkStep['state'][] = rules.map(() => 'waiting');
-  const report = () => deps.onProgress?.(rules.map((r, i) => ({ id: r.id, state: states[i], freedMb: mb(tallies[i].bytes), skipped: tallies[i].skipped })));
+  const report = () => deps.onProgress?.(rules.map((r, i) => ({ id: r.id, state: states[i], files: tallies[i].files, freedMb: mb(tallies[i].bytes), skipped: tallies[i].skipped })));
   const timer = deps.onProgress && setInterval(report, REPORT_MS);
 
   try {
@@ -407,6 +408,7 @@ export async function cleanJunk(ids: string[], deps: CleanDeps = {}): Promise<Ju
   result.freedMb = mb(tallies.reduce((a, t) => a + t.bytes, 0));
   result.deletedFiles = tallies.reduce((a, t) => a + t.files, 0);
   result.skippedFiles = tallies.reduce((a, t) => a + t.skipped, 0);
+  result.stuck = rules.filter((r, i) => tallies[i].files === 0 && tallies[i].skipped > 0).map((r) => r.id);
   return result;
 }
 
@@ -421,9 +423,16 @@ export function loadJunkLog(): JunkLog | null {
   }
 }
 
-export function recordClean(freedMb: number): void {
-  if (freedMb <= 0) return;
-  const log: JunkLog = { lastAt: new Date().toISOString(), lastFreedMb: freedMb, totalFreedMb: Math.round(((loadJunkLog()?.totalFreedMb ?? 0) + freedMb) * 10) / 10 };
+export function recordClean({ freedMb, stuck, tried }: JunkResult): void {
+  const old = loadJunkLog();
+  if (freedMb <= 0 && !old && stuck.length === 0) return;
+  const log: JunkLog = {
+    lastAt: freedMb > 0 || !old ? new Date().toISOString() : old.lastAt,
+    lastFreedMb: freedMb > 0 || !old ? freedMb : old.lastFreedMb,
+    totalFreedMb: Math.round(((old?.totalFreedMb ?? 0) + freedMb) * 10) / 10,
+    // What this clean did not touch keeps what was known about it.
+    stuck: [...(old?.stuck ?? []).filter((id) => !tried.includes(id)), ...stuck]
+  };
   try {
     fs.writeFileSync(logFile(), JSON.stringify(log, null, 2), 'utf8');
   } catch {
@@ -431,8 +440,26 @@ export function recordClean(freedMb: number): void {
   }
 }
 
+const BROWSERS: [rule: string, exe: string, name: string][] = [
+  ['chrome', 'chrome.exe', 'Chrome'],
+  ['edge', 'msedge.exe', 'Edge'],
+  ['firefox', 'firefox.exe', 'Firefox']
+];
+
+/** Browsers running now, by the rule that cleans them: they hold on to part of their cache. */
+function openBrowsers(): Promise<Map<string, string>> {
+  return new Promise((resolve) => {
+    execFile('tasklist.exe', ['/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 8000, maxBuffer: 4 * 1024 * 1024 }, (_err, stdout) => {
+      const list = (stdout || '').toLowerCase();
+      resolve(new Map(BROWSERS.filter(([, exe]) => list.includes(`"${exe}"`)).map(([rule, , name]) => [rule, name])));
+    });
+  });
+}
+
 export async function junkReport(onProgress?: (items: JunkItem[]) => void): Promise<JunkReport> {
-  const [items, installers] = await Promise.all([measureJunk(junkRules(), 15000, onProgress), oldInstallers()]);
+  const [measured, installers, open] = await Promise.all([measureJunk(junkRules(), 15000, onProgress), oldInstallers(), openBrowsers()]);
+  const log = loadJunkLog();
+  const items = measured.map((i) => ({ ...i, openApp: open.get(i.id), stuck: log?.stuck?.includes(i.id) }));
   let cFreeGb: number | null = null;
   try {
     const s = await fs.promises.statfs(`${process.env.SystemDrive || 'C:'}\\`);
@@ -440,7 +467,7 @@ export async function junkReport(onProgress?: (items: JunkItem[]) => void): Prom
   } catch {
     // shown without it
   }
-  return { items, installers, cFreeGb, log: loadJunkLog() };
+  return { items, installers, cFreeGb, log };
 }
 
 /** The leftovers: what the home page, the search command and the weekly run clean without being asked about each. */
@@ -448,7 +475,7 @@ export const defaultJunk = (rules: JunkRule[] = junkRules()) => rules.filter((r)
 
 export async function runSafeDailyClean(): Promise<DailyCleanResult> {
   const res = await cleanJunk(defaultJunk().map((r) => r.id));
-  recordClean(res.freedMb);
+  recordClean(res);
   return {
     success: true,
     deletedFiles: res.deletedFiles,

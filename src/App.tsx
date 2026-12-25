@@ -14,7 +14,7 @@ import { CommandPalette, CommandEntry } from './components/CommandPalette';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { useTheme, THEME_LABEL, THEME_ORDER } from './theme';
 import { PAGE_LABEL, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
-import { bootPrograms, diagnose, outcomeOf, planOf, NO_PREFS, type Choices, type PlanProgram, type Prefs } from './lib/diagnose';
+import { bootPrograms, diagnose, keyOf, outcomeOf, planOf, wantedOn, NO_PREFS, type Choices, type PlanProgram, type Prefs } from './lib/diagnose';
 import { turnedOff, type TurnedOff } from './lib/turnedOff';
 import type { UpdateState } from '../electron/engine/types';
 import appIcon from './assets/icon.png';
@@ -240,6 +240,10 @@ export default function App() {
       }
       if (changed) {
         setSelectedActions(new Map());
+        // Switching a program off takes back an earlier wish to keep it.
+        const offIds = new Set(list.filter((a) => a.kind === 'set_startup' && a.payload.enable !== true).map((a) => a.payload.startupId));
+        const offKeys = (report?.startup ?? []).filter((s) => offIds.has(s.id)).map(keyOf);
+        if (offKeys.some((k) => prefs.kept.has(k))) await window.iguard.keepPrograms(offKeys, false).catch(() => {});
         await runScan();
       }
     } catch (e) {
@@ -368,6 +372,19 @@ export default function App() {
     setChoices((prev) => ({ ...prev, ...Object.fromEntries(programs.map((p) => [p.id, on])) }));
     const keys = on ? programs.flatMap((p) => p.keys ?? [p.programKey]) : programs.map((p) => p.programKey);
     window.iguard.keepPrograms(keys, !on).then(setConfig).catch(() => {});
+  };
+
+  /** Something switched off before is on again and may stay on. */
+  const keepOn = async (entry: TurnedOff) => {
+    if (!entry.backOn) return;
+    try {
+      const next = await window.iguard.keepPrograms([keyOf(entry.backOn)], true);
+      setConfig(next);
+      setPrefs(prefsOf(next));
+      showToast('success', `「${entry.name}」会一直开着，不再提示`);
+    } catch (e) {
+      showToast('error', `没有保存：${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   const ignore = async (key: string, name: string, on: boolean) => {
@@ -540,7 +557,7 @@ export default function App() {
   const actionList = Array.from(selectedActions.values());
   const resident = Boolean(config?.guardEnabled) || focus.active;
   const inTools = TOOL_PAGES.includes(page);
-  const showQueue = (inTools || page === 'toolbox') && actionList.length > 0;
+  const showQueue = (inTools || page === 'toolbox' || page === 'rollback') && actionList.length > 0;
 
   const navItem = (id: NavPage, icon: React.ReactNode, active: boolean) => (
     <button className="navbtn app-no-drag" onClick={() => setPage(id)} aria-current={active ? 'page' : undefined}>
@@ -682,8 +699,12 @@ export default function App() {
           {page === 'tuning' && <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
           {page === 'rollback' && (
             <RollbackPage
-              turnedOff={turnedOff(snapshots, report)}
+              report={report}
+              selectedActions={selectedActions}
+              onToggleAction={handleToggleAction}
+              turnedOff={turnedOff(snapshots, report, wantedOn(prefs))}
               onRecover={handleRecover}
+              onKeep={keepOn}
               snapshots={snapshots}
               history={report?.history ?? []}
               rollingBackId={rollingBackId}

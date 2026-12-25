@@ -5,7 +5,7 @@ import { OPEN_WINDOWS_PROBE } from './windows';
 import { DEFAULT_CONFIG, allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
 import { startupEntriesOf } from './sameSoftware';
 import { discoverApps, exeFromCommand, hasTrayIcon, runInventory, type Inventory } from './inventory';
-import { recordMetrics } from './history';
+import { COUNTED_AS, recordMetrics } from './history';
 import { aboutProgram, productName } from './about';
 import { isLowSpace } from './lowSpace';
 import {
@@ -15,6 +15,7 @@ import {
   ProcessRow,
   SystemAlert,
   ProtectedItemStatus,
+  ScanPart,
   SealedTargetStatus,
   SystemScanReport,
   TuningItem
@@ -157,7 +158,11 @@ function attributeMemory(inventory: Inventory, procs: { i: number; p: string; m:
 }
 
 /** @param managedServices services the user switched off here, so they stay listed and can be switched back. */
-export async function runSystemScan(managedServices: string[] = []): Promise<SystemScanReport> {
+export async function runSystemScan(managedServices: string[] = [], onPart?: (part: ScanPart) => void): Promise<SystemScanReport> {
+  const onLine = (line: string) => {
+    const part = line.match(/^===PART (startup|programs|settings|disks)===$/)?.[1];
+    if (part) onPart?.(part as ScanPart);
+  };
   const startedAt = Date.now();
   const cfg = loadUserConfig();
 
@@ -254,6 +259,8 @@ $procGroups = @($p2List | Group-Object ProcessName | ForEach-Object {
   }
 })
 
+Write-Output '===PART programs==='
+
 # 3. Hardware & Power baseline
 $os  = Get-CimInstance Win32_OperatingSystem
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
@@ -283,7 +290,6 @@ $svcsOut = @(Get-CimInstance Win32_Service | Where-Object { $watchSvcs -contains
   [PSCustomObject]@{ Name=$_.Name; StartMode=$_.StartMode; State=$_.State }
 })
 
-# 5. Fast directory size scanner
 $payload = [PSCustomObject]@{
   hw = [PSCustomObject]@{
     cpuName               = ($cpu.Name -as [string]).Trim()
@@ -311,12 +317,13 @@ $payload = [PSCustomObject]@{
   services = $svcsOut
 }
 
+Write-Output '===PART settings==='
 Write-Output "===JSON_BEGIN==="
 $payload | ConvertTo-Json -Depth 5 -Compress
 Write-Output "===JSON_END==="
 `;
 
-  const [res, inventory] = await Promise.all([runPsReadOnly(psScript, 45000), runInventory(managedServices)]);
+  const [res, inventory] = await Promise.all([runPsReadOnly(psScript, 45000, onLine), runInventory(managedServices, onLine)]);
   const match = res.stdout.match(/===JSON_BEGIN===\s*([\s\S]*?)\s*===JSON_END===/);
   if (!match) {
     throw new Error(`体检没有读到数据: ${res.stderr || res.stdout.slice(0, 300)}`);
@@ -443,6 +450,7 @@ Write-Output "===JSON_END==="
       anomalies.push({
         id: `resurrect_${st.key}`,
         processName: st.processNames[0] || st.serviceNames[0] || st.key,
+        label: st.label,
         reason: 'resurrected',
         severity: 'high',
         metricText:
@@ -466,16 +474,18 @@ Write-Output "===JSON_END==="
     if (whitelistSet.has(lower) || seenAnomalyProcs.has(lower) || lower === 'idle' || lower === 'powershell' || lower === 'wmiprvse') {
       continue;
     }
+    const label = productName([pm.name]) ?? (pm.description || pm.name);
     if (pm.handles >= cfg.handleLeakThreshold) {
       anomalies.push({
         id: `handle_${pm.name}`,
         processName: pm.name,
+        label,
         reason: 'handle_leak',
         severity: 'high',
-        metricText: `${pm.handles.toLocaleString()} 句柄`,
-        title: `占用的系统句柄过多：${pm.name}`,
-        description: `占用了 ${pm.handles.toLocaleString()} 个系统句柄（超过 ${cfg.handleLeakThreshold.toLocaleString()}），时间长了会拖慢电脑。`,
-        sideEffect: `只结束 ${pm.name}。反复出现时，可以关掉它的自动更新，或加入白名单。`,
+        metricText: `占着 ${pm.handles.toLocaleString()} 个系统资源`,
+        title: `${label} 占着太多系统资源`,
+        description: `它打开了 ${pm.handles.toLocaleString()} 个系统资源（句柄）没有关，一般不会超过 ${cfg.handleLeakThreshold.toLocaleString()} 个。时间长了电脑会变慢。`,
+        sideEffect: '只结束这一次，它可能还会自己启动。',
         rollbackHint: '重新打开软件即可。',
         requiresAdmin: false,
         actionKind: 'kill_process',
@@ -486,15 +496,16 @@ Write-Output "===JSON_END==="
       anomalies.push({
         id: `cpu_${pm.name}`,
         processName: pm.name,
+        label,
         reason: 'cpu_spike',
         severity: 'medium',
         metricText: `单核 ${pm.confirmPct}%`,
-        title: `处理器占用持续偏高：${pm.name}`,
+        title: `${label} 一直占着处理器`,
         description: `连续两次检查都偏高（单核\u00a0${pm.cpuDeltaPct}%\u00a0→\u00a0${pm.confirmPct}%，内存\u00a0${pm.wsMb}\u00a0MB）。`,
         sideEffect:
           lower === 'wetype_update'
             ? '只结束微信输入法的更新进程，打字不受影响。可以在输入法设置里关掉自动更新。'
-            : `结束 ${pm.name}。如果你正在用它，请加入白名单。`,
+            : '如果你正在用它，先保存里面的内容。',
         rollbackHint: '需要时重新打开即可。',
         requiresAdmin: false,
         actionKind: 'kill_process',
@@ -639,6 +650,7 @@ Write-Output "===JSON_END==="
       isSystem: !p.path || /^[a-z]:\\windows\\/i.test(p.path) || /^(iguard|electron)$/i.test(p.name),
       whitelisted: whitelisted(p.name),
       isProtected: isProtectedProgram(p.name),
+      iconPath: p.path || undefined,
       about: aboutProgram([p.name, p.description], p.company)
     }));
 
@@ -683,7 +695,8 @@ Write-Output "===JSON_END==="
     processCount: hardware.processCount,
     freeRamGb: hardware.freeRamGb,
     cFreeGb: hardware.cFreeGb,
-    startupOn: inventory.startup.filter((i) => i.enabled).length
+    startupOn: inventory.startup.filter((i) => i.enabled).length,
+    countedAs: COUNTED_AS
   }, inventory.ok);
 
   const topByCpu = [...allProcs]

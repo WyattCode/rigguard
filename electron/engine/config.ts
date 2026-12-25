@@ -54,7 +54,8 @@ export const DEFAULT_CONFIG: UserConfig = {
     'electron'
   ],
   handleLeakThreshold: 15000,
-  cpuSpikeThresholdPct: 12,
+  // Of one core. Less than half a core is ordinary work, not something to raise an alert about.
+  cpuSpikeThresholdPct: 50,
   guardEnabled: false,
   launchAtLogin: false,
   autoCleanWeekly: false,
@@ -84,8 +85,9 @@ export function loadUserConfig(): UserConfig {
           typeof parsed.handleLeakThreshold === 'number'
             ? parsed.handleLeakThreshold
             : DEFAULT_CONFIG.handleLeakThreshold,
+        // 12 was the default up to 1.13.0 and could not be changed in the app, so a saved 12 is not a choice.
         cpuSpikeThresholdPct:
-          typeof parsed.cpuSpikeThresholdPct === 'number'
+          typeof parsed.cpuSpikeThresholdPct === 'number' && parsed.cpuSpikeThresholdPct !== 12
             ? parsed.cpuSpikeThresholdPct
             : DEFAULT_CONFIG.cpuSpikeThresholdPct,
         guardEnabled: parsed.guardEnabled === true,

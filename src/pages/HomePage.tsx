@@ -22,10 +22,10 @@ import {
   X,
   Zap
 } from 'lucide-react';
-import type { BootEffect, ExecStep, QuickFacts, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
-import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, startKeysOf, type Advice, type BootProgram, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
+import type { BootEffect, ExecStep, QuickFacts, ScanPart, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
+import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, startKeysOf, wantedOn, type Advice, type BootProgram, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
 import type { LastSeen, SeenProgram } from '../lib/lastSeen';
-import { describeItems } from '../lib/turnedOff';
+import { describeItems, turnedOff } from '../lib/turnedOff';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
 import { Banner, Bar, Lane, Tick, fmtMb } from '../components/ui';
 
@@ -93,9 +93,9 @@ interface Figure {
   label: string;
   value: React.ReactNode;
   unit?: string;
-  used: number;
+  /** Left out when there is nothing a bar would show. */
+  used?: number;
   max: number;
-  hi?: boolean;
   note: React.ReactNode;
   warn?: boolean;
   /** Memory: one line of text while it is fine. */
@@ -117,7 +117,7 @@ const Stats: React.FC<{ items: Figure[]; extra?: string }> = ({ items, extra }) 
                 {f.value}
                 {f.unit && <small>{f.unit}</small>}
               </p>
-              <Bar value={f.used} max={f.max} hi={f.hi} />
+              {f.used !== undefined && <Bar value={f.used} max={f.max} />}
               <p className={`sm ${f.warn ? 'warnt' : 'mut'}`}>{f.note}</p>
             </section>
           ))}
@@ -285,18 +285,22 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, onCheck, onOpen, o
   );
 };
 
-// Checking. The scan reports no progress of its own, so only the time is shown. --------
+// Checking. Each part is ticked off when the scan says it is finished. ------------------
+const PARTS: [ScanPart, string][] = [
+  ['startup', '开机启动'],
+  ['programs', '后台程序'],
+  ['settings', '系统设置'],
+  ['disks', '硬盘健康']
+];
+
 const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => {
   const [secs, setSecs] = useState(0);
+  const [done, setDone] = useState<ScanPart[]>([]);
+  useEffect(() => window.iguard.onScanPart(setDone), []);
   useEffect(() => {
     const t = window.setInterval(() => setSecs((s) => s + 1), 1000);
     return () => window.clearInterval(t);
   }, []);
-  const looking: [React.ReactNode, string][] = [
-    [<Power key="i" />, '开机启动'],
-    [<Activity key="i" />, '后台程序'],
-    [<SlidersHorizontal key="i" />, '系统设置和硬盘健康']
-  ];
   return (
     <div className="stack">
       <Banner
@@ -305,7 +309,7 @@ const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => {
         sub={
           <>
             {secs < 20 ? '只检查不改动，大约 10 秒。' : '比平时慢，请稍等。'}
-            <span aria-hidden="true">已用 {secs} 秒</span>
+            <span aria-hidden="true">已用 {secs} 秒。</span>
           </>
         }
         actions={
@@ -314,19 +318,22 @@ const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => {
             停止体检
           </button>
         }
-      >
-        <div className="bar busy" aria-hidden="true">
-          <i />
-        </div>
-      </Banner>
+      />
       <section className="tile">
-        <ul className="runlist looking">
-          {looking.map(([icon, label]) => (
-            <li key={label}>
-              {icon}
-              <span>{label}</span>
-            </li>
-          ))}
+        <div className="bar" role="progressbar" aria-label="体检进度" aria-valuemin={0} aria-valuemax={PARTS.length} aria-valuenow={done.length}>
+          <i className="hi grow-in" style={{ width: `${(done.length / PARTS.length) * 100}%` }} />
+        </div>
+        <ul className="runlist flush">
+          {PARTS.map(([id, label]) => {
+            const ok = done.includes(id);
+            return (
+              <li key={id} className={ok ? 'done' : undefined}>
+                {ok ? <CircleCheck /> : <Spin />}
+                <span className="grow">{label}</span>
+                <span className="sm mut">{ok ? '查完了' : '正在查'}</span>
+              </li>
+            );
+          })}
         </ul>
       </section>
     </div>
@@ -493,6 +500,26 @@ const AdviceTile: React.FC<{ advice: Advice; onRestart: () => void; onOpen: Prop
   </section>
 );
 
+/** Something iGuard switched off is starting by itself again. */
+const BackOnTile: React.FC<{ snapshots: SnapshotRecord[]; report: SystemScanReport; prefs: Prefs; onOpen: Props['onOpen'] }> = ({ snapshots, report, prefs, onOpen }) => {
+  const names = [...new Set(turnedOff(snapshots, report, wantedOn(prefs)).filter((e) => e.backOn).map((e) => e.name))];
+  if (names.length === 0) return null;
+  const text = names.length > 2 ? `${names.slice(0, 2).join('、')} 等 ${names.length} 个程序` : names.join('、');
+  // Latin letters get a space between them and Chinese.
+  const latin = (c: string) => /[\x21-\x7e]/.test(c);
+  return (
+    <section className="tile foot">
+      <RotateCcw />
+      <p className="grow">
+        {`你关过${latin(text[0]) ? ' ' : ''}${text}${latin(text[text.length - 1]) ? ' ' : ''}的开机启动，现在又是开着的。`}
+      </p>
+      <button className="btn" onClick={() => onOpen('rollback')}>
+        去看看
+      </button>
+    </section>
+  );
+};
+
 const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const { report, choices, prefs, onTick, onIgnore, onExecute, onCheck, onOpen, onRestart } = props;
   const d = diagnose(report, prefs);
@@ -521,7 +548,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
             </button>
             <button className="btn pri big" onClick={onExecute} disabled={!any}>
               <Zap />
-              {any ? `处理勾选的 ${plan.things} 项` : '请先在下面勾选'}
+              {any ? `处理勾选的 ${plan.count} 个程序` : '请先在下面勾选'}
             </button>
           </>
         }
@@ -532,10 +559,9 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
             label: '开机启动',
             value: off > 0 ? `${d.startCount} → ${plan.startAfter}` : d.startCount,
             unit: '个',
-            used: off,
             max: d.startCount,
-            hi: true,
-            note: saved >= 1 ? <span className="acct">勾选项占 {fmtMb(saved)} 内存</span> : off > 0 ? '勾选项没占内存' : '还没有勾选'
+            // Green is kept for an amount worth having on this computer.
+            note: saved >= 1 ? <span className={saved >= Math.max(200, report.hardware.totalRamGb * 1024 * 0.03) ? 'acct' : undefined}>勾选的程序现在占 {fmtMb(saved)} 内存</span> : off > 0 ? '勾选的程序现在没占内存' : '还没有勾选'
           },
           ...hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb)
         ]}
@@ -561,6 +587,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
           </p>
         </section>
       ))}
+      <BackOnTile snapshots={props.snapshots} report={report} prefs={prefs} onOpen={onOpen} />
       {d.advice.map((a) => (
         <AdviceTile key={a.id} advice={a} onRestart={onRestart} onOpen={onOpen} />
       ))}
@@ -569,7 +596,8 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
 };
 
 // 5. Nothing to fix -------------------------------------------------------------
-const Healthy: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs, onCheck, onDone, onOpen, onRestart }) => {
+const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
+  const { report, prefs, onCheck, onDone, onOpen, onRestart } = props;
   const d = diagnose(report, prefs);
   const boot = bootPrograms(report);
   return (
@@ -599,6 +627,7 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs
           查看占用排行
         </button>
       </section>
+      <BackOnTile snapshots={props.snapshots} report={report} prefs={prefs} onOpen={onOpen} />
       {d.advice.map((a) => (
         <AdviceTile key={a.id} advice={a} onRestart={onRestart} onOpen={onOpen} />
       ))}
@@ -718,9 +747,7 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
               label: '开机启动',
               value: before.startCount === after.startCount ? after.startCount : `${before.startCount} → ${after.startCount}`,
               unit: '个',
-              used: before.startCount - after.startCount,
               max: before.startCount,
-              hi: true,
               note: saved >= 1 ? <span className="acct">重启后约少占 {fmtMb(saved)} 内存</span> : '设置为开机启动的程序'
             },
             ...hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb)

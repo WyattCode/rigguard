@@ -88,6 +88,7 @@ const TABLE: [RegExp, string][] = [
   [/wpscloudsvr|wpscenter|ksolaunch/i, 'WPS Office 的后台程序，负责云文档同步和消息推送。不自动运行时 WPS 照常使用。'],
   [/officeclicktorun|clicktorun/i, 'Microsoft Office 的更新和授权服务。不运行时 Office 可能无法更新或打不开。'],
   [/adobe ?(arm|update|genuine|ipc ?broker|desktop service|gc ?client)|acrotray|^armsvc$|agsservice|agmservice|ccxprocess|coresync|creative cloud/i, 'Adobe 的后台组件，负责更新、授权检查和同步。不自动运行时，打开 Adobe 软件会再启动它。'],
+  [/(^|\.)dreamina|即梦/i, '即梦，AI 作图和做视频的工具。不自动启动时照常使用。'],
   [/^notion$/i, 'Notion 笔记。不自动启动时照常使用。'],
   [/evernote|印象笔记/i, '印象笔记。不自动启动时笔记不会在后台同步。'],
   [/youdao|有道/i, '有道的软件（词典、笔记或翻译）。不自动启动时，划词翻译等功能要手动打开后才有。'],
@@ -105,6 +106,8 @@ const TABLE: [RegExp, string][] = [
   [/steelseries/i, '赛睿外设软件。不运行时自定义的按键、灯效可能失效。'],
   [/ddr light|sonixddr/i, '内存条的灯效控制服务。不运行时内存灯效可能失效。'],
   [/asusfancontrol/i, '华硕风扇控制服务。iGuard 不会关它。'],
+  [/driverhub|^adu$/i, '华硕 DriverHub，检查和推送驱动更新。不运行时不会提醒驱动更新。'],
+  [/^noisecancelingengine/i, '华硕 AI 降噪，过滤麦克风和扬声器里的杂音。不运行时没有降噪。'],
   [/armoury|asus_framework|lightingservice/i, '华硕 Armoury Crate，控制灯效和性能模式。不运行时灯效可能停在当前样子。'],
   [/msi ?center|dragon ?center|mystic ?light/i, '微星控制中心，控制灯效和性能模式。不运行时这些设置可能不生效。'],
   [/lenovo ?vantage|lenovopcmanager|联想电脑管家/i, '联想电脑管家。不运行时不会提醒驱动更新，快捷键功能可能受影响。'],
@@ -178,6 +181,7 @@ const PRODUCTS: [RegExp, string][] = [
   [/^rtkauduservice|^rthdvcpl/i, 'Realtek 声卡'],
   [/^razerappengine/i, '雷蛇外设软件'],
   [/^securityhealth/i, 'Windows 安全中心'],
+  [/^msmpeng$/i, 'Windows 安全防护'],
   [/^wetype/i, '微信输入法'],
   [/^(sogoucloud|sgtool|sogouimebroker)/i, '搜狗输入法'],
   [/^hipstray|^hipsdaemon/i, '火绒安全'],
@@ -191,12 +195,25 @@ const PRODUCTS: [RegExp, string][] = [
   [/^igfxtray|^igfxem|^igcctray/i, 'Intel 显卡'],
   [/^lghub/i, '罗技 G HUB'],
   [/^phoneexperiencehost/i, '手机连接'],
-  [/^jusched/i, 'Java 更新检查']
+  [/^jusched/i, 'Java 更新检查'],
+  [/^(feishu|lark)$/i, '飞书'],
+  [/(^|\.)dreamina/i, '即梦'],
+  [/^(adu|asus ?driverhub)$/i, '华硕 DriverHub'],
+  [/^noisecancelingengine/i, '华硕 AI 降噪'],
+  [/^wechat(appex)?$|^weixin$/i, '微信'],
+  [/^dingtalk$/i, '钉钉'],
+  [/^wxwork$/i, '企业微信'],
+  [/^cloudmusic$/i, '网易云音乐'],
+  [/^qqmusic$/i, 'QQ 音乐']
 ];
 
 /** The familiar name of a program, when its own would mean nothing to most people. */
 export function productName(names: (string | undefined)[]): string | undefined {
-  const clean = names.map((n) => (n || '').trim().replace(/\.(exe|lnk)$/i, ''));
+  // A scheduled task is called by its folder and name; the name alone counts too.
+  const clean = names.flatMap((n) => {
+    const whole = (n || '').trim().replace(/\.(exe|lnk)$/i, '');
+    return [whole, whole.slice(whole.lastIndexOf('\\') + 1)];
+  });
   return PRODUCTS.find(([re]) => clean.some((n) => re.test(n)))?.[1];
 }
 

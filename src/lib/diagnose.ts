@@ -2,7 +2,7 @@
  * Turns a scan into the home page's verdict: one main cause, and the few things worth doing about it.
  * Pure functions, so the rules can be checked without the app.
  */
-import type { ActionItem, StartupItem, SystemAlert, SystemScanReport } from '../../electron/engine/types';
+import type { ActionItem, AnomalyItem, BackgroundApp, SealedTargetStatus, StartupItem, SystemAlert, SystemScanReport } from '../../electron/engine/types';
 import { anomalyToAction, blockToAction, startupToAction } from './actions';
 
 /**
@@ -43,6 +43,8 @@ export interface PlanProgram {
   about?: string;
   /** Listed but not ticked: the user may be using it, so choosing it is up to them. */
   optional?: boolean;
+  /** It also sets off an alert for heavy use. */
+  heavy?: boolean;
   actions: ActionItem[];
 }
 
@@ -157,6 +159,18 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
   return found.sort((a, b) => b.memMb - a.memMb);
 }
 
+/**
+ * The blockable program a process belongs to, if iGuard can keep it from starting by itself. Chat, sync,
+ * remote access and driver software is left out: being busy is no reason to switch those off for good.
+ */
+export function ownerOf(processName: string, report: SystemScanReport): BackgroundApp | SealedTargetStatus | undefined {
+  const mine = (t: { processNames: string[] }) => t.processNames.some((n) => n.toLowerCase() === processName.toLowerCase());
+  return (
+    report.sealedTargets.find((t) => !t.blocked && mine(t) && !shouldKeep(t.label, ...t.processNames, ...t.serviceNames)) ??
+    report.apps.find((a) => mine(a) && !a.caution && !shouldKeep(a.label, a.publisher, a.folder, ...a.processNames, ...a.serviceNames))
+  );
+}
+
 /** What the user told earlier checks. Keys are programKeys, which stay the same from scan to scan. */
 export interface Prefs {
   /** Unticked or switched back on before: listed, never ticked in advance. */
@@ -166,6 +180,9 @@ export interface Prefs {
 }
 
 export const NO_PREFS: Prefs = { kept: new Set(), ignored: new Set() };
+
+/** Programs the user wants left as they are, for whichever reason. */
+export const wantedOn = (prefs: Prefs): ReadonlySet<string> => new Set([...prefs.kept, ...prefs.ignored]);
 
 /**
  * Built-in programs are known by name, their startup entries by install folder. This ties the two
@@ -245,8 +262,18 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
 
   // Ending a process cannot be undone and loses unsaved work, so these are never ticked in advance.
   // Windows' own processes are not offered at all.
+  // One that can be blocked is offered that instead: ending it alone does not keep it from coming back.
+  const blockable = (a: AnomalyItem) => {
+    const owner = ownerOf(a.processName, report);
+    const row = owner && background.find((b) => b.id === owner.key);
+    // "Don't suggest this again" said about the alert still holds.
+    if (!row || prefs.ignored.has(`proc:${a.processName.toLowerCase()}`)) return false;
+    row.heavy = true;
+    row.note = a.metricText;
+    return true;
+  };
   const runaway: PlanProgram[] = report.anomalies
-    .filter((a) => a.reason !== 'resurrected' && !report.processes.find((p) => p.name === a.processName)?.isSystem)
+    .filter((a) => a.reason !== 'resurrected' && !report.processes.find((p) => p.name === a.processName)?.isSystem && !blockable(a))
     .map((a) => {
       const row = report.processes.find((p) => p.name === a.processName);
       return {
@@ -306,6 +333,8 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   const suggestions = sureStartup.length + sure.length;
   const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
 
+  const heavy = [...shownRunaway, ...shownBackground.filter((b) => b.heavy)];
+
   let cause: Cause;
   let headline: string;
   let sub: string;
@@ -313,10 +342,10 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     cause = 'disk';
     headline = '硬盘出问题了，先备份重要文件';
     sub = disk.description;
-  } else if (shownRunaway.length > 0) {
+  } else if (heavy.length > 0) {
     cause = 'runaway';
-    headline = shownRunaway.length === 1 ? `${shownRunaway[0].name} 占用一直偏高` : `有 ${shownRunaway.length} 个程序占用一直偏高`;
-    sub = '结束会丢掉没保存的内容，默认没有勾选。';
+    headline = heavy.length === 1 ? `${heavy[0].name} 占用偏高` : `有 ${heavy.length} 个程序占用偏高`;
+    sub = shownRunaway.length > 0 ? '结束会丢掉没保存的内容，默认没有勾选。' : '可以拦住它，软件不卸载。默认没有勾选。';
   } else if (total > 0 && free / total < 0.15) {
     cause = 'memory';
     headline = '内存快用满了';
@@ -324,11 +353,9 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   } else if (suggestions >= 3 && startCount >= 3) {
     cause = 'startup';
     // Only claim they are a burden when the memory they hold says so.
-    const heavy = [...sureStartup, ...sure].reduce((a, p) => a + p.memMb, 0) >= 500;
-    headline = `开机时有 ${startCount} 个程序自动启动`;
-    sub = heavy
-      ? '它们开机后一直占着内存。'
-      : `其中 ${suggestions} 个不必开机启动。`;
+    const held = [...sureStartup, ...sure].reduce((a, p) => a + p.memMb, 0);
+    headline = sure.length > 0 ? `有 ${suggestions} 个程序不必一直开着` : `有 ${suggestions} 个程序不必开机启动`;
+    sub = held >= 500 ? `它们现在占 ${held >= 1024 ? gb(held) : `${Math.round(held)} MB`} 内存。` : `开机时一共有 ${startCount} 个程序自动启动。`;
   } else if (sure.length > 0) {
     cause = 'background';
     headline = `有 ${sure.length} 个程序一直在后台运行`;
@@ -404,8 +431,8 @@ export function planOf(d: Diagnosis, choices: Choices) {
     /** Freed as soon as the programs are stopped. */
     freedNowMb: programs.filter((p) => p.kind !== 'startup').reduce((a, p) => a + p.memMb, 0),
     startAfter: d.startCount - d.startKeys.filter((k) => stopping.has(k)).length,
-    /** Ticked rows of the list. */
-    things: chosen.length
+    /** Ticked programs; one listed in two groups counts once. */
+    count: new Set(programs.map((p) => p.programKey)).size
   };
 }
 

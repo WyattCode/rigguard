@@ -42,9 +42,14 @@ export interface ProcessMetric {
   handles: number;
 }
 
+/** The parts of a check, reported as each one finishes. */
+export type ScanPart = 'startup' | 'programs' | 'settings' | 'disks';
+
 export interface AnomalyItem {
   id: string;
   processName: string;
+  /** The name people know it by. */
+  label: string;
   reason: 'handle_leak' | 'cpu_spike' | 'resurrected';
   severity: 'high' | 'medium';
   metricText: string;
@@ -117,6 +122,7 @@ export interface ProcessRow {
   whitelisted: boolean;
   /** Never ended or paused: remote access, input method, peripheral and cooling software. */
   isProtected: boolean;
+  iconPath?: string;
   /** What the program is and what stops working without it; absent when iGuard does not know it. */
   about?: string;
 }
@@ -198,6 +204,8 @@ export interface MetricPoint {
   freeRamGb: number;
   cFreeGb: number;
   startupOn: number;
+  /** Which way of counting startupOn uses; missing in old readings. Different ways cannot be compared. */
+  countedAs?: number;
 }
 
 export interface SpaceEntry {
@@ -305,12 +313,18 @@ export interface JunkItem {
   partial: boolean;
   /** Still being counted: the figures so far. */
   measuring?: boolean;
+  /** The program whose files these are is open, so part of them cannot be deleted now. */
+  openApp?: string;
+  /** The last clean could not delete any of it because it was in use. */
+  stuck?: boolean;
 }
 
 /** Where one item stands while a clean runs. */
 export interface JunkStep {
   id: string;
   state: 'waiting' | 'running' | 'done';
+  /** Files deleted so far. */
+  files: number;
   freedMb: number;
   skipped: number;
 }
@@ -319,6 +333,8 @@ export interface JunkLog {
   lastAt: string;
   lastFreedMb: number;
   totalFreedMb: number;
+  /** Rules the last clean got nothing out of because everything was in use. */
+  stuck?: string[];
 }
 
 export interface JunkReport {
@@ -334,6 +350,10 @@ export interface JunkResult {
   skippedFiles: number;
   /** Names of items that could not be cleaned at all. */
   failed: string[];
+  /** Ids of rules where every file was in use. */
+  stuck: string[];
+  /** Ids of rules that ran, whatever they achieved. */
+  tried: string[];
 }
 
 export interface ExecuteResult {

@@ -27,10 +27,11 @@ function writeTempPsScript(content: string, prefix: string): string {
   return scriptPath;
 }
 
-export function runPsReadOnly(script: string, timeoutMs = 25000): Promise<PsRunResult> {
+/** @param onLine called with each line of output as the script writes it. */
+export function runPsReadOnly(script: string, timeoutMs = 25000, onLine?: (line: string) => void): Promise<PsRunResult> {
   return new Promise((resolve) => {
     const scriptPath = writeTempPsScript(script, 'ro');
-    execFile(
+    const child = execFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
       { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, windowsHide: true },
@@ -48,6 +49,14 @@ export function runPsReadOnly(script: string, timeoutMs = 25000): Promise<PsRunR
         resolve({ exitCode, stdout: stdout || '', stderr: stderr || '' });
       }
     );
+    if (onLine) {
+      let rest = '';
+      child.stdout?.on('data', (chunk) => {
+        const lines = (rest + String(chunk)).split(/\r?\n/);
+        rest = lines.pop() ?? '';
+        lines.forEach(onLine);
+      });
+    }
   });
 }
 

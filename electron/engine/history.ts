@@ -5,6 +5,8 @@ import type { MetricPoint } from './types';
 
 const MAX_POINTS = 200;
 const MIN_GAP_MS = 10 * 60 * 1000;
+/** Raise this whenever the startup count starts including or leaving out something. */
+export const COUNTED_AS = 2;
 
 const file = () => path.join(getDataDir(), 'history.json');
 
@@ -28,7 +30,9 @@ export function recordMetrics(point: MetricPoint, complete: boolean): MetricPoin
   const last = list[list.length - 1];
   if (list.length > 1 && last && Date.parse(point.t) - Date.parse(last.t) < MIN_GAP_MS) list[list.length - 1] = point;
   else list.push(point);
-  while (list.length > MAX_POINTS) list.splice(1, 1);
+  // The first reading counted the way it is counted now is the one later readings are compared with.
+  const base = list.findIndex((p) => p.countedAs === COUNTED_AS);
+  while (list.length > MAX_POINTS) list.splice(base === 1 ? 2 : 1, 1);
   fs.writeFileSync(file(), JSON.stringify(list), 'utf8');
   return list;
 }

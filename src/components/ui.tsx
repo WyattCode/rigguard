@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Minus } from 'lucide-react';
 
 /** Building blocks of the dark-tile design. Their looks live in src/index.css. */
@@ -83,12 +84,14 @@ export const Dialog: React.FC<{ label: string; onClose: () => void; locked?: boo
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [p.locked, p.onClose]);
-  return (
+  // Outside the page: its fading top edge and its scrolling would otherwise clip the overlay.
+  return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && !p.locked && p.onClose()}>
       <div ref={box} className="dlg" role={p.alert ? 'alertdialog' : 'dialog'} aria-modal="true" aria-label={p.label} style={p.width ? { width: `min(${p.width}px, 100%)` } : undefined}>
         {p.children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

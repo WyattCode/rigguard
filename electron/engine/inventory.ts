@@ -94,7 +94,7 @@ function friendly(name: string): string {
   return name.replace(/^electron\.app\./i, '').replace(/\.lnk$/i, '').replace(/^(.+)\.\1$/i, '$1').replace(/_[0-9A-F]{8,}$/i, '').replace(/[-_]?\{[0-9A-F-]{30,}\}/i, '');
 }
 
-export async function runInventory(managedServices: string[]): Promise<Inventory> {
+export async function runInventory(managedServices: string[], onLine?: (line: string) => void): Promise<Inventory> {
   const ps = `
 $ErrorActionPreference = 'SilentlyContinue'
 $runs = New-Object System.Collections.ArrayList
@@ -179,15 +179,17 @@ foreach ($r in $runs) {
   $exe = if ($c -match '^"([^"]+)"') { $matches[1] } elseif ($c -match '^(.*?\\.exe)') { $matches[1] } else { $c }
   if (Test-Path -LiteralPath $exe -PathType Leaf) { $publishers[$exe] = [string](Get-Item -LiteralPath $exe).VersionInfo.CompanyName }
 }
+Write-Output '===PART startup==='
 $sysDisk = [string](Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':'))).DiskNumber
 $disks = @(Get-PhysicalDisk | ForEach-Object { @{ name=[string]$_.FriendlyName; media=[string]$_.MediaType; health=[string]$_.HealthStatus; size=[math]::Round($_.Size / 1GB, 0); system=([string]$_.DeviceId -eq $sysDisk) } })
 # Programs that have shown an icon by the clock. Windows keeps the list for its own settings page.
 $tray = @(Get-ChildItem -LiteralPath 'HKCU:\\Control Panel\\NotifyIconSettings' | ForEach-Object { [string](Get-ItemProperty -LiteralPath $_.PSPath).ExecutablePath } | Where-Object { $_ })
+Write-Output '===PART disks==='
 Write-Output '===INV_BEGIN==='
 @{ runs=@($runs); tasks=$tasks; services=$services; publishers=$publishers; disks=$disks; store=@($store); tray=$tray } | ConvertTo-Json -Depth 4 -Compress
 Write-Output '===INV_END==='
 `;
-  const res = await runPsReadOnly(ps, 40000);
+  const res = await runPsReadOnly(ps, 40000, onLine);
   const match = res.stdout.match(/===INV_BEGIN===\s*([\s\S]*?)\s*===INV_END===/);
   const failed: Inventory = { ok: false, startup: [], disks: [], servicePids: new Map(), trayPaths: [] };
   if (!match) return failed;

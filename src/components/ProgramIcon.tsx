@@ -31,7 +31,7 @@ export const ProgramIcon: React.FC<{ name: string; path?: string; size?: number 
   ) : (
     <span
       aria-hidden="true"
-      className="shrink-0 rounded-[6px] bg-sel flex items-center justify-center font-semibold"
+      className="shrink-0 rounded-[6px] bg-sel flex items-center justify-center font-bold"
       style={{ width: size, height: size, fontSize: Math.round(size * 0.48) }}
     >
       {name.trim().charAt(0).toUpperCase()}

@@ -19,7 +19,7 @@ export function anomalyToAction(an: AnomalyItem): ActionItem {
   return {
     id: an.id,
     kind: 'kill_process',
-    title: `结束异常进程：${an.processName} (${an.metricText})`,
+    title: `结束异常进程：${an.label} (${an.metricText})`,
     impactNote: an.sideEffect,
     rollbackNote: an.rollbackHint,
     requiresAdmin: false,

@@ -109,16 +109,16 @@ h1 {
 h2 {
   font-size: 17px;
   line-height: 1.45;
-  font-weight: 600;
+  font-weight: 700;
 }
 h3 {
   font-size: 14.5px;
   line-height: 1.5;
-  font-weight: 600;
+  font-weight: 700;
 }
 .num {
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
 }
 svg.lucide {
@@ -222,7 +222,7 @@ svg.lucide {
   padding: 0 12px;
   border-radius: 12px;
   color: rgb(var(--c-mute));
-  font-weight: 500;
+  font-weight: 400;
   width: 100%;
   text-align: left;
   flex: none;
@@ -358,7 +358,7 @@ svg.lucide {
   border-radius: 11px;
   background: rgb(var(--c-sel));
   color: rgb(var(--c-fg));
-  font-weight: 500;
+  font-weight: 400;
   text-align: center;
   line-height: 1.4;
   flex: none;
@@ -420,7 +420,7 @@ svg.lucide {
   border-radius: 99px;
   background: rgb(var(--c-sel));
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 400;
   white-space: nowrap;
   line-height: 1.7;
 }
@@ -462,10 +462,9 @@ svg.lucide {
 .bar.tall {
   height: 16px;
 }
-.bar.busy i {
-  width: 34%;
-  background: rgb(var(--c-mint));
-  animation: sweep 1.4s ease-in-out infinite;
+.bar i.grow-in {
+  min-width: 0;
+  transition: width 0.4s ease-out;
 }
 /* The junk page: one ring carries scanning, cleaning and the result. */
 .banner:has(.dial) {
@@ -613,7 +612,21 @@ svg.lucide {
   border-radius: 50%;
   background: rgb(var(--c-line2));
 }
-.steps li.done .mark svg {
+.steps .left {
+  flex: none;
+}
+.steps li > .num {
+  min-width: 76px;
+  text-align: right;
+}
+.steps li.nothing,
+.steps li.nothing .mark svg {
+  color: rgb(var(--c-mute));
+}
+.dlg .list.tight > li {
+  padding: 7px 0;
+}
+.steps li.done:not(.nothing) .mark svg {
   color: rgb(var(--c-accent));
   animation: rise 0.3s ease-out both;
 }
@@ -625,14 +638,10 @@ svg.lucide {
 .list > li.off > .num {
   opacity: 0.55;
 }
-.scangroup + .scangroup {
-  margin-top: -2px;
-}
 .scangrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px 14px;
-  margin-top: 2px;
+  gap: 2px 14px;
 }
 .scangrid li {
   display: flex;
@@ -782,7 +791,7 @@ svg.lucide {
 }
 .big-num small {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   margin-left: 5px;
   color: rgb(var(--c-mute));
 }
@@ -825,7 +834,6 @@ svg.lucide {
 .runlist li.doing {
   background: rgb(var(--c-sel));
 }
-.runlist.looking svg,
 .runlist li.done svg {
   color: rgb(var(--c-accent));
 }
@@ -956,6 +964,16 @@ svg.lucide {
   align-items: center;
   gap: 14px;
 }
+.sline.rline {
+  grid-template-columns: minmax(0, 1fr) 130px 84px;
+}
+/* Text under a row's name starts where the name starts, past the icon. */
+.under {
+  padding-left: 34px;
+}
+.runlist.flush li {
+  padding-inline: 0;
+}
 .sopen {
   display: flex;
   align-items: center;
@@ -1022,6 +1040,10 @@ svg.lucide {
   .sline {
     grid-template-columns: minmax(0, 1fr) 72px auto;
   }
+  .sline.rline {
+    grid-template-columns: minmax(0, 1fr) 84px;
+  }
+  .rline > .bar,
   .sbar {
     display: none;
   }
@@ -1061,13 +1083,13 @@ button.tile.tool {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-weight: 600;
+  font-weight: 700;
   font-size: 17px;
 }
 .tool .top em {
   margin-left: auto;
   font-style: normal;
-  font-weight: 500;
+  font-weight: 400;
   font-size: 13px;
   color: rgb(var(--c-mute));
   display: inline-flex;
@@ -1139,7 +1161,7 @@ button.tile.tool {
   padding: 0 13px;
   border-radius: 9px;
   color: rgb(var(--c-mute));
-  font-weight: 500;
+  font-weight: 400;
   cursor: pointer;
 }
 .seg button[aria-pressed='true'],
@@ -1148,8 +1170,15 @@ button.tile.tool {
   color: rgb(var(--c-fg));
   font-weight: 700;
 }
-.rank > li {
-  display: block;
+.sdet.rdet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 14px;
+}
+.rdet > .grow {
+  min-width: 220px;
 }
 .chips {
   display: flex;
@@ -1422,7 +1451,7 @@ button.tile.tool {
   color: rgb(var(--c-bg));
   padding: 11px 16px;
   border-radius: 13px;
-  font-weight: 500;
+  font-weight: 400;
   max-width: min(560px, calc(100vw - 48px));
   box-shadow: var(--shadow-pop);
 }
@@ -1455,15 +1484,6 @@ button.tile.tool {
     transform: rotate(360deg);
   }
 }
-@keyframes sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(300%);
-  }
-}
-
 /* Zoomed in, or very narrow: one column instead of squeezed ones. */
 @media (max-width: 760px) {
   .tg.tools,
@@ -1497,9 +1517,6 @@ button.tile.tool {
   /* "Still working" has to stay visible: without movement a wait looks like a freeze. */
   .spin {
     animation: spin 1.6s linear infinite !important;
-  }
-  .bar.busy i {
-    animation: sweep 2.4s ease-in-out infinite !important;
   }
   .dial .orbit {
     animation: spin 2.4s linear infinite !important;
