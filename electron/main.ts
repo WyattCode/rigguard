@@ -8,6 +8,7 @@ import { applyUpdateSettings, checkForUpdate, initUpdater, installUpdate, update
 import { focusState, startFocus, stopFocus } from './engine/focus';
 import { resetMetrics } from './engine/history';
 import { analyzeSpace } from './engine/space';
+import { bootEffect } from './engine/effect';
 import { applyBackgroundSettings, initBackground, staysResident } from './background';
 import { runSystemScan } from './engine/scanner';
 import { cleanJunk, junkReport, recordClean, runSafeDailyClean } from './engine/junk';
@@ -206,8 +207,8 @@ function registerIpcHandlers(): void {
     working++;
     try {
       const result = await cleanJunk(Array.isArray(ids) ? ids.filter((i) => typeof i === 'string') : [], {
-        onStart: (id) => {
-          if (!event.sender.isDestroyed()) event.sender.send('iguard:junk-progress', id);
+        onProgress: (steps) => {
+          if (!event.sender.isDestroyed()) event.sender.send('iguard:junk-progress', steps);
         }
       });
       recordClean(result.freedMb);
@@ -253,7 +254,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('iguard:execute', async (event, actions: ActionItem[]) => {
     working++;
     try {
-      return await executeActionPlan(actions, { apps: lastReport?.apps || [], startup: lastReport?.startup || [] }, (step) => {
+      return await executeActionPlan(actions, { apps: lastReport?.apps || [], startup: lastReport?.startup || [], sealed: lastReport?.sealedTargets || [] }, (step) => {
         if (!event.sender.isDestroyed()) event.sender.send('iguard:exec-step', step);
       });
     } finally {
@@ -310,6 +311,11 @@ function registerIpcHandlers(): void {
   });
 
   // Cheap figures for the home page before a check has run.
+  ipcMain.handle('iguard:boot-effect', (_event, seenAt: unknown, seenSince: unknown) => {
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+    return bootEffect(num(seenAt), num(seenSince));
+  });
+
   ipcMain.handle('iguard:quick-facts', (): QuickFacts => {
     const gb = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
     let cFreeGb = 0;

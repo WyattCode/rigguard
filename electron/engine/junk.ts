@@ -6,8 +6,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { getDataDir } from './config';
-import { psq, runPsElevated, runPsReadOnly } from './powershell';
-import type { DailyCleanResult, JunkGroup, JunkItem, JunkLog, JunkReport, JunkResult, SpaceEntry } from './types';
+import { runPsReadOnly } from './powershell';
+import type { DailyCleanResult, JunkGroup, JunkItem, JunkLog, JunkReport, JunkResult, JunkStep, SpaceEntry } from './types';
 
 export interface JunkDirs {
   localAppData: string;
@@ -40,8 +40,8 @@ export interface JunkRule {
   name: string;
   description: string;
   consequence: string;
-  requiresAdmin: boolean;
-  defaultSelected: boolean;
+  /** Also cleaned with nobody watching: the weekly run and the search command. */
+  unattended: boolean;
   /** Files changed or created more recently than this stay. */
   minAgeHours: number;
   roots: string[];
@@ -79,8 +79,8 @@ const resolved = (p: string) => {
   }
 };
 
-const GUARDED = 'gemini|antigravity|claude|codex|rigguard|iguard';
-const GUARDED_RE = new RegExp(GUARDED, 'i');
+/** Top-level temp folders left alone: tools that keep work there, and chat apps (their files cannot be got back). */
+const GUARDED_RE = /gemini|antigravity|claude|codex|rigguard|iguard|wechat|weixin|xwechat|wxwork|tencent|qq|dingtalk|feishu|lark/i;
 
 const subfolders = (dir: string, match?: RegExp): string[] => {
   try {
@@ -113,22 +113,18 @@ export function junkRules(d: JunkDirs = junkDirs()): JunkRule[] {
     name,
     description,
     consequence: '删掉没有影响。',
-    requiresAdmin: false,
-    defaultSelected: true,
+    unattended: true,
     minAgeHours: 0,
     roots,
     ...more
   });
-  const admin = (id: string, name: string, description: string, roots: string[], more: Partial<JunkRule> = {}) =>
-    leftover(id, name, description, roots, { requiresAdmin: true, defaultSelected: false, ...more });
   const cache = (id: string, name: string, description: string, consequence: string, roots: string[], more: Partial<JunkRule> = {}): JunkRule => ({
     id,
     group: 'cache',
     name,
     description,
     consequence,
-    requiresAdmin: false,
-    defaultSelected: false,
+    unattended: false,
     minAgeHours: 0,
     roots,
     ...more
@@ -141,11 +137,6 @@ export function junkRules(d: JunkDirs = junkDirs()): JunkRule[] {
     leftover('user_temp', '临时文件', '安装和运行程序时留下的文件，一天内的会保留。', [d.temp], { minAgeHours: 24, guarded: true }),
     leftover('crash_dumps', '程序崩溃记录', '程序崩溃时写下的内存记录。', [local('CrashDumps')]),
     leftover('user_wer', 'Windows 错误报告', '等待发送或已发送的错误记录。', [local('Microsoft', 'Windows', 'WER')]),
-    admin('win_temp', '系统临时文件', '系统和安装程序留下的文件，一天内的会保留。', [win('Temp')], { minAgeHours: 24, guarded: true }),
-    admin('wu_download', '系统更新安装包', '装过的 Windows 更新留下的文件。', [win('SoftwareDistribution', 'Download')], { minAgeHours: 24 }),
-    admin('system_wer', '系统错误报告', '系统级的错误记录。', [path.join(d.programData, 'Microsoft', 'Windows', 'WER')]),
-    admin('memory_dumps', '蓝屏记录', '蓝屏时写下的内存记录。', [win('Minidump'), win('MEMORY.DMP')], { consequence: '正在排查蓝屏的话先留着。' }),
-
     browser('chrome', 'Chrome 缓存', chromiumCaches(local('Google', 'Chrome', 'User Data'))),
     browser('edge', 'Edge 缓存', chromiumCaches(local('Microsoft', 'Edge', 'User Data'))),
     browser('firefox', 'Firefox 缓存', subfolders(local('Mozilla', 'Firefox', 'Profiles')).map((p) => path.join(p, 'cache2'))),
@@ -176,8 +167,7 @@ export function junkRules(d: JunkDirs = junkDirs()): JunkRule[] {
       name: '回收站',
       description: '你删掉的文件，全部磁盘。',
       consequence: '清空后不能再还原。',
-      requiresAdmin: false,
-      defaultSelected: false,
+      unattended: false,
       minAgeHours: 0,
       roots: d.recycleRoots
     }
@@ -280,7 +270,7 @@ async function sweep(rule: JunkRule, root: string, tally: Tally, remove: boolean
 
 /** Only the deleted items themselves; each drive keeps one folder per account and we can read our own. */
 async function sweepRecycleBin(roots: string[], deadline: number, tally: Tally): Promise<Tally> {
-  const all: JunkRule = { id: 'recycle_bin', group: 'recycle', name: '', description: '', consequence: '', requiresAdmin: false, defaultSelected: false, minAgeHours: 0, roots: [] };
+  const all: JunkRule = { id: 'recycle_bin', group: 'recycle', name: '', description: '', consequence: '', unattended: false, minAgeHours: 0, roots: [] };
   for (const root of roots) {
     for (const account of subfolders(root)) {
       let names: string[];
@@ -315,8 +305,6 @@ const toItem = (rule: JunkRule, t: Tally): JunkItem => ({
   name: rule.name,
   description: rule.description,
   consequence: rule.consequence,
-  requiresAdmin: rule.requiresAdmin,
-  defaultSelected: rule.defaultSelected,
   sizeMb: mb(t.bytes),
   fileCount: t.files,
   unknown: t.denied,
@@ -368,48 +356,11 @@ export async function oldInstallers(d: JunkDirs = junkDirs()): Promise<SpaceEntr
   return out.sort((a, b) => b.sizeMb - a.sizeMb);
 }
 
-/** What the elevated script runs for one rule. It reports one RG_JUNK line with what it did. */
-export function adminSnippet(rule: JunkRule): string {
-  return [
-    `$script:n = 0; $script:b = 0L; $script:s = 0; $cut = (Get-Date).AddHours(-${rule.minAgeHours})`,
-    ...rule.roots.filter((root) => !rule.refuse?.(resolved(root))).map((root) => `Clear-RgJunk -Root ${psq(root)} -Guarded $${rule.guarded === true}`),
-    `Write-Output ">>> RG_JUNK ${rule.id} $($script:n) $($script:b) $($script:s)"`
-  ].join('\n');
-}
-
-export const ADMIN_JUNK_HELPER = `function Remove-RgFile($f) {
-  if ($f.LastWriteTime -gt $cut -or $f.CreationTime -gt $cut) { return $false }
-  try { $len = $f.Length; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $script:n++; $script:b += $len; return $true }
-  catch { $script:s++; return $false }
-}
-function Clear-RgFolder($dir, $top, $guarded) {
-  $empty = $true
-  foreach ($it in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
-    if ($guarded -and $top -and $it.Name -match '(?i)${GUARDED}') { $empty = $false; continue }
-    if ($it.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $empty = $false; continue }
-    if ($it.PSIsContainer) {
-      $old = $it.LastWriteTime -le $cut -and $it.CreationTime -le $cut
-      if ((Clear-RgFolder $it.FullName $false $guarded) -and $old) {
-        try { Remove-Item -LiteralPath $it.FullName -Force -ErrorAction Stop } catch { $empty = $false }
-      } else { $empty = $false }
-    } elseif (-not (Remove-RgFile $it)) { $empty = $false }
-  }
-  return $empty
-}
-function Clear-RgJunk($Root, $Guarded) {
-  $item = Get-Item -LiteralPath $Root -Force -ErrorAction SilentlyContinue
-  if ($null -eq $item) { return }
-  if ($item.PSIsContainer) { [void](Clear-RgFolder $item.FullName $true $Guarded) } else { [void](Remove-RgFile $item) }
-}`;
-
-/** The wait covers the Windows prompt and the deleting; old update files can take minutes. */
-const ADMIN_WAIT_MS = 10 * 60_000;
-
 export interface CleanDeps {
   rules?: JunkRule[];
-  onStart?: (id: string) => void;
+  /** Where each chosen rule stands, several times a second while cleaning. */
+  onProgress?: (steps: JunkStep[]) => void;
   emptyRecycleBin?: () => Promise<boolean>;
-  runElevated?: typeof runPsElevated;
 }
 
 const emptyRecycleBin = async () => {
@@ -418,50 +369,44 @@ try { Clear-RecycleBin -Force; Write-Output 'RG_BIN=ok' } catch { Write-Output (
   return res.stdout.includes('RG_BIN=ok');
 };
 
-/** Deletes what the chosen rules cover. Ids that are not rules are ignored. */
+/**
+ * Deletes what the chosen rules cover. Ids that are not rules are ignored. Nothing here asks Windows for
+ * permission: cleaning never puts a window in front of the person.
+ */
 export async function cleanJunk(ids: string[], deps: CleanDeps = {}): Promise<JunkResult> {
   const rules = (deps.rules ?? junkRules()).filter((r) => ids.includes(r.id));
-  const result: JunkResult = { freedMb: 0, deletedFiles: 0, skippedFiles: 0, adminCancelled: false, failed: [] };
-  let bytes = 0;
+  const result: JunkResult = { freedMb: 0, deletedFiles: 0, skippedFiles: 0, failed: [] };
+  const tallies = rules.map(emptyTally);
+  const states: JunkStep['state'][] = rules.map(() => 'waiting');
+  const report = () => deps.onProgress?.(rules.map((r, i) => ({ id: r.id, state: states[i], freedMb: mb(tallies[i].bytes), skipped: tallies[i].skipped })));
+  const timer = deps.onProgress && setInterval(report, REPORT_MS);
 
-  for (const rule of rules.filter((r) => !r.requiresAdmin)) {
-    deps.onStart?.(rule.id);
-    if (rule.group === 'recycle') {
-      const before = await measureRule(rule, 60000);
-      const said = await (deps.emptyRecycleBin ?? emptyRecycleBin)();
-      const after = await measureRule(rule, 60000);
-      bytes += Math.max(0, before.bytes - after.bytes);
-      result.deletedFiles += Math.max(0, before.files - after.files);
-      // Clear-RecycleBin can report an error after emptying, so what is left decides.
-      if (!said && after.files > 0) result.failed.push(rule.name);
-      continue;
-    }
-    const tally = emptyTally();
-    for (const root of rule.roots) await sweep(rule, root, tally, true, Infinity);
-    bytes += tally.bytes;
-    result.deletedFiles += tally.files;
-    result.skippedFiles += tally.skipped;
-  }
-
-  // Everything that needs permission goes through one prompt.
-  const elevated = rules.filter((r) => r.requiresAdmin);
-  if (elevated.length > 0) {
-    deps.onStart?.('admin');
-    const run = await (deps.runElevated ?? runPsElevated)([ADMIN_JUNK_HELPER, ...elevated.map(adminSnippet)].join('\n\n'), 'iguard_junk', () => deps.onStart?.('approved'), ADMIN_WAIT_MS);
-    if (run.uacCancelled) result.adminCancelled = true;
-    else {
-      const reported = new Set<string>();
-      for (const [, id, n, b, s] of run.logOutput.matchAll(/>>> RG_JUNK (\w+) (\d+) (\d+) (\d+)/g)) {
-        reported.add(id);
-        result.deletedFiles += Number(n);
-        bytes += Number(b);
-        result.skippedFiles += Number(s);
+  try {
+    for (const [i, rule] of rules.entries()) {
+      const tally = tallies[i];
+      states[i] = 'running';
+      report();
+      if (rule.group === 'recycle') {
+        const before = await measureRule(rule, 60000);
+        const said = await (deps.emptyRecycleBin ?? emptyRecycleBin)();
+        const after = await measureRule(rule, 60000);
+        tally.bytes = Math.max(0, before.bytes - after.bytes);
+        tally.files = Math.max(0, before.files - after.files);
+        // Clear-RecycleBin can report an error after emptying, so what is left decides.
+        if (!said && after.files > 0) result.failed.push(rule.name);
+      } else {
+        for (const root of rule.roots) await sweep(rule, root, tally, true, Infinity);
       }
-      result.failed.push(...elevated.filter((r) => !reported.has(r.id)).map((r) => r.name));
+      states[i] = 'done';
+      report();
     }
+  } finally {
+    clearInterval(timer);
   }
 
-  result.freedMb = mb(bytes);
+  result.freedMb = mb(tallies.reduce((a, t) => a + t.bytes, 0));
+  result.deletedFiles = tallies.reduce((a, t) => a + t.files, 0);
+  result.skippedFiles = tallies.reduce((a, t) => a + t.skipped, 0);
   return result;
 }
 
@@ -498,8 +443,8 @@ export async function junkReport(onProgress?: (items: JunkItem[]) => void): Prom
   return { items, installers, cFreeGb, log: loadJunkLog() };
 }
 
-/** The leftovers that need no permission: what the one-click button, the check-up and the weekly run use. */
-export const defaultJunk = (rules: JunkRule[] = junkRules()) => rules.filter((r) => r.defaultSelected && !r.requiresAdmin);
+/** The leftovers: what the home page, the search command and the weekly run clean without being asked about each. */
+export const defaultJunk = (rules: JunkRule[] = junkRules()) => rules.filter((r) => r.unattended);
 
 export async function runSafeDailyClean(): Promise<DailyCleanResult> {
   const res = await cleanJunk(defaultJunk().map((r) => r.id));

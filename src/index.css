@@ -465,31 +465,163 @@ svg.lucide {
   background: rgb(var(--c-mint));
   animation: sweep 1.4s ease-in-out infinite;
 }
-/* The scan: how far it is, with light running along it so it never looks stopped. */
-.scanbar {
+/* The junk page: one ring carries scanning, cleaning and the result. */
+.banner:has(.dial) {
+  min-height: 124px;
+}
+.banner:has(.dial) h1 {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+/* The ring stays beside its figure when the window is narrow. */
+.banner:has(.dial) > .grow {
+  min-width: 200px;
+}
+.dial {
   position: relative;
-  height: 12px;
-  border-radius: 99px;
-  background: rgb(var(--c-track));
-  overflow: hidden;
+  width: 80px;
+  height: 80px;
   flex: none;
 }
-.scanbar i {
-  position: relative;
-  display: block;
+.dial > svg {
+  width: 100%;
   height: 100%;
-  border-radius: 99px;
-  background: rgb(var(--c-mint));
-  overflow: hidden;
-  transition: width 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
+  transform: rotate(-90deg);
 }
-.scanbar::after {
-  content: '';
+.dial circle {
+  fill: none;
+  stroke-width: 7;
+}
+.dial .track {
+  stroke: rgb(var(--c-track));
+}
+.dial .fill {
+  stroke: rgb(var(--c-mint));
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  transition: stroke-dashoffset 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+/* A thin arc outside the ring, so it shows whatever the ring has filled. */
+.dial .orbit {
+  r: 39px;
+  stroke: rgb(var(--c-mint));
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 18 82;
+  transform-origin: 40px 40px;
+  animation: spin 1.3s linear infinite;
+}
+.dial.busy > svg {
+  overflow: visible;
+}
+.dial .mid {
   position: absolute;
   inset: 0;
-  width: 34%;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
-  animation: sweep 1.2s linear infinite;
+  display: grid;
+  place-items: center;
+}
+.dial .mid b {
+  font-size: 17px;
+}
+.dial .mid .lucide {
+  width: 24px;
+  height: 24px;
+  color: rgb(var(--c-accent));
+}
+.dial.done::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgb(var(--c-mint));
+  opacity: 0;
+  animation: burst 0.7s ease-out;
+}
+.drawn {
+  width: 36px;
+  height: 36px;
+  fill: none;
+  stroke: rgb(var(--c-accent));
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.drawn path {
+  stroke-dasharray: 1;
+  animation: draw 0.45s 0.1s ease-out both;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes burst {
+  from {
+    opacity: 0.8;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+.steps {
+  display: grid;
+  gap: 2px;
+}
+.steps li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  overflow: hidden;
+  isolation: isolate;
+  transition: background-color 0.25s, color 0.25s;
+}
+.steps li.waiting {
+  color: rgb(var(--c-mute));
+}
+.steps li.running {
+  background: rgb(var(--c-hover));
+}
+.steps .fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(var(--c-mint) / 0.2);
+  transform-origin: left;
+  transition: transform 0.18s linear;
+}
+.steps .mark {
+  width: 18px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.steps .mark svg {
+  width: 18px;
+  height: 18px;
+}
+.steps .mark b {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(var(--c-line2));
+}
+.steps li.done .mark svg {
+  color: rgb(var(--c-accent));
+  animation: rise 0.3s ease-out both;
+}
+.grouphead {
+  gap: 12px;
+  min-height: 36px;
+}
+.list > li.off > .grow,
+.list > li.off > .num {
+  opacity: 0.55;
 }
 .scangroup + .scangroup {
   margin-top: -2px;
@@ -624,6 +756,9 @@ svg.lucide {
 .stats.two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+/* Figures side by side; one of them alone simply takes the row. */
+.effect { display: flex; flex-wrap: wrap; gap: 12px 40px; }
+.effect > div { flex: 1 1 200px; min-width: 0; }
 .tile.hwline {
   flex-direction: row;
   flex-wrap: wrap;
@@ -1256,6 +1391,13 @@ button.tile.tool {
   .phead .tag {
     display: none;
   }
+  .dial {
+    width: 64px;
+    height: 64px;
+  }
+  .banner:has(.dial) h1 {
+    font-size: 23px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1272,8 +1414,8 @@ button.tile.tool {
   .bar.busy i {
     animation: sweep 2.4s ease-in-out infinite !important;
   }
-  .scanbar::after {
-    display: none;
+  .dial .orbit {
+    animation: spin 2.4s linear infinite !important;
   }
 }
 

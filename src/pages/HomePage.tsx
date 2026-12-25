@@ -17,13 +17,12 @@ import {
   ScanSearch,
   Shield,
   SlidersHorizontal,
-  Trash2,
   TriangleAlert,
   Undo2,
   X,
   Zap
 } from 'lucide-react';
-import type { ExecStep, QuickFacts, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
+import type { BootEffect, ExecStep, QuickFacts, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
 import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, startKeysOf, type Advice, type BootProgram, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
 import type { LastSeen, SeenProgram } from '../lib/lastSeen';
 import { describeItems } from '../lib/turnedOff';
@@ -34,7 +33,6 @@ import { Banner, Bar, Lane, Tick, fmtMb } from '../components/ui';
 export interface Run {
   before: SystemScanReport;
   groups: PlanGroup[];
-  cleaned: boolean;
   step: ExecStep;
   /** Set once the work and the second check are finished. */
   result?: { snapshotId?: string; error?: string };
@@ -47,15 +45,15 @@ interface Props {
   /** A check is still running, perhaps one the user stopped watching. */
   busy: boolean;
   lastSeen: LastSeen | null;
+  /** Shown once, the first time the window is open after signing in again. */
+  effect: BootEffect | 'soon' | null;
   run: Run | null;
   snapshots: SnapshotRecord[];
   undoing: boolean;
   choices: Choices;
   prefs: Prefs;
-  clean: boolean;
   onTick: (programs: PlanProgram[], on: boolean) => void;
   onIgnore: (program: PlanProgram) => void;
-  onClean: (on: boolean) => void;
   onCheck: () => void;
   onCancel: () => void;
   onExecute: () => void;
@@ -100,7 +98,7 @@ interface Figure {
   hi?: boolean;
   note: React.ReactNode;
   warn?: boolean;
-  /** Memory and disk: one line of text while all of them are fine. */
+  /** Memory: one line of text while it is fine. */
   hardware?: boolean;
 }
 
@@ -147,12 +145,7 @@ const ramFigure = (free: number, total: number): Figure => {
   return { hardware: true, label: '可用内存', value: free, unit: 'GB', used: Math.max(0, total - free), max: total, warn: !fine, note: `一共 ${Math.round(total)} GB，${fine ? '很够用' : '有点紧'}` };
 };
 
-const diskFigure = (free: number, total: number): Figure => {
-  const fine = free >= 20 && free / total >= 0.08;
-  return { hardware: true, label: 'C 盘剩余', value: Math.round(free), unit: 'GB', used: Math.max(0, total - free), max: total, warn: !fine, note: `一共 ${Math.round(total)} GB，${fine ? '还够用' : '快满了'}` };
-};
-
-const hardwareFigures = (free: number, total: number, cFree: number, cTotal: number): Figure[] => [ramFigure(free, total), ...(cTotal > 0 ? [diskFigure(cFree, cTotal)] : [])];
+const hardwareFigures = (free: number, total: number): Figure[] => [ramFigure(free, total)];
 
 /** Only programs that hold something get a bar; the others are counted in one line. */
 const BootTile: React.FC<{ programs: SeenProgram[]; note?: string; onOpen: Props['onOpen'] }> = ({ programs, note, onOpen }) => {
@@ -182,8 +175,55 @@ const BootTile: React.FC<{ programs: SeenProgram[]; note?: string; onOpen: Props
   );
 };
 
+/** What the last changes came to. Only figures that were measured, and what did not hold. */
+const EffectTile: React.FC<{ effect: BootEffect; onOpen: Props['onOpen'] }> = ({ effect, onOpen }) => {
+  const saved = effect.beforeMb - effect.nowMb;
+  // A few MB either way is how memory always moves, not something that was saved.
+  const real = saved >= Math.max(10, effect.beforeMb * 0.1);
+  const same = !real && effect.beforeMb >= 1 && effect.nowMb >= 1;
+  if (effect.startupOff === 0 && !real && effect.back.length === 0) return null;
+  return (
+    <section className="tile">
+      <div className="title">
+        <h2>重启后的效果</h2>
+        <button className="btn" onClick={() => onOpen('rollback')}>
+          去更改记录
+        </button>
+      </div>
+      {(effect.startupOff > 0 || real) && (
+        <div className="effect">
+          {effect.startupOff > 0 && (
+            <div>
+              <p className="sm mut">开机启动少了</p>
+              <p className="num big-num acct">
+                {effect.startupOff}
+                <small>个</small>
+              </p>
+            </div>
+          )}
+          {real && (
+            <div>
+              <p className="sm mut">内存占用少了</p>
+              <p className="num big-num acct">{fmtMb(saved)}</p>
+              <p className="sm mut">
+                关掉的程序处理前占 {fmtMb(effect.beforeMb)}，{effect.nowMb >= 1 ? `现在占 ${fmtMb(effect.nowMb)}` : '现在不占内存'}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+      {same && (
+        <p className="sm mut">
+          关掉的程序处理前占 {fmtMb(effect.beforeMb)}，现在占 {fmtMb(effect.nowMb)}。
+        </p>
+      )}
+      {effect.back.length > 0 && <p className="sm warnt">{effect.back.join('、')} 没有保持关闭。</p>}
+    </section>
+  );
+};
+
 // 1. Before the check -----------------------------------------------------------
-const Idle: React.FC<Props> = ({ snapshots, lastSeen, onCheck, onOpen, onRestart }) => {
+const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, onCheck, onOpen, onRestart }) => {
   const facts = useQuickFacts();
   // A change that did not take is not something that was done.
   const applied = (s: SnapshotRecord) => s.items.filter((i) => !i.restored && !i.failed);
@@ -204,13 +244,21 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, onCheck, onOpen, onRestart
           </button>
         }
       />
+      {effect === 'soon' ? (
+        <section className="tile foot">
+          <Clock />
+          <p className="grow">重启后的效果要等开机满 2 分钟再统计。</p>
+        </section>
+      ) : (
+        effect && <EffectTile effect={effect} onOpen={onOpen} />
+      )}
       {facts ? (
-        <Stats items={hardwareFigures(facts.freeRamGb, facts.totalRamGb, facts.cFreeGb, facts.cTotalGb)} />
+        <Stats items={hardwareFigures(facts.freeRamGb, facts.totalRamGb)} />
       ) : (
         <section className="tile">
           <p className="row mut" role="status">
             <Spin />
-            正在读内存和硬盘…
+            正在读内存…
           </p>
         </section>
       )}
@@ -245,8 +293,7 @@ const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => {
   const looking: [React.ReactNode, string][] = [
     [<Power key="i" />, '开机启动'],
     [<Activity key="i" />, '后台程序'],
-    [<Trash2 key="i" />, '临时文件'],
-    [<SlidersHorizontal key="i" />, '系统设置和硬盘']
+    [<SlidersHorizontal key="i" />, '系统设置和硬盘健康']
   ];
   return (
     <div className="stack">
@@ -304,7 +351,7 @@ const Failed: React.FC<Props> = ({ busy, onCheck, onCancel }) => {
           </>
         }
       />
-      {facts && <Stats items={hardwareFigures(facts.freeRamGb, facts.totalRamGb, facts.cFreeGb, facts.cTotalGb)} />}
+      {facts && <Stats items={hardwareFigures(facts.freeRamGb, facts.totalRamGb)} />}
     </div>
   );
 };
@@ -424,32 +471,19 @@ const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick:
   );
 };
 
-const CleanRow: React.FC<{ d: Diagnosis; report: SystemScanReport; clean: boolean; onClean: Props['onClean']; onOpen: Props['onOpen'] }> = ({ d, report, clean, onClean, onOpen }) => {
-  const files = report.caches.filter((c) => c.tier === 'safe' && !c.requiresAdmin && c.sizeMb >= 1);
-  const list = files.map((c) => `${c.name} ${fmtMb(c.sizeMb)}`).join('、');
-  return (
-    <PlanRow
-      tick={<Tick state={clean} label={`清理 ${fmtMb(d.cleanMb)} 临时文件`} onClick={() => onClean(!clean)} />}
-      title={`清理 ${fmtMb(d.cleanMb)} 临时文件`}
-      off={!clean}
-      noteTitle={list}
-      note={list}
-      irreversible="不能撤销"
-      button={
-        <button className="btn" onClick={() => onOpen('clean')}>
-          看明细
-        </button>
-      }
-    />
-  );
-};
-
-const AdviceTile: React.FC<{ advice: Advice; onRestart: () => void }> = ({ advice, onRestart }) => (
+const AdviceTile: React.FC<{ advice: Advice; onRestart: () => void; onOpen: Props['onOpen'] }> = ({ advice, onRestart, onOpen }) => (
   <section className="tile foot">
     <Info />
     <p className="grow">{advice.text}</p>
     {advice.button && (
-      <button className="btn" onClick={() => (advice.id === 'restart' ? onRestart() : window.iguard.openSettings(advice.id === 'power' ? 'power' : 'animations'))}>
+      <button
+        className="btn"
+        onClick={() => {
+          if (advice.id === 'restart') onRestart();
+          else if (advice.id === 'space') onOpen('clean');
+          else window.iguard.openSettings(advice.id === 'power' ? 'power' : 'animations');
+        }}
+      >
         {advice.button}
       </button>
     )}
@@ -457,9 +491,9 @@ const AdviceTile: React.FC<{ advice: Advice; onRestart: () => void }> = ({ advic
 );
 
 const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
-  const { report, choices, prefs, clean, onTick, onIgnore, onClean, onExecute, onCheck, onOpen, onRestart } = props;
+  const { report, choices, prefs, onTick, onIgnore, onExecute, onCheck, onOpen, onRestart } = props;
   const d = diagnose(report, prefs);
-  const plan = planOf(d, choices, clean);
+  const plan = planOf(d, choices);
   const boot = bootPrograms(report);
   useProgramIcons(d.groups.flatMap((g) => g.programs.map((p) => p.iconPath || '')));
 
@@ -467,8 +501,8 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const saved = totalMb(boot.filter((p) => stopping.has(p.key)));
   const off = d.startCount - plan.startAfter;
   const any = plan.actions.length > 0;
-  // The disk and space verdicts already say what their alert says.
-  const alerts = d.alerts.filter((a) => d.cause !== 'disk' && d.cause !== 'space' && a.id !== 'low_space');
+  // The disk verdict already says what its alert says, and a full C drive has its own line below.
+  const alerts = d.alerts.filter((a) => d.cause !== 'disk' && a.id !== 'low_space');
 
   return (
     <div className="stack">
@@ -500,10 +534,10 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
             hi: true,
             note: saved >= 1 ? <span className="acct">勾选项占 {fmtMb(saved)} 内存</span> : off > 0 ? '勾选项没占内存' : '还没有勾选'
           },
-          ...hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb, report.hardware.cFreeGb, report.hardware.cTotalGb)
+          ...hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb)
         ]}
       />
-      {(d.groups.length > 0 || d.cleanActions.length > 0) && (
+      {d.groups.length > 0 && (
         <section className="tile !gap-1">
           <div className="title">
             <h2>要处理的项目</h2>
@@ -513,7 +547,6 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
             {d.groups.map((g) => (
               <Group key={g.kind} group={g} max={Math.max(1, ...d.groups.flatMap((x) => x.programs.map((p) => p.memMb)))} choices={choices} onTick={onTick} onIgnore={onIgnore} />
             ))}
-            {d.cleanActions.length > 0 && <CleanRow d={d} report={report} clean={clean} onClean={onClean} onOpen={onOpen} />}
           </div>
         </section>
       )}
@@ -526,7 +559,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
         </section>
       ))}
       {d.advice.map((a) => (
-        <AdviceTile key={a.id} advice={a} onRestart={onRestart} />
+        <AdviceTile key={a.id} advice={a} onRestart={onRestart} onOpen={onOpen} />
       ))}
     </div>
   );
@@ -554,7 +587,7 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs
           </>
         }
       />
-      <Stats items={hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb, report.hardware.cFreeGb, report.hardware.cTotalGb)} />
+      <Stats items={hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb)} />
       {boot.length > 0 && <BootTile programs={boot} note={d.hiddenRunaway > 0 ? `有 ${d.hiddenRunaway} 个占用异常的程序已忽略。` : undefined} onOpen={onOpen} />}
       <section className="tile foot">
         <CircleHelp />
@@ -562,14 +595,9 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = ({ report, prefs
         <button className="btn" onClick={() => onOpen('services')}>
           查看占用排行
         </button>
-        {d.cleanMb >= 1 && (
-          <button className="btn" onClick={() => onOpen('clean')}>
-            清理 {fmtMb(d.cleanMb)} 临时文件
-          </button>
-        )}
       </section>
       {d.advice.map((a) => (
-        <AdviceTile key={a.id} advice={a} onRestart={onRestart} />
+        <AdviceTile key={a.id} advice={a} onRestart={onRestart} onOpen={onOpen} />
       ))}
     </div>
   );
@@ -583,7 +611,6 @@ const describe = (run: Run, admin: boolean): string => {
     if (n === 0) continue;
     parts.push(g.kind === 'startup' ? `关掉 ${n} 个开机启动` : g.kind === 'background' ? `拦住 ${n} 个后台程序` : `结束 ${n} 个程序`);
   }
-  if (!admin && run.cleaned) parts.push('清理临时文件');
   return parts.join('，');
 };
 
@@ -637,8 +664,7 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
 
   const { done, missed, off } = outcomeOf(run.groups, run.before, report);
   const switchedOff = done.filter((d) => d.kind === 'startup');
-  const cleanedGain = report.hardware.cFreeGb - run.before.hardware.cFreeGb;
-  const changed = done.length > 0 || cleanedGain > 0.05;
+  const changed = done.length > 0;
   const error = run.result?.error;
   const snapshot = run.result?.snapshotId;
   // Programs switched off keep running until the restart, so this is what they hold now.
@@ -648,7 +674,7 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
   const title = !changed ? '没有改成' : error || missed.length > 0 ? '处理了一部分' : '处理好了';
   const note = !changed
     ? '电脑没有变化，见下方。'
-    : `${switchedOff.length > 0 ? '开机启动的改动重启后生效。' : '改动已经生效。'}${cleanedGain > 0.05 ? '清掉的文件不能找回。' : ''}`;
+    : switchedOff.length > 0 ? '开机启动的改动重启后生效。' : '改动已经生效。';
 
   return (
     <div className="stack">
@@ -694,7 +720,7 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
               hi: true,
               note: saved >= 1 ? <span className="acct">重启后约少占 {fmtMb(saved)} 内存</span> : '设置为开机启动的程序'
             },
-            ...hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb, report.hardware.cFreeGb, report.hardware.cTotalGb)
+            ...hardwareFigures(report.hardware.freeRamGb, report.hardware.totalRamGb)
           ]}
         />
       )}
@@ -702,7 +728,7 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
         <div className="title">
           <h2>逐项结果</h2>
           <span className="sm mut">
-            {done.length + (cleanedGain > 0.05 ? 1 : 0)} 项改好了{missed.length > 0 ? `，${missed.length} 项没改成` : ''}
+            {done.length} 项改好了{missed.length > 0 ? `，${missed.length} 项没改成` : ''}
           </span>
         </div>
         <ul className="list">
@@ -728,17 +754,6 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
               </div>
             </li>
           ))}
-          {cleanedGain > 0.05 && (
-            <li>
-              <span className="tag ok">
-                <Check />
-              </span>
-              <div className="grow">
-                <h3>临时文件</h3>
-                <p className="sm mut">已经清理，C 盘多出 {cleanedGain.toFixed(1)} GB</p>
-              </div>
-            </li>
-          )}
         </ul>
       </section>
       {snapshot && changed && (
@@ -761,7 +776,7 @@ export const HomePage: React.FC<Props> = (props) => {
   if (failed) return <Failed {...props} />;
   if (!report) return <Idle {...props} />;
   const d = diagnose(report, props.prefs);
-  return d.groups.length === 0 && d.cause !== 'disk' && d.cause !== 'memory' && d.cause !== 'space' ? (
+  return d.groups.length === 0 && d.cause !== 'disk' && d.cause !== 'memory' ? (
     <Healthy {...props} report={report} />
   ) : (
     <Verdict {...props} report={report} />

@@ -90,19 +90,6 @@ export interface ProtectedItemStatus {
   lockedSystem: boolean;
 }
 
-export interface CacheItem {
-  id: string;
-  tier: 'safe' | 'protected';
-  name: string;
-  path: string;
-  sizeMb: number;
-  fileCount: number;
-  description: string;
-  riskNote: string;
-  defaultSelected: boolean;
-  requiresAdmin: boolean;
-}
-
 export interface TuningItem {
   id: 'pcie_aspm' | 'usb_suspend' | 'fast_startup' | 'x3d_balanced_lock';
   name: string;
@@ -231,6 +218,25 @@ export interface FocusState {
 /** Stages of carrying out a plan, in the order they happen. */
 export type ExecStep = 'backup' | 'user' | 'admin' | 'approved' | 'done';
 
+/** What switching programs off came to, measured after Windows was signed in to again. */
+export interface BootEffect {
+  /** Startup programs switched off that have stayed off. */
+  startupOff: number;
+  /** Memory the switched-off programs held before, and hold now. */
+  beforeMb: number;
+  nowMb: number;
+  /** Programs that are set to start again, or are running again. */
+  back: string[];
+  signedInAt: string;
+  /** The point these changes were counted from; kept by the page to show the same report again. */
+  since: number;
+}
+
+/** Too soon after sign-in to measure; ask again after this long. */
+export interface BootWait {
+  waitMs: number;
+}
+
 export interface QuickFacts {
   totalRamGb: number;
   freeRamGb: number;
@@ -253,7 +259,6 @@ export interface SystemScanReport {
   anomalies: AnomalyItem[];
   sealedTargets: SealedTargetStatus[];
   protectedItems: ProtectedItemStatus[];
-  caches: CacheItem[];
   tunings: TuningItem[];
   topByCpu: ProcessMetric[];
   topByHandles: ProcessMetric[];
@@ -285,8 +290,6 @@ export interface JunkItem {
   name: string;
   description: string;
   consequence: string;
-  requiresAdmin: boolean;
-  defaultSelected: boolean;
   /** Only what a clean would delete; files too new or in a protected folder are not counted. */
   sizeMb: number;
   fileCount: number;
@@ -296,6 +299,14 @@ export interface JunkItem {
   partial: boolean;
   /** Still being counted: the figures so far. */
   measuring?: boolean;
+}
+
+/** Where one item stands while a clean runs. */
+export interface JunkStep {
+  id: string;
+  state: 'waiting' | 'running' | 'done';
+  freedMb: number;
+  skipped: number;
 }
 
 export interface JunkLog {
@@ -315,8 +326,6 @@ export interface JunkResult {
   freedMb: number;
   deletedFiles: number;
   skippedFiles: number;
-  /** The Windows prompt was declined, so nothing needing permission was deleted. */
-  adminCancelled: boolean;
   /** Names of items that could not be cleaned at all. */
   failed: string[];
 }

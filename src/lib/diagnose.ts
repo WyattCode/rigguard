@@ -2,8 +2,8 @@
  * Turns a scan into the home page's verdict: one main cause, and the few things worth doing about it.
  * Pure functions, so the rules can be checked without the app.
  */
-import type { ActionItem, CacheItem, StartupItem, SystemAlert, SystemScanReport } from '../../electron/engine/types';
-import { anomalyToAction, blockToAction, cacheToAction, startupToAction } from './actions';
+import type { ActionItem, StartupItem, SystemAlert, SystemScanReport } from '../../electron/engine/types';
+import { anomalyToAction, blockToAction, startupToAction } from './actions';
 
 /**
  * Things people expect to be running even though they never open them. Switching one off "works" and
@@ -49,10 +49,10 @@ export interface PlanGroup {
   programs: PlanProgram[];
 }
 
-export type Cause = 'disk' | 'runaway' | 'memory' | 'space' | 'startup' | 'background' | 'fewStartup' | 'none';
+export type Cause = 'disk' | 'runaway' | 'memory' | 'startup' | 'background' | 'fewStartup' | 'none';
 
 export interface Advice {
-  id: 'restart' | 'ram' | 'ssd' | 'power' | 'animations';
+  id: 'restart' | 'space' | 'ram' | 'ssd' | 'power' | 'animations';
   text: string;
   button?: string;
 }
@@ -70,8 +70,6 @@ export interface Diagnosis {
   headline: string;
   sub: string;
   groups: PlanGroup[];
-  cleanActions: ActionItem[];
-  cleanMb: number;
   memory: MemorySplit;
   /** Distinct programs that start by themselves at sign-in. */
   startCount: number;
@@ -291,10 +289,6 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   }
   const memory: MemorySplit = { total, used: Math.max(0, inUse - boot - back), boot, back, free };
 
-  const cleanable: CacheItem[] = report.caches.filter((c) => c.tier === 'safe' && !c.requiresAdmin && c.sizeMb >= 1);
-  const cleanMb = cleanable.reduce((a, c) => a + c.sizeMb, 0);
-  const cleanActions = cleanMb >= 100 ? cleanable.map(cacheToAction) : [];
-
   const startCount = programs.size;
   const disk = report.alerts.find((a) => a.id.startsWith('disk_'));
   const lowSpace = report.alerts.some((a) => a.id === 'low_space');
@@ -319,10 +313,6 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     cause = 'memory';
     headline = '内存快用满了';
     sub = `${Math.round(hw.totalRamGb)} GB 内存只剩 ${gb(free)} 可用。`;
-  } else if (lowSpace) {
-    cause = 'space';
-    headline = `C 盘快满了，只剩 ${Math.round(hw.cFreeGb)} GB`;
-    sub = 'C 盘太满会影响系统更新和运行速度。';
   } else if (suggestions >= 3 && startCount >= 3) {
     cause = 'startup';
     // Only claim they are a burden when the memory they hold says so.
@@ -355,6 +345,8 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   }
 
   const advice: Advice[] = [];
+  // The home page is about speed; a nearly full drive gets one line that leads to the cleaning page.
+  if (lowSpace) advice.push({ id: 'space', text: 'C 盘快满了，会影响系统更新和运行速度。', button: '去垃圾清理' });
   if (hw.uptimeHours >= 24 * 7) {
     advice.push({ id: 'restart', text: `已经 ${Math.floor(hw.uptimeHours / 24)} 天没有重启。`, button: '现在重启' });
   }
@@ -376,8 +368,6 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     headline,
     sub,
     groups,
-    cleanActions,
-    cleanMb,
     memory,
     startCount,
     startKeys: [...programs.keys()],
@@ -396,18 +386,18 @@ export const isTicked = (p: PlanProgram, choices: Choices) => choices[p.id] ?? !
 export const startKeysOf = (p: PlanProgram) => [p.programKey, ...(p.startKeys ?? [])];
 
 /** What the ticked programs add up to, for the "after" panel and the button. */
-export function planOf(d: Diagnosis, choices: Choices, clean: boolean) {
+export function planOf(d: Diagnosis, choices: Choices) {
   const chosen = d.groups.map((g) => ({ kind: g.kind, programs: g.programs.filter((p) => isTicked(p, choices)) })).filter((g) => g.programs.length > 0);
   const programs = chosen.flatMap((g) => g.programs.map((p) => ({ ...p, kind: g.kind })));
   const stopping = new Set(programs.filter((p) => p.kind !== 'runaway').flatMap(startKeysOf));
   return {
     groups: chosen,
-    actions: [...programs.flatMap((p) => p.actions), ...(clean ? d.cleanActions : [])],
+    actions: programs.flatMap((p) => p.actions),
     /** Freed as soon as the programs are stopped. */
     freedNowMb: programs.filter((p) => p.kind !== 'startup').reduce((a, p) => a + p.memMb, 0),
     startAfter: d.startCount - d.startKeys.filter((k) => stopping.has(k)).length,
-    /** Ticked rows of the list, plus the cleaning if chosen. */
-    things: chosen.length + (clean && d.cleanActions.length > 0 ? 1 : 0)
+    /** Ticked rows of the list. */
+    things: chosen.length
   };
 }
 

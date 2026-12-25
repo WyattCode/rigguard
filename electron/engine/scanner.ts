@@ -1,14 +1,12 @@
 import os from 'os';
 import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
-import { defaultJunk, measureJunk } from './junk';
 import { allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
 import { startupEntriesOf } from './sameSoftware';
 import { discoverApps, exeFromCommand, hasTrayIcon, runInventory, type Inventory } from './inventory';
 import { recordMetrics } from './history';
 import {
   AnomalyItem,
-  CacheItem,
   HardwareBaseline,
   ProcessMetric,
   ProcessRow,
@@ -63,7 +61,7 @@ interface RawScanJson {
   }>;
 }
 
-const NT_PROBE = String.raw`# Task Manager's own source for private memory and file traffic; one call, no elevation.
+export const NT_PROBE = String.raw`# Task Manager's own source for private memory and file traffic; one call, no elevation.
 try {
 Add-Type -TypeDefinition @'
 using System;
@@ -314,12 +312,7 @@ $payload | ConvertTo-Json -Depth 5 -Compress
 Write-Output "===JSON_END==="
 `;
 
-  const leftovers = defaultJunk();
-  const [res, inventory, junk] = await Promise.all([
-    runPsReadOnly(psScript, 45000),
-    runInventory(managedServices),
-    measureJunk(leftovers, 4000)
-  ]);
+  const [res, inventory] = await Promise.all([runPsReadOnly(psScript, 45000), runInventory(managedServices)]);
   const match = res.stdout.match(/===JSON_BEGIN===\s*([\s\S]*?)\s*===JSON_END===/);
   if (!match) {
     throw new Error(`体检没有读到数据: ${res.stderr || res.stdout.slice(0, 300)}`);
@@ -578,20 +571,6 @@ Write-Output "===JSON_END==="
     }
   ];
 
-  // The leftovers that can go without asking for permission; the cleaning page measures everything.
-  const caches: CacheItem[] = leftovers.map((rule, i) => ({
-    id: rule.id,
-    tier: 'safe',
-    name: rule.name,
-    path: rule.roots[0],
-    sizeMb: junk[i].sizeMb,
-    fileCount: junk[i].fileCount,
-    description: rule.description,
-    riskNote: rule.consequence,
-    defaultSelected: true,
-    requiresAdmin: false
-  }));
-
   // Desktop Tunings
   const tunings: TuningItem[] = [
     {
@@ -722,7 +701,6 @@ Write-Output "===JSON_END==="
     sealedTargets,
     // Only what this machine actually has.
     protectedItems: protectedItems.filter((p) => p.isRunning || (p.kind === 'service' && svcMap.has(p.name.toLowerCase()))),
-    caches,
     tunings,
     topByCpu,
     topByHandles

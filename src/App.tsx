@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Copy, Download, FolderOpen, Home, LayoutGrid, Minus, RotateCcw, Search, Settings, Square, Trash2, X } from 'lucide-react';
-import type { ActionItem, FocusState, SnapshotRecord, SystemScanReport, UserConfig } from '../electron/engine/types';
+import type { BootEffect, ActionItem, FocusState, SnapshotRecord, SystemScanReport, UserConfig } from '../electron/engine/types';
 import { HomePage, type Run } from './pages/HomePage';
 import { ToolboxPage } from './pages/ToolboxPage';
 import { ServicesPage } from './pages/ServicesPage';
@@ -32,12 +32,18 @@ export default function App() {
   const [checked, setChecked] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [choices, setChoices] = useState<Choices>({});
-  const [clean, setClean] = useState(false);
   /** Read with each scan, so defaults do not shift under the user's hands. */
   const [prefs, setPrefs] = useState<Prefs>(NO_PREFS);
   const [update, setUpdate] = useState<UpdateState | null>(null);
   const [scanFailed, setScanFailed] = useState(false);
   const [lastSeen, setLastSeen] = useState(readLastSeen);
+  const [effect, setEffect] = useState<BootEffect | 'soon' | null>(null);
+  /** Set once something is changed: the report is about earlier changes and would now mislead. */
+  const effectOff = useRef(false);
+  const dropEffect = () => {
+    effectOff.current = true;
+    setEffect(null);
+  };
   const [restartAsked, setRestartAsked] = useState(false);
   const [cleanAsked, setCleanAsked] = useState(false);
   /** A ref, so commands built earlier still see that a run is in progress. */
@@ -102,6 +108,40 @@ export default function App() {
     }
   }, [showToast]);
 
+  // What earlier changes came to, told after signing in again. It looks only at what was switched off.
+  useEffect(() => {
+    const KEY = 'iguard.effectSeen';
+    let timer = 0;
+    let gone = false;
+    const read = () => {
+      let seen: { at?: number; since?: number } = {};
+      try {
+        const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+        seen = typeof v === 'number' ? { at: v } : v || {};
+      } catch {
+        // Start over.
+      }
+      window.iguard
+        .bootEffect(Number(seen.at) || 0, Number(seen.since) || 0)
+        .then((e) => {
+          if (gone || effectOff.current || !e) return;
+          if ('waitMs' in e) {
+            setEffect('soon');
+            timer = window.setTimeout(read, e.waitMs + 1000);
+            return;
+          }
+          setEffect(e);
+          localStorage.setItem(KEY, JSON.stringify({ at: Date.parse(e.signedInAt), since: e.since }));
+        })
+        .catch(() => {});
+    };
+    read();
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   // Opening the app only reads the settings and past changes; checking the computer is the user's call.
   useEffect(() => {
     window.iguard.getConfig().then(setConfig).catch(() => {});
@@ -152,11 +192,12 @@ export default function App() {
       const res = await window.iguard.dailyClean();
       showToast(res.success ? 'success' : 'error', res.message);
       junkChanged();
-      await runScan(true);
+      // Only to refresh a check already on screen; cleaning is no reason to start one.
+      if (report) await runScan(true);
     } catch (e) {
       showToast('error', `清理失败：${e instanceof Error ? e.message : String(e)}`);
     }
-  }, [runScan, showToast]);
+  }, [report, runScan, showToast]);
 
   const handleToggleAction = (action: ActionItem) => {
     setSelectedActions((prev) => {
@@ -171,6 +212,7 @@ export default function App() {
     const list = Array.from(selectedActions.values());
     if (list.length === 0) return;
     setExecuting(true);
+    dropEffect();
     try {
       const res = await window.iguard.execute(list);
       setDiffModalOpen(false);
@@ -196,6 +238,7 @@ export default function App() {
   };
 
   const handleRollback = async (snapshotId: string, actionIds?: string[]) => {
+    dropEffect();
     setRollingBackId(snapshotId);
     try {
       const res = await window.iguard.rollback(snapshotId, actionIds);
@@ -215,6 +258,7 @@ export default function App() {
 
   /** Turns back on everything that was switched off for one program, newest change first. */
   const handleRecover = async (entry: TurnedOff) => {
+    dropEffect();
     for (const ref of entry.refs) {
       setRollingBackId(ref.snapshotId);
       try {
@@ -238,7 +282,6 @@ export default function App() {
     if (working.current) return;
     setRun(null);
     setChoices({});
-    setClean(false);
     setChecked(true);
     setScanFailed(false);
     // A check the user stopped watching is still running; wait for that one instead of starting another.
@@ -249,11 +292,12 @@ export default function App() {
   const executePlan = async () => {
     if (!report || run || executing) return;
     const d = diagnose(report, prefs);
-    const plan = planOf(d, choices, clean);
+    const plan = planOf(d, choices);
     if (plan.actions.length === 0) return;
-    const started: Run = { before: report, groups: plan.groups, cleaned: clean && d.cleanActions.length > 0, step: 'backup' };
+    const started: Run = { before: report, groups: plan.groups, step: 'backup' };
     working.current = true;
     setRun(started);
+    dropEffect();
     setExecuting(true);
     const off = window.iguard.onExecStep((step) => setRun((r) => (r ? { ...r, step } : r)));
     let result: NonNullable<Run['result']>;
@@ -577,15 +621,14 @@ export default function App() {
               failed={checked && scanFailed}
               busy={scanning}
               lastSeen={lastSeen}
+              effect={effect}
               run={run}
               snapshots={snapshots}
               undoing={rollingBackId !== null}
               choices={choices}
               prefs={prefs}
-              clean={clean}
               onTick={tick}
               onIgnore={(p) => ignore(p.programKey, p.name, true)}
-              onClean={setClean}
               onCheck={startCheck}
               onCancel={finishRun}
               onExecute={executePlan}

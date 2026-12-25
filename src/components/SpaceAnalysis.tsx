@@ -11,6 +11,14 @@ export const SpaceAnalysis: React.FC = () => {
   const [result, setResult] = useState<SpaceReport | null>(cached);
   const [busy, setBusy] = useState(pending !== null);
   const [error, setError] = useState('');
+  const [drive, setDrive] = useState('');
+
+  useEffect(() => {
+    window.iguard
+      .quickFacts()
+      .then((f) => f.cTotalGb > 0 && setDrive(`剩余 ${Math.round(f.cFreeGb)} GB，一共 ${Math.round(f.cTotalGb)} GB。`))
+      .catch(() => {});
+  }, []);
 
   const run = async () => {
     setBusy(true);
@@ -69,7 +77,10 @@ export const SpaceAnalysis: React.FC = () => {
         <HardDrive />
         <div className="grow min-w-[220px]">
           <h2>C 盘空间占用</h2>
-          <p className="sm mut">{busy ? '正在计算各个文件夹的大小，大约半分钟。' : '只查看，不删除。'}</p>
+          <p className="sm mut">
+            {drive}
+            {busy ? '正在计算各个文件夹的大小，大约半分钟。' : '只查看，不删除。'}
+          </p>
         </div>
         <button className="btn" onClick={run} disabled={busy}>
           {busy ? <LoaderCircle className="spin" /> : <Search />}

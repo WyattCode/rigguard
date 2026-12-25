@@ -4,6 +4,7 @@ import { findTarget, getSnapshotsDir, isProtectedProgram, saveCustomTarget, setB
 import { approvedKey, startupRef, STORE_ROOT } from './inventory';
 import { cleanJunk, defaultJunk, recordClean } from './junk';
 import { psq, runPsElevated, runPsReadOnly } from './powershell';
+import { startupEntriesOf } from './sameSoftware';
 import { ActionItem, BackgroundApp, ExecStep, ExecuteResult, SnapshotItemRecord, SnapshotRecord, StartupItem } from './types';
 
 const SNAPSHOT_ID_RE = /^\d{8}_\d{6}$/;
@@ -428,6 +429,8 @@ export function buildRollbackPsForItem(item: SnapshotItemRecord): string {
 export interface ExecuteContext {
   apps: BackgroundApp[];
   startup: StartupItem[];
+  /** Built-in programs as last checked. */
+  sealed?: { key: string; memMb: number }[];
 }
 
 /** Saves a definition for a discovered program so it can be blocked, watched and restored. */
@@ -463,6 +466,7 @@ export async function executeActionPlan(
   }
 
   const startupItems = new Map<string, StartupItem>();
+  const sealedBefore = new Map<string, { mb: number; startup: StartupItem[] }>();
   const actions = requested.filter((a) => {
     if (a.kind === 'set_startup') {
       const item = ctx.startup.find((s) => s.id === String(a.payload.startupId || ''));
@@ -473,7 +477,16 @@ export async function executeActionPlan(
       const key = String(a.payload.targetKey || '');
       const app = ctx.apps.find((x) => x.key === key);
       if (app) defineAppTarget(app, ctx.startup);
-      return Boolean(findTarget(key));
+      const def = findTarget(key);
+      if (!def) return false;
+      // What it holds and starts now, to compare with after the next sign-in.
+      const own = new Set(startupEntriesOf(def, ctx.startup).map((e) => e.id));
+      const folder = def.folder?.toLowerCase();
+      sealedBefore.set(a.id, {
+        mb: app?.memMb ?? ctx.sealed?.find((t) => t.key === key)?.memMb ?? 0,
+        startup: ctx.startup.filter((s) => s.enabled && s.source !== 'service' && (own.has(s.id) || (Boolean(folder) && s.programKey === folder)))
+      });
+      return true;
     }
     return true;
   });
@@ -484,6 +497,7 @@ export async function executeActionPlan(
   onStep('backup');
   const prevStates = await capturePrevStates(actions);
   for (const [id, item] of startupItems) prevStates.set(id, { item });
+  for (const [id, before] of sealedBefore) prevStates.set(id, { ...prevStates.get(id), before });
 
   const snapshotId = makeSnapshotId();
   const snapDir = path.join(getSnapshotsDir(), snapshotId);

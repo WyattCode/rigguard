@@ -9,6 +9,7 @@ import {
   JunkItem,
   JunkReport,
   JunkResult,
+  BootEffect, BootWait, JunkStep,
   SnapshotRecord,
   SpaceReport,
   SystemScanReport,
@@ -32,7 +33,7 @@ export interface IGuardApi {
   onJunkScan: (cb: (items: JunkItem[]) => void) => () => void;
   junkClean: (ids: string[]) => Promise<JunkResult>;
   /** The rule being cleaned, then 'admin' while Windows asks and 'approved' once it has said yes. */
-  onJunkProgress: (cb: (id: string) => void) => () => void;
+  onJunkProgress: (cb: (steps: JunkStep[]) => void) => () => void;
   showInFolder: (path: string) => Promise<boolean>;
   focusState: () => Promise<FocusState>;
   focusStart: (names: string[]) => Promise<FocusState>;
@@ -49,6 +50,8 @@ export interface IGuardApi {
   quit: () => Promise<void>;
   programIcons: (paths: string[]) => Promise<Record<string, string>>;
   quickFacts: () => Promise<QuickFacts>;
+  /** What earlier changes came to, once Windows was signed in to again. */
+  bootEffect: (seenAt: number, seenSince: number) => Promise<BootEffect | BootWait | null>;
   openSettings: (which: 'power' | 'animations') => Promise<boolean>;
   restart: () => Promise<boolean>;
   onExecStep: (cb: (step: ExecStep) => void) => () => void;
@@ -80,7 +83,7 @@ const api: IGuardApi = {
   },
   junkClean: (ids) => ipcRenderer.invoke('iguard:junk-clean', ids),
   onJunkProgress: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, id: string) => cb(id);
+    const listener = (_e: Electron.IpcRendererEvent, steps: JunkStep[]) => cb(steps);
     ipcRenderer.on('iguard:junk-progress', listener);
     return () => ipcRenderer.removeListener('iguard:junk-progress', listener);
   },
@@ -112,6 +115,7 @@ const api: IGuardApi = {
   quit: () => ipcRenderer.invoke('iguard:quit'),
   programIcons: (paths) => ipcRenderer.invoke('iguard:program-icons', paths),
   quickFacts: () => ipcRenderer.invoke('iguard:quick-facts'),
+  bootEffect: (seenAt, seenSince) => ipcRenderer.invoke('iguard:boot-effect', seenAt, seenSince),
   openSettings: (which) => ipcRenderer.invoke('iguard:open-settings', which),
   restart: () => ipcRenderer.invoke('iguard:restart'),
   onExecStep: (cb) => {
