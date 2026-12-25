@@ -169,9 +169,9 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
                   <li key={t.key} className="stack">
                     <div className="row">
                       <h3 className="grow">
-                        {t.label} <span className="tag warn ml-1">又在运行 {t.runningCount}</span>
+                        {t.label} {t.hasWindow ? <span className="tag ml-1">你正开着</span> : <span className="tag warn ml-1">又在运行 {t.runningCount}</span>}
                       </h3>
-                      {queueButton({ id: `seal_${t.key}`, kind: 'seal_target', title: `禁止后台运行：${t.label}`, impactNote: t.sideEffect, rollbackNote: t.rollbackHint, requiresAdmin: true, payload: { targetKey: t.key } }, '再次拦住（待确认）', t.label)}
+                      {!t.hasWindow && queueButton({ id: `seal_${t.key}`, kind: 'seal_target', title: `禁止后台运行：${t.label}`, impactNote: t.sideEffect, rollbackNote: t.rollbackHint, requiresAdmin: true, payload: { targetKey: t.key } }, '再次拦住（待确认）', t.label)}
                     </div>
                     <p className="sm mut">{t.sideEffect}</p>
                   </li>

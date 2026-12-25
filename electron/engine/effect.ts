@@ -8,6 +8,7 @@ import { exeFromCommand, runInventory } from './inventory';
 import { startupEntriesOf } from './sameSoftware';
 import { runPsReadOnly } from './powershell';
 import { NT_PROBE } from './scanner';
+import { OPEN_WINDOWS_PROBE } from './windows';
 import type { BootEffect, BootWait, SnapshotRecord, StartupItem } from './types';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -137,6 +138,7 @@ async function sample(): Promise<{ signedInAt: number; procs: Proc[] } | null> {
     `
 $ErrorActionPreference = 'SilentlyContinue'
 ${NT_PROBE}
+${OPEN_WINDOWS_PROBE}
 $rows = Get-ProcRows
 $session = (Get-Process -Id $PID).SessionId
 # With fast startup the machine's uptime survives a shutdown, so go by when this session's shell started.
@@ -144,7 +146,7 @@ $shell = @(Get-Process -Name sihost, explorer | Where-Object { $_.SessionId -eq 
 $since = if ($shell.Count) { ([DateTimeOffset]$shell[0].StartTime).ToUnixTimeMilliseconds() } else { 0 }
 $procs = @(foreach ($p in Get-Process) {
   $row = $rows[$p.Id]
-  @{ path=[string]$p.Path; name=$p.ProcessName; mb=$(if ($row) { $row[1] / 1MB } else { $p.WorkingSet64 / 1MB }); window=($p.MainWindowHandle -ne 0) }
+  @{ path=[string]$p.Path; name=$p.ProcessName; mb=$(if ($row) { $row[1] / 1MB } else { $p.WorkingSet64 / 1MB }); window=[bool](Test-OpenWindow $p) }
 })
 Write-Output '===FX_BEGIN==='
 @{ signedInAt=$since; procs=$procs } | ConvertTo-Json -Depth 3 -Compress

@@ -1,6 +1,7 @@
 import os from 'os';
 import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
+import { OPEN_WINDOWS_PROBE } from './windows';
 import { allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
 import { startupEntriesOf } from './sameSoftware';
 import { discoverApps, exeFromCommand, hasTrayIcon, runInventory, type Inventory } from './inventory';
@@ -176,6 +177,7 @@ export async function runSystemScan(managedServices: string[] = []): Promise<Sys
 $ErrorActionPreference = 'SilentlyContinue'
 
 ${NT_PROBE}
+${OPEN_WINDOWS_PROBE}
 # 1. Start 2-second CPU snapshot
 $io1 = Get-ProcRows
 $ioWatch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -247,7 +249,7 @@ $procGroups = @($p2List | Group-Object ProcessName | ForEach-Object {
     Path        = [string]$exe
     Company     = [string]$ver.CompanyName
     Description = [string]$ver.FileDescription
-    HasWindow   = [bool]($_.Group | Where-Object { $_.MainWindowHandle -ne 0 })
+    HasWindow   = [bool]($_.Group | Where-Object { Test-OpenWindow $_ })
     ConfirmPct  = if ($confirm.ContainsKey($nm)) { [math]::Round($confirm[$nm], 1) } else { $null }
   }
 })
@@ -304,7 +306,7 @@ $payload = [PSCustomObject]@{
     hasNvidiaVirtualAudio = $nvAudio
     animationsOn          = ((Get-ItemProperty 'HKCU:\\Control Panel\\Desktop\\WindowMetrics').MinAnimate -ne '0')
   }
-  mem      = @($p2List | ForEach-Object { @{ i = $_.Id; p = [string]$_.Path; m = [math]::Round($privMb[$_.Id], 1); w = [bool]($_.MainWindowHandle -ne 0) } })
+  mem      = @($p2List | ForEach-Object { @{ i = $_.Id; p = [string]$_.Path; m = [math]::Round($privMb[$_.Id], 1); w = [bool](Test-OpenWindow $_) } })
   procs    = $procGroups
   services = $svcsOut
 }
@@ -384,7 +386,10 @@ Write-Output "===JSON_END==="
   const allProcs = Array.from(procMap.values());
   const sealedTargets: SealedTargetStatus[] = allTargets().flatMap((def) => {
     const blocked = blockedKeys.has(def.key);
-    let runningCount = 0;
+    const own = allProcs.filter((m) =>
+      def.folder ? m.path?.toLowerCase().startsWith(`${def.folder.toLowerCase()}\\`) : def.processNames.some((pn) => pn.toLowerCase() === m.name.toLowerCase())
+    );
+    const runningCount = own.reduce((sum, m) => sum + m.count, 0);
     const starter = inventory.startup.find((i) => {
       if (i.source === 'service' || i.source === 'task' || !i.iconPath) return false;
       const p = i.iconPath.toLowerCase();
@@ -393,12 +398,6 @@ Write-Output "===JSON_END==="
     const iconPath = starter?.iconPath || (def.folder
       ? allProcs.find((m) => m.path?.toLowerCase().startsWith(`${def.folder!.toLowerCase()}\\`))?.path
       : def.processNames.map((pn) => procMap.get(pn.toLowerCase())?.path).find(Boolean));
-    if (def.folder) {
-      const prefix = `${def.folder.toLowerCase()}\\`;
-      for (const m of allProcs) if (m.path?.toLowerCase().startsWith(prefix)) runningCount += m.count;
-    } else {
-      for (const pn of def.processNames) runningCount += procMap.get(pn.toLowerCase())?.count || 0;
-    }
     const activeServices: string[] = [];
     let installed = runningCount > 0;
     for (const sn of def.serviceNames) {
@@ -421,8 +420,8 @@ Write-Output "===JSON_END==="
       serviceNames: def.serviceNames,
       runningCount,
       activeServices,
-      memMb: Math.round(def.processNames.reduce((sum, pn) => sum + (procMap.get(pn.toLowerCase())?.wsMb || 0), 0)),
-      hasWindow: def.processNames.some((pn) => procMap.get(pn.toLowerCase())?.hasWindow),
+      memMb: Math.round(own.reduce((sum, m) => sum + m.wsMb, 0)),
+      hasWindow: own.some((m) => m.hasWindow),
       iconPath,
       tray: hasTrayIcon(inventory.trayPaths, def.folder, def.processNames),
       blocked,
@@ -439,7 +438,8 @@ Write-Output "===JSON_END==="
   const seenAnomalyProcs = new Set<string>();
 
   for (const st of sealedTargets) {
-    if (st.blocked && !st.isClean) {
+    // With a window open the user is using it; that is not the program coming back by itself.
+    if (st.blocked && !st.isClean && !st.hasWindow) {
       anomalies.push({
         id: `resurrect_${st.key}`,
         processName: st.processNames[0] || st.serviceNames[0] || st.key,
@@ -450,7 +450,7 @@ Write-Output "===JSON_END==="
             ? `有 ${st.runningCount} 个进程又在运行`
             : `服务在运行: ${st.activeServices.join(', ')}`,
         title: `已拦住的程序又在运行：${st.label}`,
-        description: `${st.runningCount > 0 ? '' : `服务 ${st.activeServices.join(', ')} 在运行。`}可能是系统更新或计划任务启动的。`,
+        description: `${st.runningCount > 0 ? '' : `服务 ${st.activeServices.join(', ')} 在运行。`}可能是系统更新或计划任务启动的，也可能是你打开过、关窗后它没退出。`,
         sideEffect: st.sideEffect,
         rollbackHint: st.rollbackHint,
         requiresAdmin: true,

@@ -1,5 +1,6 @@
-import { app, Menu, nativeImage, Notification, Tray } from 'electron';
-import { findTarget, loadUserConfig, saveUserConfig } from './engine/config';
+import { app, BrowserWindow, dialog, Menu, nativeImage, Notification, Tray } from 'electron';
+import { findTarget, loadUserConfig, saveUserConfig, type SealedTargetDef } from './engine/config';
+import { belongsTo, endLeftover, lookAt, nextWatch, type WatchState } from './engine/blockedWatch';
 import { runSafeDailyClean } from './engine/junk';
 import { focusState, stopFocus } from './engine/focus';
 import { psq, runPsReadOnly } from './engine/powershell';
@@ -19,6 +20,12 @@ let checking = false;
 /** Keys seen over the limit last time: something is only reported when it stays that way. */
 let lastHot = new Set<string>();
 const notified = new Map<string, number>();
+/** The latest notification of each kind. Unless something holds on to it, clicking it does nothing. */
+const shown = new Map<string, Notification>();
+/** Where each blocked program stood at the last look. */
+const watch = new Map<string, WatchState>();
+const LOOK_AGAIN_MS = 60 * 1000;
+let lookAgain: NodeJS.Timeout | null = null;
 
 interface Hooks {
   iconPath: string;
@@ -65,6 +72,9 @@ export function applyBackgroundSettings(): void {
     clearInterval(checkTimer);
     checkTimer = null;
     lastHot = new Set();
+    watch.clear();
+    if (lookAgain) clearTimeout(lookAgain);
+    lookAgain = null;
   }
 }
 
@@ -87,14 +97,15 @@ function refreshTray(): void {
   );
 }
 
-function notify(key: string, title: string, body: string, page?: string): void {
+function notify(key: string, title: string, body: string, onClick?: string | (() => void)): void {
   const last = notified.get(key);
-  // The low-disk reminder keeps its own, longer-lived record of when it last spoke.
-  if (key !== 'low_space' && last && Date.now() - last < QUIET_FOR_MS) return;
+  // These two keep their own record of when they last spoke.
+  if (key !== 'low_space' && !key.startsWith('left_') && last && Date.now() - last < QUIET_FOR_MS) return;
   notified.set(key, Date.now());
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, icon: hooks.iconPath });
-  n.on('click', () => hooks.open(page));
+  n.on('click', () => (typeof onClick === 'function' ? onClick() : hooks.open(onClick)));
+  shown.set(key, n);
   n.show();
 }
 
@@ -117,8 +128,55 @@ export async function autoCleanIfDue(): Promise<void> {
   if (res.deletedFiles > 0) notify('autoclean', '每周清理已完成', res.message);
 }
 
+/** Said once each time a blocked program's window is closed and it stays behind. */
+function tellLeftover(def: SealedTargetDef, now: { count: number; mb: number }): void {
+  if (now.count === 0) return;
+  notify(`left_${def.key}`, `${def.label} 关窗后还在后台`, `占 ${now.mb} MB 内存。点这里可以结束它。`, () => void askToEnd(def));
+}
+
+let asking = false;
+
+/** iGuard often has no window open here, so the box gets a hidden owner that keeps it above other programs. */
+async function showBox(options: Electron.MessageBoxOptions): Promise<number> {
+  const owner = new BrowserWindow({ show: false, width: 1, height: 1, frame: false, skipTaskbar: true, alwaysOnTop: true });
+  owner.center();
+  try {
+    return (await dialog.showMessageBox(owner, { title: 'iGuard', noLink: true, ...options })).response;
+  } finally {
+    owner.destroy();
+  }
+}
+
+/** Ending a program cannot be undone, so the click on the notification still asks. */
+async function askToEnd(def: SealedTargetDef): Promise<void> {
+  if (asking) return;
+  asking = true;
+  const tell = (message: string, detail = '') => showBox({ type: 'info', message, detail, buttons: ['知道了'] });
+  try {
+    const now = await lookAt(def);
+    if (now.count === 0) return void (await tell(`${def.label} 已经退出了。`));
+    if (now.window) return void (await tell(`${def.label} 又开着窗口，没有结束它。`));
+    const response = await showBox({
+      type: 'question',
+      message: `结束 ${def.label} 吗？`,
+      detail: `它没有开着的窗口，占 ${now.mb} MB 内存。\n正在播放、下载或收消息的话会中断。`,
+      buttons: ['结束', '不结束'],
+      defaultId: 1,
+      cancelId: 1
+    });
+    if (response !== 0) return;
+    const res = await endLeftover(def);
+    if (res.window) await tell(`${def.label} 又开着窗口，没有结束它。`);
+    else if (res.left > 0) await tell(`${def.label} 还有 ${res.left} 个进程没有结束。`, '可能需要管理员权限。在 iGuard 的“后台程序”里可以再次拦住它。');
+  } catch (e) {
+    await tell(`没有结束 ${def.label}。`, e instanceof Error ? e.message : String(e));
+  } finally {
+    asking = false;
+  }
+}
+
 /** A much lighter pass than a full check: one short process sample and the blocked programs. */
-async function runGuardCheck(): Promise<void> {
+export async function runGuardCheck(): Promise<void> {
   if (checking) return;
   checking = true;
   try {
@@ -136,15 +194,23 @@ foreach ($g in ($now | Group-Object ProcessName)) {
   $d = 0.0
   foreach ($p in $g.Group) { if ($a.ContainsKey($p.Id) -and $null -ne $p.CPU) { $d += [math]::Max(0.0, $p.CPU - $a[$p.Id]) } }
   $h = ($g.Group | Measure-Object Handles -Sum).Sum
-  $path = ($g.Group | Where-Object { $_.Path } | Select-Object -First 1).Path
-  Write-Output ("P|{0}|{1}|{2}|{3}" -f $g.Name, [math]::Round($d / 3.0 * 100.0, 0), [int]$h, $path)
+  Write-Output ("P|{0}|{1}|{2}" -f $g.Name, [math]::Round($d / 3.0 * 100.0, 0), [int]$h)
 }
+${blocked.length ? `foreach ($p in $now) { Write-Output ('B|{0}|{1}|{2}' -f $p.ProcessName, [int]($p.MainWindowHandle -ne 0), $p.Path) }` : ''}
 ${services.length ? `Get-Service -Name ${services.map(psq).join(',')} | Where-Object { $_.Status -eq 'Running' } | ForEach-Object { Write-Output ('S|' + $_.Name) }` : ''}
 `, 30000);
 
     const procs = res.stdout.split(/\r?\n/).filter((l) => l.startsWith('P|')).map((l) => {
-      const [, name, cpu, handles, exe] = l.split('|');
-      return { name, cpu: Number(cpu), handles: Number(handles), exe: (exe || '').toLowerCase() };
+      const [, name, cpu, handles] = l.split('|');
+      return { name, cpu: Number(cpu), handles: Number(handles) };
+    });
+    // Switched off while the sample was being taken.
+    if (!loadUserConfig().guardEnabled) return;
+    // The sample failed: saying nothing is better than taking every program for closed.
+    if (procs.length === 0) return;
+    const each = res.stdout.split(/\r?\n/).filter((l) => l.startsWith('B|')).map((l) => {
+      const [, name, window, exe] = l.split('|');
+      return { name, window: window === '1', exe: exe || '' };
     });
     const running = new Set(res.stdout.split(/\r?\n/).filter((l) => l.startsWith('S|')).map((l) => l.slice(2).toLowerCase()));
     const whitelist = new Set(cfg.whitelistProcesses.map((w) => w.toLowerCase()));
@@ -161,11 +227,29 @@ ${services.length ? `Get-Service -Name ${services.map(psq).join(',')} | Where-Ob
     lastHot = hot;
 
     for (const def of blocked) {
-      const prefix = def.folder ? `${def.folder.toLowerCase()}\\` : null;
-      const back =
-        procs.some((p) => (prefix ? p.exe.startsWith(prefix) : def.processNames.some((n) => n.toLowerCase() === p.name.toLowerCase()))) ||
-        def.serviceNames.some((s) => s !== 'LightingService' && running.has(s.toLowerCase()));
-      if (back) notify(`back_${def.key}`, '已拦住的程序又在运行', def.label);
+      const mine = each.filter((p) => belongsTo(def, p));
+      const service = def.serviceNames.some((s) => s !== 'LightingService' && running.has(s.toLowerCase()));
+      const before = watch.get(def.key);
+      let window = mine.some((p) => p.window);
+      let now = null;
+      // The cheap sample also counts hidden helper windows, and takes no memory figures: look properly
+      // when it matters. If that look fails, this program is left for the next pass.
+      if (window || before === 'closing' || before === 'starting') {
+        now = await lookAt(def).catch(() => null);
+        if (!now) continue;
+        window = now.window;
+      }
+      const { state, say } = nextWatch(before, { running: mine.length > 0 || service, window });
+      watch.set(def.key, state);
+      if (say === 'back') notify(`back_${def.key}`, '已拦住的程序又在运行', def.label, 'services');
+      if (say === 'left' && now) tellLeftover(def, now);
+    }
+    // Something without a window gets its second look sooner than the next regular pass.
+    if (!lookAgain && blocked.some((d) => ['closing', 'starting'].includes(watch.get(d.key) ?? ''))) {
+      lookAgain = setTimeout(() => {
+        lookAgain = null;
+        void runGuardCheck();
+      }, LOOK_AGAIN_MS);
     }
   } finally {
     checking = false;

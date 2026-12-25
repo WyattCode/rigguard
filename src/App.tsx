@@ -181,8 +181,12 @@ export default function App() {
       if (Object.hasOwn(PAGE_LABEL, p)) setPage(p as NavPage);
     };
     window.iguard.pendingPage().then(go).catch(() => {});
-    return window.iguard.onGoto(go);
-  }, []);
+    return window.iguard.onGoto((p) => {
+      go(p);
+      // What the notification is about happened after the figures on screen were read.
+      if (p === 'services' && checking.current === 0 && !working.current) runScan(true);
+    });
+  }, [runScan]);
 
   // Global Ctrl+K shortcut for Command Palette
   useEffect(() => {
