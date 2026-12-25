@@ -39,6 +39,8 @@ export interface PlanProgram {
   keys?: string[];
   iconPath?: string;
   note?: string;
+  /** What the program is, when iGuard knows it. */
+  about?: string;
   /** Listed but not ticked: the user may be using it, so choosing it is up to them. */
   optional?: boolean;
   actions: ActionItem[];
@@ -127,6 +129,7 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       programKey: a.folder.toLowerCase(),
       iconPath: a.iconPath,
       note: trayNote(a.tray) || a.publisher || a.folder,
+      about: a.about,
       optional: a.tray !== false,
       actions: [blockToAction(a)]
     }));
@@ -231,6 +234,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
       programKey: key,
       iconPath: first.iconPath,
       note: first.publisher || undefined,
+      about: items.find((i) => i.about)?.about,
       actions: items.map(startupToAction)
     });
   }
@@ -250,6 +254,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
         hasWindow: false,
         programKey: `proc:${a.processName.toLowerCase()}`,
         note: a.metricText,
+        about: row?.about,
         optional: true,
         actions: [anomalyToAction(a)]
       };

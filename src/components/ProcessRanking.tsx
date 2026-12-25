@@ -57,6 +57,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
               <div className="my-1.5">
                 <Bar value={p[by]} max={max} hi={queued} />
               </div>
+              {p.about && <p className="sm">{p.about}</p>}
               <div className="row wrap between">
                 <span className="sm mut">
                   {offLimits

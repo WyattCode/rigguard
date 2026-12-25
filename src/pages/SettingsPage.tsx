@@ -41,7 +41,7 @@ const Row: React.FC<{ title: string; desc?: React.ReactNode; dim?: boolean; chil
 export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme, update, onCheckUpdate, onInstallUpdate, onUnignore }) => {
   if (!config) return null;
   const rows: { key: 'guardEnabled' | 'launchAtLogin' | 'autoCleanWeekly'; title: string; desc: string; disabled?: boolean }[] = [
-    { key: 'guardEnabled', title: '后台守护', desc: '关窗后留在托盘，有异常时通知。' },
+    { key: 'guardEnabled', title: '后台守护', desc: '关窗后留在托盘。程序持续占用过高、拦住的程序又运行、C 盘快满时通知。' },
     {
       key: 'launchAtLogin',
       title: '开机时自动守护',

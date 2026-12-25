@@ -175,6 +175,15 @@ export default function App() {
     return window.iguard.onFocusChanged(setFocus);
   }, []);
 
+  // A notification can ask for a page; anything that is not a page name is ignored.
+  useEffect(() => {
+    const go = (p: string) => {
+      if (Object.hasOwn(PAGE_LABEL, p)) setPage(p as NavPage);
+    };
+    window.iguard.pendingPage().then(go).catch(() => {});
+    return window.iguard.onGoto(go);
+  }, []);
+
   // Global Ctrl+K shortcut for Command Palette
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

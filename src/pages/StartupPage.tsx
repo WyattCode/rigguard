@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Lock, Power, Search } from 'lucide-react';
 import type { ActionItem, StartupItem, SystemScanReport } from '../../electron/engine/types';
 import { startupToAction, STARTUP_SOURCE_LABEL } from '../lib/actions';
+import { UNKNOWN_PROGRAM } from '../lib/labels';
 import { bootPrograms } from '../lib/diagnose';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
 import { Banner, Bar, Empty, Strip, Switch, fmtMb } from '../components/ui';
@@ -55,6 +56,7 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
               <Bar value={item.memMb} max={max} hi={isQueued} />
             </div>
           )}
+          <p className={item.about ? 'sm' : 'sm mut'}>{item.about || UNKNOWN_PROGRAM}</p>
           <p className="sm mut truncate" title={item.command}>
             {STARTUP_SOURCE_LABEL[item.source]}
             {item.requiresAdmin ? '，改它需要管理员确认' : ''}

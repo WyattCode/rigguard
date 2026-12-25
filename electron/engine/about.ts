@@ -1,0 +1,177 @@
+/**
+ * One sentence per well-known program: what it is, and what stops working while it is not running.
+ * Only programs that can be told apart by name are listed; anything else gets no text rather than a guess.
+ * Each name is tested on its own, first match wins, so the specific patterns come first.
+ */
+const TABLE: [RegExp, string][] = [
+  // Input methods before the chat apps they share a name with.
+  [/wetype|微信输入法/i, '微信输入法。不运行时可能打不了中文。'],
+  [/sogou.*(pinyin|input|ime|cloud)|sgtool|搜狗输入法|搜狗拼音/i, '搜狗输入法。不运行时可能打不了中文。'],
+  [/baidupinyin|百度输入法/i, '百度输入法。不运行时可能打不了中文。'],
+  [/iflyime|讯飞输入法/i, '讯飞输入法。不运行时可能打不了中文。'],
+  [/qqpinyin|qqwubi|qq拼音|qq五笔/i, 'QQ 输入法。不运行时可能打不了中文。'],
+  [/^ctfmon/i, 'Windows 的输入法组件。不运行时可能打不了中文。'],
+
+  // Security.
+  [/securityhealth|msmpeng|windows defender|windows security|windows 安全/i, 'Windows 自带的安全防护。'],
+  [/huorong|hipstray|hipsdaemon|火绒/i, '火绒安全软件。'],
+  [/360safe|360tray|360sd|zhudongfangyu|360安全卫士|360杀毒/i, '360 安全软件。'],
+  [/qqpcmgr|qqpctray|qqpcrtp|腾讯电脑管家/i, '腾讯电脑管家。'],
+  [/kxetray|kxescore|金山毒霸/i, '金山毒霸。'],
+  [/kaspersky|bitdefender|\beset\b|avast|\bavg\b|norton|mcafee/i, '安全防护软件。'],
+
+  // Browsers and their updaters.
+  [/msedgewebview|webview2/i, 'Edge WebView2，不少软件用它显示界面，由用到它的软件启动。'],
+  [/edge ?update/i, 'Edge 浏览器的更新服务。不自动运行时，Edge 不会自己更新。'],
+  [/microsoftedgeautolaunch|^msedge$|microsoft edge/i, 'Edge 浏览器。不自动启动时照常使用，只是第一次打开稍慢。'],
+  [/googleupdate|google ?updater|^gupdatem?$/i, 'Google 软件的更新服务。不自动运行时，Chrome 等软件不会自己更新。'],
+  [/googlechromeautolaunch|^chrome$|google chrome/i, 'Chrome 浏览器。不自动启动时照常使用，只是第一次打开稍慢。'],
+  [/firefox/i, 'Firefox 浏览器。不自动启动时照常使用。'],
+  [/360se|360chrome|360浏览器/i, '360 浏览器。不自动启动时照常使用。'],
+  [/qqbrowser|qq浏览器/i, 'QQ 浏览器。不自动启动时照常使用。'],
+  [/sogouexplorer|搜狗浏览器/i, '搜狗浏览器。不自动启动时照常使用。'],
+
+  // Music and video, before the chat apps (qqmusic, qqlive).
+  [/qqmusic|qq音乐/i, 'QQ 音乐。不自动启动时，要听歌再手动打开。'],
+  [/cloudmusic|网易云音乐/i, '网易云音乐。不自动启动时，要听歌再手动打开。'],
+  [/kugou|酷狗/i, '酷狗音乐。不自动启动时，要听歌再手动打开。'],
+  [/kuwo|酷我/i, '酷我音乐。不自动启动时，要听歌再手动打开。'],
+  [/spotify/i, 'Spotify 音乐。不自动启动时，要听歌再手动打开。'],
+  [/qiyi|爱奇艺/i, '爱奇艺。不自动启动时，要看视频再手动打开。'],
+  [/youku|优酷/i, '优酷。不自动启动时，要看视频再手动打开。'],
+  [/qqlive|腾讯视频/i, '腾讯视频。不自动启动时，要看视频再手动打开。'],
+  [/bilibili|哔哩哔哩/i, '哔哩哔哩。不自动启动时，要看视频再手动打开。'],
+
+  // Chat and meetings.
+  [/wechatdevtools|微信开发者工具/i, '微信开发者工具，开发小程序用。'],
+  [/wxwork|wecom|企业微信/i, '企业微信。不自动启动时收不到消息，手动打开后恢复。'],
+  [/wechat|weixin|微信/i, '微信。不自动启动时收不到消息，手动打开后恢复。'],
+  [/qqprotect/i, 'QQ 附带的安全防护服务。'],
+  [/^qq$|^qqnt$|腾讯qq|tencent qq/i, 'QQ。不自动启动时收不到消息，手动打开后恢复。'],
+  [/dingtalk|钉钉/i, '钉钉。不自动启动时收不到消息，手动打开后恢复。'],
+  [/feishu|飞书|^lark$/i, '飞书。不自动启动时收不到消息，手动打开后恢复。'],
+  [/ms-?teams|microsoft teams|^teams$/i, 'Microsoft Teams。不自动启动时收不到消息和会议提醒，手动打开后恢复。'],
+  [/^slack$/i, 'Slack。不自动启动时收不到消息，手动打开后恢复。'],
+  [/discord/i, 'Discord。不自动启动时收不到消息，手动打开后恢复。'],
+  [/telegram/i, 'Telegram。不自动启动时收不到消息，手动打开后恢复。'],
+  [/skype/i, 'Skype。不自动启动时接不到来电和消息，手动打开后恢复。'],
+  [/wemeet|腾讯会议/i, '腾讯会议。不自动启动时，开会前手动打开。'],
+  [/^zoom$|zoom ?(meetings|workplace)/i, 'Zoom 会议。不自动启动时，开会前手动打开。'],
+
+  // Cloud drives and downloads.
+  [/onedrive/i, 'OneDrive 网盘同步。不运行时文件不会同步到云端，本地文件不受影响。'],
+  [/baidunetdisk|yundetectservice|百度网盘/i, '百度网盘。不运行时不会在后台上传下载。'],
+  [/aliyundrive|^adrive$|阿里云盘/i, '阿里云盘。不运行时不会在后台上传下载。'],
+  [/^quark|夸克/i, '夸克。不运行时不会在后台上传下载。'],
+  [/dropbox/i, 'Dropbox 网盘同步。不运行时文件不会同步到云端。'],
+  [/googledrive|google drive/i, 'Google Drive 网盘同步。不运行时文件不会同步到云端。'],
+  [/icloud/i, 'iCloud 同步。不运行时照片和文件不会同步。'],
+  [/nutstore|坚果云/i, '坚果云同步。不运行时文件不会同步到云端。'],
+  [/weiyun|微云/i, '腾讯微云。不运行时文件不会同步到云端。'],
+  [/^thunder$|xunlei|xlservice|迅雷/i, '迅雷下载。不运行时不会在后台下载。'],
+  [/^idman$|internet download manager/i, 'IDM 下载工具。不运行时浏览器里的下载不会交给它。'],
+  [/qbittorrent|utorrent|bittorrent/i, 'BT 下载工具。不运行时不会在后台下载和上传。'],
+
+  // Game platforms.
+  [/^vgc$|^vgtray$|riot vanguard/i, '拳头游戏的反作弊程序。不在开机时运行，《无畏契约》等游戏要重启电脑才能进。'],
+  [/^steam$|steamwebhelper|steam client|steamservice/i, 'Steam 游戏平台。不自动启动时，游戏不会在后台更新，开游戏时它会自己打开。'],
+  [/epicgames|epic games/i, 'Epic 游戏平台。不自动启动时，游戏不会在后台更新，开游戏时它会自己打开。'],
+  [/wegame/i, 'WeGame 游戏平台。不自动启动时，游戏不会在后台更新。'],
+  [/battle\.net|battlenet/i, '暴雪战网。不自动启动时，游戏不会在后台更新。'],
+  [/eadesktop|eabackgroundservice|^ea app$|^origin$|originwebhelper/i, 'EA 游戏平台。不自动启动时，游戏不会在后台更新。'],
+  [/ubisoft ?connect|^upc$|^uplay/i, '育碧游戏平台。不自动启动时，游戏不会在后台更新。'],
+  [/gog ?galaxy/i, 'GOG 游戏平台。不自动启动时，游戏不会在后台更新。'],
+  [/^mumu|^nemu/i, 'MuMu 安卓模拟器的后台服务。不运行时模拟器可能打不开。'],
+  [/gamingservices|xboxapp|xbox|gamebar/i, 'Xbox 游戏组件（Windows 自带）。不运行时 Xbox 游戏和录屏快捷键可能用不了。'],
+
+  // Office and creative.
+  [/wpscloudsvr|wpscenter|ksolaunch/i, 'WPS Office 的后台程序，负责云文档同步和消息推送。不自动运行时 WPS 照常使用。'],
+  [/officeclicktorun|clicktorun/i, 'Microsoft Office 的更新和授权服务。不运行时 Office 可能无法更新或打不开。'],
+  [/adobe ?(arm|update|genuine|ipc ?broker|desktop service|gc ?client)|acrotray|^armsvc$|agsservice|agmservice|ccxprocess|coresync|creative cloud/i, 'Adobe 的后台组件，负责更新、授权检查和同步。不自动运行时，打开 Adobe 软件会再启动它。'],
+  [/^notion$/i, 'Notion 笔记。不自动启动时照常使用。'],
+  [/evernote|印象笔记/i, '印象笔记。不自动启动时笔记不会在后台同步。'],
+  [/youdao|有道/i, '有道的软件（词典、笔记或翻译）。不自动启动时，划词翻译等功能要手动打开后才有。'],
+
+  // Graphics, audio and peripherals: switching these off can lose a hardware feature.
+  [/nvcontainer|nvidia|nvbackend|geforce/i, 'NVIDIA 显卡驱动的附带程序，负责控制面板、录像和驱动更新。不运行时显示不受影响，这些功能可能用不了。'],
+  [/radeonsoftware|amdrsserv|amd software|amd external events|^cncmd$|^amdow$/i, 'AMD 显卡驱动的附带程序，负责控制面板、录像和驱动更新。不运行时显示不受影响，这些功能可能用不了。'],
+  [/amd3dvcache/i, 'AMD 处理器的调度服务，影响游戏性能。iGuard 不会关它。'],
+  [/igfx|intel\(r\)|intel ?(graphics|driver|management|rapid|arc)|^igcc/i, 'Intel 的硬件组件。不运行时对应的硬件功能可能失效。'],
+  [/realtek|^rtk|rthdvcpl|nahimic|dolby|maxxaudio|^waves/i, '声卡的音效组件。不运行时音效设置、耳机插拔识别可能失效。'],
+  [/synaptics|^syntp|^elan|etdctrl/i, '触摸板驱动组件。不运行时手势等功能可能失效。'],
+  [/razer/i, '雷蛇外设软件。不运行时自定义的按键、灯效可能失效。'],
+  [/lghub|logi ?options|logibolt|logitech|^logi$/i, '罗技外设软件。不运行时自定义的按键、灯效可能失效。'],
+  [/^icue|corsair/i, '海盗船外设软件。不运行时自定义的灯效、风扇曲线可能失效。'],
+  [/steelseries/i, '赛睿外设软件。不运行时自定义的按键、灯效可能失效。'],
+  [/asusfancontrol/i, '华硕风扇控制服务。iGuard 不会关它。'],
+  [/armoury|asus_framework|lightingservice/i, '华硕 Armoury Crate，控制灯效和性能模式。不运行时灯效可能停在当前样子。'],
+  [/msi ?center|dragon ?center|mystic ?light/i, '微星控制中心，控制灯效和性能模式。不运行时这些设置可能不生效。'],
+  [/lenovo ?vantage|lenovopcmanager|联想电脑管家/i, '联想电脑管家。不运行时不会提醒驱动更新，快捷键功能可能受影响。'],
+  [/supportassist|dell ?(update|digital delivery|techhub)/i, '戴尔的支持和更新程序。不运行时不会提醒驱动更新。'],
+  [/huawei ?pc ?manager|华为电脑管家|^pcmanager$/i, '电脑管家类软件。不运行时不会提醒更新，部分快捷功能可能受影响。'],
+  [/wallpaper ?engine|^wallpaper(32|64)$/i, 'Wallpaper Engine 动态壁纸。不运行时壁纸变回静态。'],
+
+  // Remote access and networking: other things depend on these being up.
+  [/sunlogin|向日葵/i, '向日葵远程控制。不运行时别人连不上这台电脑。'],
+  [/todesk/i, 'ToDesk 远程控制。不运行时别人连不上这台电脑。'],
+  [/teamviewer/i, 'TeamViewer 远程控制。不运行时别人连不上这台电脑。'],
+  [/anydesk|rustdesk|parsec/i, '远程控制软件。不运行时别人连不上这台电脑。'],
+  [/tightvnc|tvnserver|realvnc|ultravnc|winvnc|vncserver/i, 'VNC 远程控制服务。不运行时别人连不上这台电脑。'],
+  [/gameviewer/i, 'UU 远程。不运行时别人连不上这台电脑。iGuard 不会关它。'],
+  [/clash|mihomo|v2ray|sing-box|shadowsocks|nekoray/i, '网络代理工具。不运行时要走代理的网站会打不开。'],
+  [/tailscale|zerotier|wireguard|forticlient|openvpn/i, 'VPN 或组网工具。不运行时连不上对应的网络。'],
+
+  // Developer and AI tools.
+  [/docker/i, 'Docker。不运行时容器不会启动，要用时手动打开。'],
+  [/vmware|virtualbox|vboxsvc/i, '虚拟机软件的后台服务。不运行时虚拟机可能没有网络或打不开。'],
+  [/postgres|mysql|mariadb|mongod|^redis|sql ?server|sqlservr/i, '数据库服务。不运行时用到它的软件或网站会连不上。'],
+  [/ollama/i, 'Ollama，在本机运行 AI 模型。不运行时用到它的工具会连不上。'],
+  [/^codex$|codex-computer-use/i, 'Codex（OpenAI 的编程助手）。不自动启动时照常使用。'],
+  [/^claude$/i, 'Claude 桌面版。不自动启动时照常使用。'],
+  [/chatgpt/i, 'ChatGPT 桌面版。不自动启动时照常使用，快捷键唤起要先打开它。'],
+  [/^code$|visual studio code/i, 'VS Code 编辑器。'],
+  [/^cursor$|^qoder$|^antigravity$/i, '编程用的编辑器。'],
+  [/jetbrains ?toolbox/i, 'JetBrains Toolbox，管理和更新开发工具。不自动启动时照常使用。'],
+  [/github ?desktop/i, 'GitHub Desktop。不自动启动时照常使用。'],
+
+  // Small tools that only work while running.
+  [/^everything$/i, 'Everything 文件搜索。不运行时搜索要等它重新建立索引。'],
+  [/powertoys/i, 'PowerToys 工具集。不运行时它的快捷键和小工具都用不了。'],
+  [/snipaste|pixpin|sharex|lightshot/i, '截图工具。不运行时截图快捷键没有反应。'],
+  [/^ditto$/i, 'Ditto 剪贴板工具。不运行时不会记录剪贴板历史。'],
+  [/utools|quicker|listary|autohotkey/i, '快捷启动或快捷键工具。不运行时它的快捷键没有反应。'],
+  [/translucenttb|rainmeter/i, '桌面美化工具。不运行时桌面变回系统默认的样子。'],
+  [/1password|bitwarden|keepass|lastpass/i, '密码管理器。不运行时不会自动填写密码。'],
+  [/^f\.?lux$/i, 'f.lux 护眼工具。不运行时屏幕色温不会自动调整。'],
+
+  // Cleaners and the like.
+  [/ccleaner/i, 'CCleaner 清理软件的后台监控。不运行时软件照常使用。'],
+  [/ludashi|鲁大师/i, '鲁大师。不运行时不会弹硬件温度和推荐消息。'],
+  [/drivergenius|驱动精灵|drivethelife|驱动人生/i, '驱动管理软件。不运行时不会提醒驱动更新。'],
+  [/flashhelper|flash ?center|flash中心/i, 'Flash 中心的后台服务，负责 Flash 更新和消息推送。'],
+
+  // Parts of Windows and common runtimes.
+  [/phoneexperiencehost|yourphone|phone ?link|手机连接/i, '手机连接（Windows 自带），在电脑上收手机通知和短信。不运行时这些通知收不到。'],
+  [/^widgets?$|widgetservice/i, '小组件（Windows 自带），任务栏上的天气和资讯。'],
+  [/cortana/i, 'Cortana 语音助手（Windows 自带）。'],
+  [/github copilot/i, 'GitHub Copilot，写代码时的 AI 助手。'],
+  [/copilot/i, 'Copilot 助手。不自动启动时照常使用。'],
+  [/jusched|jucheck|java ?update/i, 'Java 的更新检查。不自动运行时 Java 不会自己更新。'],
+  [/itunes ?helper|apple ?mobile ?device|applepush|bonjour/i, 'Apple 设备服务，iPhone 连电脑、iTunes 同步时用。不运行时可能认不出设备。']
+];
+
+// When no name is recognised, the maker alone still says something for hardware vendors.
+const BY_MAKER: [RegExp, string][] = [
+  [/nvidia/i, 'NVIDIA 显卡驱动的组件。不运行时对应的显卡功能可能失效。'],
+  [/advanced micro devices/i, 'AMD 驱动的组件。不运行时对应的硬件功能可能失效。'],
+  [/^intel\b/i, 'Intel 驱动的组件。不运行时对应的硬件功能可能失效。'],
+  [/realtek/i, 'Realtek 声卡或网卡的组件。不运行时对应的硬件功能可能失效。']
+];
+
+/** Names are tried in the order given; file extensions and surrounding spaces are ignored. */
+export function aboutProgram(names: (string | undefined)[], maker?: string): string | undefined {
+  const clean = names.map((n) => (n || '').trim().replace(/\.(exe|lnk)$/i, '')).filter(Boolean);
+  for (const [re, text] of TABLE) if (clean.some((n) => re.test(n))) return text;
+  if (maker) for (const [re, text] of BY_MAKER) if (re.test(maker.trim())) return text;
+  return undefined;
+}

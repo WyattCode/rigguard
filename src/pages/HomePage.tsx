@@ -453,6 +453,7 @@ const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick:
                     <Bar value={p.memMb} max={max} hi={isTicked(p, choices)} />
                   </div>
                 )}
+                {p.about && <p className="sm">{p.about}</p>}
                 {p.note && <p className="sm mut">{p.note}</p>}
                 {p.actions[0] && (
                   <p className="sm">

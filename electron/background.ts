@@ -3,6 +3,7 @@ import { findTarget, loadUserConfig, saveUserConfig } from './engine/config';
 import { runSafeDailyClean } from './engine/junk';
 import { focusState, stopFocus } from './engine/focus';
 import { psq, runPsReadOnly } from './engine/powershell';
+import { lastReminded, saveReminded, shouldRemind, systemDrive } from './engine/lowSpace';
 
 /**
  * Everything that happens while no window is open. All of it is opt-in: with the guard off,
@@ -21,7 +22,8 @@ const notified = new Map<string, number>();
 
 interface Hooks {
   iconPath: string;
-  open: () => void;
+  /** Opens the window, on a given page when one is named. */
+  open: (page?: string) => void;
   focusChanged: () => void;
 }
 let hooks: Hooks;
@@ -85,14 +87,24 @@ function refreshTray(): void {
   );
 }
 
-function notify(key: string, title: string, body: string): void {
+function notify(key: string, title: string, body: string, page?: string): void {
   const last = notified.get(key);
-  if (last && Date.now() - last < QUIET_FOR_MS) return;
+  // The low-disk reminder keeps its own, longer-lived record of when it last spoke.
+  if (key !== 'low_space' && last && Date.now() - last < QUIET_FOR_MS) return;
   notified.set(key, Date.now());
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, icon: hooks.iconPath });
-  n.on('click', () => hooks.open());
+  n.on('click', () => hooks.open(page));
   n.show();
+}
+
+/** Free space costs nothing to read, so it is looked at on every pass. */
+function remindIfLowSpace(): void {
+  const drive = systemDrive();
+  if (!drive || !shouldRemind(drive.freeGb, drive.totalGb, lastReminded(), Date.now())) return;
+  if (!Notification.isSupported()) return;
+  saveReminded({ at: Date.now(), freeGb: drive.freeGb });
+  notify('low_space', `C 盘只剩 ${drive.freeGb} GB`, '空间太少会拖慢电脑、装不上系统更新。点这里去垃圾清理。', 'clean');
 }
 
 export async function autoCleanIfDue(): Promise<void> {
@@ -110,6 +122,7 @@ async function runGuardCheck(): Promise<void> {
   if (checking) return;
   checking = true;
   try {
+    remindIfLowSpace();
     const cfg = loadUserConfig();
     const blocked = cfg.blockedKeys.map(findTarget).filter((d): d is NonNullable<typeof d> => Boolean(d));
     const services = blocked.flatMap((d) => d.serviceNames);

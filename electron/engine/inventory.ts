@@ -1,5 +1,6 @@
 import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
+import { aboutProgram } from './about';
 import { isProtectedProgram, type StartupRef } from './config';
 import type { BackgroundApp, DiskInfo, ProcessMetric, StartupItem, StartupSource } from './types';
 
@@ -204,7 +205,7 @@ Write-Output '===INV_END==='
   const startup: StartupItem[] = [];
   const servicePids = new Map<string, number>();
 
-  type Draft = Omit<StartupItem, 'id' | 'locked' | 'caution' | 'memMb' | 'running' | 'hasWindow' | 'programKey'>;
+  type Draft = Omit<StartupItem, 'id' | 'locked' | 'caution' | 'about' | 'memMb' | 'running' | 'hasWindow' | 'programKey'>;
   const push = (item: Draft & { key: string; lockedExtra?: boolean; programKey?: string }) => {
     const { key, lockedExtra, programKey, ...rest } = item;
     const text = `${rest.name} ${rest.label} ${rest.publisher} ${rest.command}`;
@@ -221,7 +222,8 @@ Write-Output '===INV_END==='
         isSecurity(text) ||
         isProtectedProgram(rest.name) ||
         isProtectedProgram(exeFromCommand(rest.command).split('\\').pop()!.replace(/\.exe$/i, '')),
-      caution: cautionFor(text)
+      caution: cautionFor(text),
+      about: aboutProgram([rest.name, rest.label, exeFromCommand(rest.command).split('\\').pop()], rest.publisher)
     });
   };
 
@@ -430,6 +432,7 @@ export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cor
     app.memMb = Math.round(app.memMb);
     app.cpuPct = Math.round(app.cpuPct * 10) / 10;
     app.caution = cautionFor(text);
+    app.about = aboutProgram([app.label, ...app.processNames, ...app.serviceNames], app.publisher);
     app.tray = hasTrayIcon(trayPaths, app.folder, []);
     out.push(app);
   }

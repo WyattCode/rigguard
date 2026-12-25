@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, CircleCheck, Lock, Pause, Play, Plus, Shield, TriangleAlert, X } from 'lucide-react';
 import type { ActionItem, BackgroundApp, FocusState, SealedTargetStatus, SystemScanReport, UserConfig } from '../../electron/engine/types';
 import { anomalyToAction, blockToAction } from '../lib/actions';
+import { UNKNOWN_PROGRAM } from '../lib/labels';
 import { ProcessRanking } from '../components/ProcessRanking';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
 import { Banner, Bar, QueueButton, fmtMb } from '../components/ui';
@@ -71,6 +72,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
           {a.runningCount ? `正在运行 ${a.runningCount} 个进程，占 ${fmtMb(a.memMb)} 内存` : '现在没在运行'}
           {ways ? `（靠 ${ways}启动）` : ''}
         </p>
+        {isApp && <p className={a.about ? 'sm' : 'sm mut'}>{a.about || UNKNOWN_PROGRAM}</p>}
         {!isApp && <p className="sm mut">{a.sideEffect}</p>}
         {isApp && a.caution && <p className="sm warnt">{a.caution}</p>}
       </li>

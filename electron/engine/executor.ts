@@ -712,21 +712,33 @@ function restoredKeys(it: SnapshotItemRecord): string[] {
   return item?.enabled ? [item.programKey || item.id.toLowerCase()] : [];
 }
 
-export async function rollbackSnapshot(snapshotId: string, actionIds?: string[]): Promise<ExecuteResult> {
-  if (typeof snapshotId !== 'string' || !SNAPSHOT_ID_RE.test(snapshotId)) {
-    return { success: false, logs: [], error: '无效的备份编号' };
-  }
+interface Undo {
+  path: string;
+  record: SnapshotRecord;
+  items: SnapshotItemRecord[];
+}
+
+/** The changes of one backup that can still be undone, or why there are none. */
+function loadUndo(snapshotId: string, actionIds?: string[]): Undo | string {
+  if (typeof snapshotId !== 'string' || !SNAPSHOT_ID_RE.test(snapshotId)) return '无效的备份编号';
   const snapJsonPath = path.join(getSnapshotsDir(), snapshotId, 'snapshot.json');
-  if (!fs.existsSync(snapJsonPath)) {
-    return { success: false, logs: [], error: '找不到对应的备份文件' };
-  }
+  if (!fs.existsSync(snapJsonPath)) return '找不到对应的备份文件';
   const record = JSON.parse(fs.readFileSync(snapJsonPath, 'utf8')) as SnapshotRecord;
-  const targetItems = record.items.filter(
+  const items = record.items.filter(
     (it) => it.reversible && !it.restored && !record.restored && (!actionIds || actionIds.length === 0 || actionIds.includes(it.actionId))
   );
-  if (targetItems.length === 0) {
-    return { success: false, logs: [], error: '这次备份里没有可以撤销的系统设置（已清理的临时文件无法撤销）' };
-  }
+  if (items.length === 0) return '这次备份里没有可以撤销的系统设置（已清理的临时文件无法撤销）';
+  return { path: snapJsonPath, record, items };
+}
+
+/**
+ * Undoes everything given under one administrator prompt at most. What needs no administrator is
+ * put back first and recorded as such, even when the prompt is then declined.
+ */
+async function undo(undos: Undo[]): Promise<ExecuteResult> {
+  // Newest first, so where two backups touched the same setting the oldest state is what remains.
+  const ordered = [...undos].sort((a, b) => b.record.timestamp.localeCompare(a.record.timestamp));
+  const targetItems = ordered.flatMap((u) => u.items);
 
   // Per-user startup switches are restored without elevation; everything else shares one prompt.
   const isUserLevel = (it: SnapshotItemRecord) => it.kind === 'set_startup' && !(it.prevState as { item?: StartupItem } | undefined)?.item?.requiresAdmin;
@@ -737,23 +749,41 @@ export async function rollbackSnapshot(snapshotId: string, actionIds?: string[])
   const elev = adminBlocks.length > 0
     ? await runPsElevated(adminBlocks.join('\n\n'), 'iguard_rollback')
     : { success: true, uacCancelled: false };
-  if (elev.uacCancelled) {
-    return { success: false, uacCancelled: true, logs: [], error: '已取消管理员确认，没有撤销。' };
-  }
-  const success = elev.success && userOk;
-  if (success) {
-    for (const it of targetItems) if (it.kind === 'seal_target') setBlocked(String(it.payload.targetKey || ''), false);
-  }
-  if (success) {
-    for (const it of targetItems) it.restored = true;
-    if (record.items.every((it) => !it.reversible || it.restored)) record.restored = true;
-    fs.writeFileSync(snapJsonPath, JSON.stringify(record, null, 2), 'utf8');
+  const adminOk = !elev.uacCancelled && elev.success;
+  const done = targetItems.filter((it) => (isUserLevel(it) ? userOk : adminOk));
+  if (done.length > 0) {
+    const isDone = new Set(done);
+    for (const it of done) if (it.kind === 'seal_target') setBlocked(String(it.payload.targetKey || ''), false);
+    for (const u of ordered) {
+      if (!u.items.some((it) => isDone.has(it))) continue;
+      for (const it of u.items) if (isDone.has(it)) it.restored = true;
+      if (u.record.items.every((it) => !it.reversible || it.restored)) u.record.restored = true;
+      fs.writeFileSync(u.path, JSON.stringify(u.record, null, 2), 'utf8');
+    }
     // What the user switched back on is theirs to keep: the next check lists it without ticking it.
-    setKept(targetItems.flatMap(restoredKeys), true);
+    setKept(done.flatMap(restoredKeys), true);
+  }
+  const some = done.length > 0 && done.length < targetItems.length;
+  if (elev.uacCancelled) {
+    return { success: false, uacCancelled: true, logs: done.map((t) => `已撤销: ${t.title}`), error: some ? '已取消管理员确认，需要管理员权限的项目没有撤销，其余已撤销。' : '已取消管理员确认，没有撤销。' };
   }
   return {
-    success,
-    snapshotId,
-    logs: targetItems.map((t) => `已撤销: ${t.title}`)
+    success: done.length === targetItems.length,
+    logs: done.map((t) => `已撤销: ${t.title}`)
   };
+}
+
+export async function rollbackSnapshot(snapshotId: string, actionIds?: string[]): Promise<ExecuteResult> {
+  const one = loadUndo(snapshotId, actionIds);
+  if (typeof one === 'string') return { success: false, logs: [], error: one };
+  return { ...(await undo([one])), snapshotId };
+}
+
+/** Several backups at once, for putting everything back before iGuard is removed. */
+export async function rollbackMany(refs: { snapshotId: string; actionIds: string[] }[]): Promise<ExecuteResult> {
+  const byId = new Map<string, string[]>();
+  for (const r of refs) byId.set(r.snapshotId, [...(byId.get(r.snapshotId) ?? []), ...r.actionIds]);
+  const undos = [...byId].map(([id, ids]) => loadUndo(id, ids)).filter((u): u is Undo => typeof u !== 'string');
+  if (undos.length === 0) return { success: true, logs: [] };
+  return undo(undos);
 }

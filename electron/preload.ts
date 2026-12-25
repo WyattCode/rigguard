@@ -60,6 +60,9 @@ export interface IGuardApi {
   /** False when it cannot install right now. */
   updateInstall: () => Promise<boolean>;
   onUpdateChanged: (cb: (state: UpdateState) => void) => () => void;
+  /** The page a notification asked for, if the window was opened by one. */
+  pendingPage: () => Promise<string>;
+  onGoto: (cb: (page: string) => void) => () => void;
   keepPrograms: (keys: string[], kept: boolean) => Promise<UserConfig>;
   ignoreProgram: (key: string, name: string, ignored: boolean) => Promise<UserConfig>;
 }
@@ -95,6 +98,12 @@ const api: IGuardApi = {
     const listener = (_e: Electron.IpcRendererEvent, state: FocusState) => cb(state);
     ipcRenderer.on('iguard:focus-changed', listener);
     return () => ipcRenderer.removeListener('iguard:focus-changed', listener);
+  },
+  pendingPage: () => ipcRenderer.invoke('iguard:pending-page'),
+  onGoto: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, page: string) => cb(page);
+    ipcRenderer.on('iguard:goto', listener);
+    return () => ipcRenderer.removeListener('iguard:goto', listener);
   },
   resetHistory: () => ipcRenderer.invoke('iguard:reset-history'),
   winMinimize: () => ipcRenderer.invoke('iguard:win-minimize'),

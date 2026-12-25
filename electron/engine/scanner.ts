@@ -5,6 +5,8 @@ import { allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } fr
 import { startupEntriesOf } from './sameSoftware';
 import { discoverApps, exeFromCommand, hasTrayIcon, runInventory, type Inventory } from './inventory';
 import { recordMetrics } from './history';
+import { aboutProgram } from './about';
+import { isLowSpace } from './lowSpace';
 import {
   AnomalyItem,
   HardwareBaseline,
@@ -636,7 +638,8 @@ Write-Output "===JSON_END==="
       // No readable path means it runs under an account we cannot touch.
       isSystem: !p.path || /^[a-z]:\\windows\\/i.test(p.path) || /^(iguard|electron)$/i.test(p.name),
       whitelisted: whitelisted(p.name),
-      isProtected: isProtectedProgram(p.name)
+      isProtected: isProtectedProgram(p.name),
+      about: aboutProgram([p.name, p.description], p.company)
     }));
 
   // Built-in entries already cover their programs, and blocked folders are listed as blocked.
@@ -663,7 +666,7 @@ Write-Output "===JSON_END==="
       });
     }
   }
-  if (hardware.cFreeGb < 20 || (raw.hw.cTotalGb > 0 && hardware.cFreeGb / raw.hw.cTotalGb < 0.08)) {
+  if (isLowSpace(hardware.cFreeGb, raw.hw.cTotalGb)) {
     alerts.push({
       id: 'low_space',
       severity: 'medium',

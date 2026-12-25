@@ -16,16 +16,23 @@ import { executeActionPlan, listSnapshots, markFailed, rollbackSnapshot } from '
 import { ActionItem, SpaceEntry, SpaceReport, StartupItem, SystemScanReport, UserConfig, QuickFacts } from './engine/types';
 import { migrateLegacyData } from './engine/migrate';
 import { psq, runPsReadOnly } from './engine/powershell';
+import { systemDrive } from './engine/lowSpace';
+import { restoreAllBeforeUninstall } from './restoreAll';
 
 // A settings-style window gains nothing from the GPU, and the GPU process is the largest thing left
 // in memory while iGuard sits in the tray.
 app.disableHardwareAcceleration();
 
+// Started by the uninstaller: no window, and it must run even while iGuard sits in the tray, so it
+// takes no lock and keeps Chromium's own files away from the running copy's.
+const restoreMode = process.argv.includes('--restore-all');
+if (restoreMode) app.setPath('userData', path.join(os.tmpdir(), 'iguard-restore'));
+
 // Strict single-instance lock so we never spawn duplicate Chromium instances
-const gotLock = app.requestSingleInstanceLock();
+const gotLock = restoreMode || app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
-} else {
+} else if (!restoreMode) {
   // Only the instance holding the lock may copy, and it must do so before Chromium opens its storage.
   migrateLegacyData();
 }
@@ -34,6 +41,7 @@ let mainWindow: BrowserWindow | null = null;
 let lastReport: SystemScanReport | null = null;
 let lastSpace: SpaceReport | null = null;
 let lastInstallers: SpaceEntry[] = [];
+let pendingPage = '';
 /** Changes being made right now; an update must not restart the app under them. */
 let working = 0;
 const MIN_ZOOM = 0.7;
@@ -110,13 +118,16 @@ function createWindow(): void {
   });
 }
 
-function openWindow(): void {
+/** A page named by a notification: a window already open is told, a new one asks when it is ready. */
+function openWindow(page?: string): void {
   if (!mainWindow) {
+    pendingPage = page || '';
     createWindow();
     return;
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
+  if (page) mainWindow.webContents.send('iguard:goto', page);
 }
 
 app.on('second-instance', () => {
@@ -126,6 +137,11 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   if (!gotLock) return;
   app.setAppUserModelId('com.wyatt.rigguard');
+  if (restoreMode) {
+    await restoreAllBeforeUninstall().catch(() => {});
+    app.exit(0);
+    return;
+  }
   // Anything left frozen by a crash or a forced shutdown is thawed first.
   if (focusState().active) await stopFocus();
   registerIpcHandlers();
@@ -142,12 +158,12 @@ app.whenReady().then(async () => {
 // Unless the user switched the guard on (or focus mode is running), closing the window ends everything.
 // The window itself is destroyed either way, so a resident iGuard holds no page in memory.
 app.on('window-all-closed', () => {
-  if (!staysResident()) app.quit();
+  if (!restoreMode && !staysResident()) app.quit();
 });
 
 // Never exit while programs are still frozen.
 app.on('before-quit', (event) => {
-  if (!gotLock || !focusState().active) return;
+  if (!gotLock || restoreMode || !focusState().active) return;
   event.preventDefault();
   void stopFocus().finally(() => app.quit());
 });
@@ -316,18 +332,17 @@ function registerIpcHandlers(): void {
     return bootEffect(num(seenAt), num(seenSince));
   });
 
+  ipcMain.handle('iguard:pending-page', () => {
+    const page = pendingPage;
+    pendingPage = '';
+    return page;
+  });
+
   ipcMain.handle('iguard:quick-facts', (): QuickFacts => {
     const gb = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
-    let cFreeGb = 0;
-    let cTotalGb = 0;
-    try {
-      const disk = fs.statfsSync(`${process.env.SystemDrive || 'C:'}\\`);
-      cFreeGb = gb(disk.bavail * disk.bsize);
-      cTotalGb = gb(disk.blocks * disk.bsize);
-    } catch {
-      // Leave the drive figures out rather than guess.
-    }
-    return { totalRamGb: gb(os.totalmem()), freeRamGb: gb(os.freemem()), cFreeGb, cTotalGb, uptimeHours: os.uptime() / 3600 };
+    // Without an answer from Windows the drive figures are left out rather than guessed.
+    const drive = systemDrive();
+    return { totalRamGb: gb(os.totalmem()), freeRamGb: gb(os.freemem()), cFreeGb: drive?.freeGb ?? 0, cTotalGb: drive?.totalGb ?? 0, uptimeHours: os.uptime() / 3600 };
   });
 
   // Only these two Windows settings pages can be opened from a page.

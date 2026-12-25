@@ -26,6 +26,9 @@ iGuard（旧名 RigGuard）是一个 Windows 11 电脑体检和提速工具：�
 | `electron/engine/scanner.ts`、`inventory.ts` | 体检：进程、开机启动项、后台程序、缓存、硬件 |
 | `electron/engine/junk.ts` | 垃圾清理：能删哪些地方、统计和删除；产品定义见 `docs/垃圾清理.md` |
 | `electron/engine/effect.ts` | 重启后的效果：按更改记录查关掉的程序现在的状态 |
+| `electron/engine/about.ts` | 常见程序的一句话说明；按名字逐个匹配，靠前的规则优先 |
+| `electron/engine/lowSpace.ts` | “C 盘快满”的唯一判断，以及后台提醒的频率 |
+| `electron/restoreAll.ts`、`build/installer.nsh` | 卸载前询问并恢复关掉的项目 |
 | `electron/engine/executor.ts` | 执行和撤销；执行前写快照和 `rollback.ps1` |
 | `electron/engine/config.ts` | 设置、白名单、已拦住的程序 |
 | `electron/main.ts`、`background.ts`、`updater.ts` | 窗口、托盘守护、自动更新 |
@@ -75,6 +78,8 @@ npm run dist            # 安装包、latest.yml、blockmap
 - 装在 `C:\Windows` 下的开机程序只按完整路径判断是否在运行，不给 `programKey`（否则会变得可以拦住）。
 - 同一个软件只列一次：内置项和它的开机启动项在 `electron/engine/sameSoftware.ts` 里对应，拦不到的开机项跟着一起关。
 - 首页只讲提速（见 `docs/产品定义.md`）：不放清理项和 C 盘数字，C 盘快满时只给一行提示和“去垃圾清理”。内存正常时缩成一行。
+- 未发版的改动（在 1.10.0 之后）：程序说明、卸载时恢复、C 盘快满提醒。用户要求先本地安装再发版。
+- 卸载器只在非静默时调用 `iGuard.exe --restore-all`；升级走静默卸载，不会询问。这个模式不抢单实例锁，托盘里有 iGuard 在跑也能执行。
 - 重启后首次打开，首页显示关掉的项目有没有保持关着、占多少内存（`electron/engine/effect.ts`）。只查 iGuard 关过的那些，不算体检；每次登录只显示一次。
 - 用词固定：撤销、处理、体检、受保护。不要再混用撤回、执行、检查、锁定。
 - 左下角按钮和设置项不能折成两行。
@@ -98,6 +103,10 @@ npm run dist            # 安装包、latest.yml、blockmap
 - 布局要看 1200×800、最小窗口 940×620、缩放 150%，深浅两色。
 
 ## 还没有验证的
+
+- 程序说明表只在开发机的程序上核对过（查出并修了 MuMu、Codex 两处认错）；别的电脑上可能还有认错的名字，规则测试在草稿目录的 `about-test.cjs`。
+- C 盘快满的通知只在测试副本里用假的磁盘大小测过（通知被拦下没有真的弹出），没有在真的快满的电脑上见过。
+- 卸载时恢复：用改名的测试安装包真装真卸测过（含覆盖安装不询问）；需要管理员确认的项目没有在卸载时恢复过，“取消管理员确认后只记下已恢复的那部分”只用替换掉 PowerShell 调用的方式测过（草稿目录 `undo-test.cjs`）。
 
 - 重启后的效果卡只用改处理时间的办法模拟过（含等待 2 分钟后自动出结果），没有真的重启电脑验证。
 - 拦住后台程序之后的效果统计只有单元测试，没有真实执行过（需要管理员确认）。

@@ -24,6 +24,9 @@ export const PAGE_LABEL: Record<PageId, string> = {
   settings: '设置'
 };
 
+/** Shown where a program has no description: say so instead of guessing. */
+export const UNKNOWN_PROGRAM = '没有收录这个程序的说明。';
+
 /** Windows asks for administrator approval; we batch these into a single prompt. */
 export const ADMIN_ONE = '需管理员确认 1 次';
 export const ADMIN_NONE = '无需管理员权限';

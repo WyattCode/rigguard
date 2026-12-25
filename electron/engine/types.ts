@@ -117,6 +117,8 @@ export interface ProcessRow {
   whitelisted: boolean;
   /** Never ended or paused: remote access, input method, peripheral and cooling software. */
   isProtected: boolean;
+  /** What the program is and what stops working without it; absent when iGuard does not know it. */
+  about?: string;
 }
 
 export type StartupSource = 'run_user' | 'run_machine' | 'run_machine32' | 'folder_user' | 'folder_common' | 'task' | 'service' | 'store';
@@ -148,6 +150,8 @@ export interface StartupItem {
   hasWindow: boolean;
   /** The program's exe, for its icon. */
   iconPath?: string;
+  /** What the program is and what stops working without it; absent when iGuard does not know it. */
+  about?: string;
 }
 
 /** A third-party program that keeps running or waking up in the background. */
@@ -168,6 +172,8 @@ export interface BackgroundApp {
   /** Has a tray icon, so the user may well be using it. */
   tray?: boolean;
   caution?: string;
+  /** What the program is and what stops working without it; absent when iGuard does not know it. */
+  about?: string;
 }
 
 export interface DiskInfo {
