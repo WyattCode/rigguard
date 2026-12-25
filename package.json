@@ -1,7 +1,7 @@
 {
   "name": "iguard",
   "productName": "iGuard",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "author": "Wyatt",
   "description": "iGuard",
   "main": "dist-electron/main.js",
