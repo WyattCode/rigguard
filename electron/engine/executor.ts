@@ -470,7 +470,8 @@ export async function executeActionPlan(
   const actions = requested.filter((a) => {
     if (a.kind === 'set_startup') {
       const item = ctx.startup.find((s) => s.id === String(a.payload.startupId || ''));
-      if (!item || item.locked) return false;
+      // A protected program may be put back when something else switched it off, never switched off.
+      if (!item || (item.locked && a.payload.enable !== true)) return false;
       startupItems.set(a.id, item);
     }
     if (a.kind === 'seal_target') {

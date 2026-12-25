@@ -91,7 +91,7 @@ export default function App() {
     try {
       const [scanRes, cfgRes, snapRes] = await Promise.all([window.iguard.scan(), window.iguard.getConfig(), window.iguard.listSnapshots()]);
       setReport(scanRes);
-      setLastSeen(saveLastSeen(bootPrograms(scanRes)));
+      setLastSeen(saveLastSeen(bootPrograms(scanRes), diagnose(scanRes, prefsOf(cfgRes)).headline));
       setConfig(cfgRes);
       setPrefs(prefsOf(cfgRes));
       setSnapshots(snapRes);
@@ -652,7 +652,7 @@ export default function App() {
             />
           )}
           {page === 'toolbox' && <ToolboxPage report={report} onOpen={setPage} />}
-          {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
+          {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} onOpen={setPage} />}
           {page === 'settings' && (
             <SettingsPage
               config={config}

@@ -1,6 +1,6 @@
 import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
-import { aboutProgram } from './about';
+import { aboutProgram, productName } from './about';
 import { isProtectedProgram, type StartupRef } from './config';
 import type { BackgroundApp, DiskInfo, ProcessMetric, StartupItem, StartupSource } from './types';
 
@@ -74,8 +74,10 @@ const SECURITY_RE = /defender|securityhealth|antivirus|kaspersky|bitdefender|\be
 const HARDWARE_RE = /nvidia|advanced micro|\bamd|\bintel(?!lig)|realtek|razer|logitech|\blogi\b|synaptics|\belan\b|dolby|nahimic|asus.*fan|fancontrol|\bwaves|audio|bluetooth|wacom/i;
 const LOCKED_SERVICES = new Set(['amd3dvcachesvc', 'asusfancontrolservice']);
 
+const INPUT_RE = /wetype|输入法|sogou.*(pinyin|input|ime|cloud)|sgtool|baidupinyin|iflyime|qqpinyin|qqwubi/i;
+
 export const cautionFor = (text: string): string | undefined =>
-  HARDWARE_RE.test(text) ? '和硬件驱动有关，关掉后对应功能可能失效' : undefined;
+  INPUT_RE.test(text) ? '这是输入法，关掉后可能打不了中文' : HARDWARE_RE.test(text) ? '和硬件驱动有关，关掉后对应功能可能失效' : undefined;
 export const isSecurity = (text: string) => SECURITY_RE.test(text);
 
 // Browsers and a few others register under names nobody would recognise.
@@ -209,8 +211,12 @@ Write-Output '===INV_END==='
   const push = (item: Draft & { key: string; lockedExtra?: boolean; programKey?: string }) => {
     const { key, lockedExtra, programKey, ...rest } = item;
     const text = `${rest.name} ${rest.label} ${rest.publisher} ${rest.command}`;
+    const exe = exeFromCommand(rest.command).split('\\').pop();
+    // Store apps live in a folder named after the package, which says more than the exe inside it.
+    const pkg = rest.command.match(/\\WindowsApps\\([^_\\]+)_/i)?.[1];
     startup.push({
       ...rest,
+      label: productName([rest.name, exe]) ?? rest.label,
       iconPath: rest.iconPath ?? iconOf(rest.command),
       id: `${rest.source}|${key}`,
       programKey: programKey ?? programKeyOf(rest.command),
@@ -223,7 +229,7 @@ Write-Output '===INV_END==='
         isProtectedProgram(rest.name) ||
         isProtectedProgram(exeFromCommand(rest.command).split('\\').pop()!.replace(/\.exe$/i, '')),
       caution: cautionFor(text),
-      about: aboutProgram([rest.name, rest.label, exeFromCommand(rest.command).split('\\').pop()], rest.publisher)
+      about: aboutProgram([pkg, rest.name, rest.label, exe], rest.publisher)
     });
   };
 
@@ -434,6 +440,8 @@ export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cor
     app.caution = cautionFor(text);
     app.about = aboutProgram([app.label, ...app.processNames, ...app.serviceNames], app.publisher);
     app.tray = hasTrayIcon(trayPaths, app.folder, []);
+    // Last, because everything above goes by the folder's own name.
+    app.label = productName([app.label, ...app.processNames]) ?? app.label;
     out.push(app);
   }
   return out.sort((a, b) => b.memMb - a.memMb);

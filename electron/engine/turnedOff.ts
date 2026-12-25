@@ -18,15 +18,41 @@ export interface TurnedOff {
 
 const afterColon = (title: string) => title.slice(title.indexOf('：') + 1);
 
+type Item = SnapshotRecord['items'][number];
+
+/** The program a change was about, as it was called then. */
+function subject(item: Item): string {
+  const prev = (item.prevState as { item?: StartupItem } | undefined)?.item;
+  // "结束异常进程：name (figures)" carries what it measured at the time.
+  const name = prev?.label || afterColon(item.title);
+  return item.title.startsWith('结束异常进程') ? name.replace(/ \([^()]*\)$/, '') : name;
+}
+
+/** Up to two names, then a count: "A、B 等 5 个程序". Latin letters get a space between them and Chinese. */
+function named(items: Item[]): string {
+  const names = [...new Set(items.map(subject))];
+  if (names.length === 0) return '';
+  const latin = (c: string) => /[\x21-\x7e]/.test(c);
+  const text = names.length > 2 ? `${names.slice(0, 2).join('、')} 等 ${names.length} 个程序` : names.join('、');
+  return `${latin(text[0]) ? ' ' : ''}${text}${latin(text[text.length - 1]) ? ' ' : ''}`;
+}
+
 /** What a set of changes amounts to, in one short line. */
 export function describeItems(items: SnapshotRecord['items']): string {
-  const count = (kind: string) => items.filter((i) => i.kind === kind).length;
+  const of = (kind: string, only: (i: Item) => boolean = () => true) => items.filter((i) => i.kind === kind && only(i));
+  const on = (i: Item) => i.payload.enable === true;
+  const off = named(of('set_startup', (i) => !on(i)));
+  const back = named(of('set_startup', on));
+  const blocked = named(of('seal_target'));
+  const ended = named(of('kill_process'));
+  const tuned = of('set_tuning').length;
   return [
-    count('set_startup') && `改了 ${count('set_startup')} 个开机启动项`,
-    count('seal_target') && `拦住了 ${count('seal_target')} 个后台程序`,
-    count('clean_cache') && '清理了临时文件',
-    count('set_tuning') && `调整了 ${count('set_tuning')} 项系统设置`,
-    count('kill_process') && `结束了 ${count('kill_process')} 个程序`
+    off && `关掉了${off}的开机启动`,
+    back && `打开了${back}的开机启动`,
+    blocked && `拦住了${blocked}`.trimEnd(),
+    ended && `结束了${ended}`.trimEnd(),
+    tuned && `调整了 ${tuned} 项系统设置`,
+    of('clean_cache').length > 0 && '清理了临时文件'
   ]
     .filter(Boolean)
     .join('，');

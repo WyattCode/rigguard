@@ -2,11 +2,11 @@ import os from 'os';
 import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
 import { OPEN_WINDOWS_PROBE } from './windows';
-import { allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
+import { DEFAULT_CONFIG, allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
 import { startupEntriesOf } from './sameSoftware';
 import { discoverApps, exeFromCommand, hasTrayIcon, runInventory, type Inventory } from './inventory';
 import { recordMetrics } from './history';
-import { aboutProgram } from './about';
+import { aboutProgram, productName } from './about';
 import { isLowSpace } from './lowSpace';
 import {
   AnomalyItem,
@@ -630,7 +630,7 @@ Write-Output "===JSON_END==="
     .filter((p) => !['idle', 'powershell', 'memory compression'].includes(p.name.toLowerCase()))
     .map((p) => ({
       name: p.name,
-      label: p.description || p.name,
+      label: productName([p.name]) ?? (p.description || p.name),
       count: p.count,
       cpuPct: Math.round((p.cpuDeltaPct / cores) * 10) / 10,
       memMb: Math.round(p.wsMb),
@@ -649,10 +649,13 @@ Write-Output "===JSON_END==="
     (a) => !blockedFolders.has(a.folder.toLowerCase()) && !a.processNames.some((n) => covered.has(n.toLowerCase()))
   );
 
-  // Things the user told us to leave alone say so in the startup list too.
+  // Things the user told us to leave alone say so in the startup list too. The names iGuard ships in
+  // that list only keep it quiet about heavy use; they are not something the user asked for.
+  const stock = new Set(DEFAULT_CONFIG.whitelistProcesses.map((w) => w.toLowerCase()));
+  const chosen = (name: string) => whitelistSet.has(name) && !stock.has(name);
   for (const item of inventory.startup) {
     const exe = exeFromCommand(item.command).split('\\').pop()!.replace(/\.exe$/i, '').toLowerCase();
-    if (whitelistSet.has(exe) || whitelistSet.has(item.name.toLowerCase())) item.caution = '在你的白名单里';
+    if (chosen(exe) || chosen(item.name.toLowerCase())) item.caution = '你把它加进了白名单';
   }
 
   const alerts: SystemAlert[] = [];

@@ -83,7 +83,10 @@ export interface Diagnosis {
 }
 
 const POWER_SAVER = 'a1841308-3541-4fab-bc81-f71556f20b4a';
-const keyOf = (s: StartupItem) => s.programKey || s.id.toLowerCase();
+export const keyOf = (s: StartupItem) => s.programKey || s.id.toLowerCase();
+
+/** The entry that names a program: its own start entry rather than one of its tasks or services. */
+export const leadOf = (items: StartupItem[]) => items.find((i) => i.source !== 'task' && i.source !== 'service') ?? items[0];
 
 /** Enabled startup entries that are not services, grouped into programs. */
 function startPrograms(startup: StartupItem[]): Map<string, StartupItem[]> {
@@ -108,7 +111,7 @@ export interface BootProgram {
 /** Programs that start by themselves at sign-in, biggest first: what the startup bars are drawn from. */
 export function bootPrograms(report: SystemScanReport): BootProgram[] {
   return [...startPrograms(report.startup)]
-    .map(([key, items]) => ({ key, name: items[0].label, mb: Math.max(...items.map((i) => i.memMb)), iconPath: items[0].iconPath }))
+    .map(([key, items]) => ({ key, name: leadOf(items).label, mb: Math.max(...items.map((i) => i.memMb)), iconPath: leadOf(items).iconPath }))
     .sort((a, b) => b.mb - a.mb || a.name.localeCompare(b.name, 'zh-CN'));
 }
 
@@ -223,7 +226,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   for (const [key, items] of programs) {
     if (blockedKeys.has(key)) continue;
     if (vetoed(items)) continue;
-    const first = items[0];
+    const first = leadOf(items);
     startup.push({
       id: `boot:${key}`,
       name: first.label,

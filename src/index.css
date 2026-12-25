@@ -312,6 +312,8 @@ svg.lucide {
   overflow-x: hidden;
   padding: 8px 24px 24px;
   scrollbar-gutter: stable both-edges;
+  /* Rows fade out under the page title instead of being cut through the middle. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 8px);
 }
 .view > * {
   max-width: var(--page);
@@ -943,6 +945,91 @@ svg.lucide {
   justify-content: center;
 }
 
+/* ---------- startup list: the same columns on every row ---------- */
+.list > li.srow {
+  display: block;
+  padding: 6px 0;
+}
+.sline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px 72px auto;
+  align-items: center;
+  gap: 14px;
+}
+.sopen {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 48px;
+  text-align: left;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.sopen > svg.lucide,
+.sfold > svg.lucide {
+  color: rgb(var(--c-mute));
+}
+.sopen:hover h3,
+.sfold:hover h2 {
+  color: rgb(var(--c-accent));
+}
+.smem {
+  text-align: right;
+}
+.sctl {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 80px;
+}
+/* Room for the word under a switch, so a row keeps its height when it is flipped. */
+.srow .swbox {
+  gap: 0;
+  line-height: 1.35;
+}
+.sact {
+  justify-self: end;
+}
+.sfold {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  border-radius: 10px;
+}
+.sfold:not(:disabled) {
+  cursor: pointer;
+}
+.sdet {
+  margin: 4px 0 8px 29px;
+  padding: 4px 14px;
+  background: rgb(var(--c-hover));
+  border-radius: 12px;
+  font-size: 12.5px;
+}
+.sdet li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 0;
+}
+.sdet .path {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 860px) {
+  .sline {
+    grid-template-columns: minmax(0, 1fr) 72px auto;
+  }
+  .sbar {
+    display: none;
+  }
+  .sline:has(.sact) {
+    grid-template-columns: minmax(0, 1fr) auto 72px auto;
+  }
+}
+
 /* ---------- toolbox ---------- */
 .tools {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1448,6 +1535,9 @@ button.tile.tool {
   }
   .tile {
     padding: 16px;
+  }
+  .tile.foot {
+    padding-inline: 16px;
   }
   .lane {
     grid-template-columns: minmax(0, 150px) minmax(40px, 1fr) 68px;

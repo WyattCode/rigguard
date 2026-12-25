@@ -30,6 +30,7 @@ iGuard（旧名 RigGuard）是一个 Windows 11 电脑体检和提速工具：�
 | `electron/engine/lowSpace.ts` | “C 盘快满”的唯一判断，以及后台提醒的频率 |
 | `electron/engine/blockedWatch.ts` | 拦住的程序：自己打开的、关窗后留下的、自己又启动的，怎么区分；以及结束留下的进程 |
 | `electron/engine/windows.ts` | 判断程序有没有用户看得见的窗口。不要直接用 `MainWindowHandle`，它把 1×1 的隐藏窗口也算进去 |
+| `src/lib/startupGroups.ts` | 开机启动页的分组：可以关的、建议保留的、后台服务、已经关掉的；一个软件一行 |
 | `electron/restoreAll.ts`、`build/installer.nsh` | 卸载前询问并恢复关掉的项目 |
 | `electron/engine/executor.ts` | 执行和撤销；执行前写快照和 `rollback.ps1` |
 | `electron/engine/config.ts` | 设置、白名单、已拦住的程序 |
@@ -80,6 +81,8 @@ npm run dist            # 安装包、latest.yml、blockmap
 - 装在 `C:\Windows` 下的开机程序只按完整路径判断是否在运行，不给 `programKey`（否则会变得可以拦住）。
 - 同一个软件只列一次：内置项和它的开机启动项在 `electron/engine/sameSoftware.ts` 里对应，拦不到的开机项跟着一起关。
 - 首页只讲提速（见 `docs/产品定义.md`）：不放清理项和 C 盘数字，C 盘快满时只给一行提示和“去垃圾清理”。内存正常时缩成一行。
+- 1.13.0：开机启动页重做；更改记录写出程序名；首页显示上次体检的结论；出厂白名单不再让启动项免于建议（用户自己加的仍然算）。预设名单里的软件（Edge、Chrome 等）想保留，靠体检明细里取消勾选（会记住）或“别再建议”。雷蛇的后台服务也受保护；受保护的程序如果已经被关，可以重新打开。
+- 程序的通俗名字在 `about.ts` 的 `PRODUCTS`。它只换显示的名字，判断一律用原来的进程名、服务名和路径。
 - 通知对象必须留着引用（`background.ts` 的 `shown`），否则会被回收，点了没反应。
 - 守护每 5 分钟看一次；发现没有窗口时 60 秒后再看一次，两次都一样才通知。每次关窗只说一次。
 - 卸载器只在非静默时调用 `iGuard.exe --restore-all`；升级走静默卸载，不会询问。这个模式不抢单实例锁，托盘里有 iGuard 在跑也能执行。

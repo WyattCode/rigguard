@@ -34,10 +34,11 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   const toggleFocus = (name: string) => onUpdateFocusList(focusList.includes(name) ? focusList.filter((n) => n !== name) : [...focusList, name]);
   const labelOf = (name: string) => report.processes.find((p) => p.name === name)?.label ?? name;
 
+  const listed = (name: string) => Boolean(config?.whitelistProcesses.some((w) => w.toLowerCase() === name.trim().toLowerCase()));
   const addWhitelist = (name: string) => {
     const trimmed = name.trim();
     if (!trimmed || !config) return;
-    if (config.whitelistProcesses.some((w) => w.toLowerCase() === trimmed.toLowerCase())) return;
+    if (listed(trimmed)) return;
     onUpdateWhitelist([...config.whitelistProcesses, trimmed]);
     setNewWhite('');
   };
@@ -120,6 +121,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
           <section className="tile">
             <div>
               <h2>白名单</h2>
+              <p className="sm mut">名单里的程序占用再高也不提醒；你自己加的，体检也不会建议关它的开机启动。iGuard 预先放了一些常见软件，可以删。</p>
             </div>
             <div className="chips">
               {config.whitelistProcesses.map((w) => (
@@ -143,8 +145,8 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
                   aria-label="要加入白名单的程序名"
                 />
               </label>
-              <button className="btn" onClick={() => addWhitelist(newWhite)}>
-                加入白名单
+              <button className="btn" onClick={() => addWhitelist(newWhite)} disabled={!newWhite.trim() || listed(newWhite)}>
+                {listed(newWhite) ? '已在名单里' : '加入白名单'}
               </button>
             </div>
           </section>

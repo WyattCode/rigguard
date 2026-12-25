@@ -102,7 +102,7 @@ interface Figure {
   hardware?: boolean;
 }
 
-const Stats: React.FC<{ items: Figure[] }> = ({ items }) => {
+const Stats: React.FC<{ items: Figure[]; extra?: string }> = ({ items, extra }) => {
   const hardware = items.filter((f) => f.hardware);
   const quiet = hardware.length > 0 && !hardware.some((f) => f.warn);
   const cards = quiet ? items.filter((f) => !f.hardware) : items;
@@ -134,6 +134,7 @@ const Stats: React.FC<{ items: Figure[] }> = ({ items }) => {
               <span className="mut">/ {Math.round(f.max)} {f.unit}</span>
             </p>
           ))}
+          {extra && <p className="mut">{extra}</p>}
         </section>
       )}
     </>
@@ -151,7 +152,8 @@ const hardwareFigures = (free: number, total: number): Figure[] => [ramFigure(fr
 const BootTile: React.FC<{ programs: SeenProgram[]; note?: string; onOpen: Props['onOpen'] }> = ({ programs, note, onOpen }) => {
   const shown = programs.filter((p) => p.mb >= 1).slice(0, useShortWindow() ? 3 : 5);
   const max = Math.max(1, ...shown.map((p) => p.mb));
-  const rest = programs.length - shown.length;
+  const small = programs.filter((p) => p.mb >= 1).length - shown.length;
+  const still = programs.filter((p) => p.mb < 1).length;
   return (
     <section className="tile">
       <div className="title">
@@ -168,7 +170,7 @@ const BootTile: React.FC<{ programs: SeenProgram[]; note?: string; onOpen: Props
         </div>
       )}
       <p className="sm mut">
-        {shown.length === 0 ? '当时都没占内存。' : `运行中的占 ${fmtMb(totalMb(programs.filter((p) => p.mb >= 1)))}。${rest > 0 ? `另外 ${rest} 个没有列出。` : ''}`}
+        {shown.length === 0 ? '当时都没占内存。' : `一共占 ${fmtMb(totalMb(programs.filter((p) => p.mb >= 1)))}。${small > 0 ? `还有 ${small} 个占得更少。` : ''}${still > 0 ? `另外 ${still} 个当时没占内存。` : ''}`}
         {note}
       </p>
     </section>
@@ -235,8 +237,8 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, onCheck, onOpen, o
   return (
     <div className="stack">
       <Banner
-        title={lastSeen ? `上次体检：${day(lastSeen.at)}` : last ? '没有体检记录' : '还没有体检'}
-        sub="只检查不改动，大约 10 秒。"
+        title={lastSeen?.headline ? `上次体检：${lastSeen.headline}` : lastSeen ? `上次体检：${day(lastSeen.at)}` : last ? '没有体检记录' : '还没有体检'}
+        sub={`${lastSeen?.headline ? `${day(lastSeen.at)}查的。` : ''}体检只检查不改动，大约 10 秒。`}
         actions={
           <button className="btn pri big" onClick={onCheck}>
             <ScanSearch />
@@ -253,7 +255,7 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, onCheck, onOpen, o
         effect && <EffectTile effect={effect} onOpen={onOpen} />
       )}
       {facts ? (
-        <Stats items={hardwareFigures(facts.freeRamGb, facts.totalRamGb)} />
+        <Stats items={hardwareFigures(facts.freeRamGb, facts.totalRamGb)} extra={`已开机 ${uptimeText(facts.uptimeHours)}`} />
       ) : (
         <section className="tile">
           <p className="row mut" role="status">
@@ -266,8 +268,8 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, onCheck, onOpen, o
       <section className="tile foot">
         {last ? <RotateCcw /> : <Clock />}
         <div className="grow">
-          <h3>{last ? `上次处理：${did}` : facts ? `距上次重启 ${uptimeText(facts.uptimeHours)}` : '还没有处理记录'}</h3>
-          {last && <p className="sm mut">{`${day(last.timestamp)}${facts ? `，距上次重启 ${uptimeText(facts.uptimeHours)}` : ''}`}</p>}
+          <h3>{last ? `上次处理：${did}` : '还没有处理记录'}</h3>
+          {last && <p className="sm mut">{day(last.timestamp)}</p>}
         </div>
         {longUp && (
           <button className="btn" onClick={onRestart}>
@@ -276,7 +278,7 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, onCheck, onOpen, o
           </button>
         )}
         <button className="btn" onClick={() => onOpen('rollback')}>
-          {last ? '查看和撤销' : '看更改记录'}
+          {last && applied(last).some((i) => i.reversible) ? '查看和撤销' : '查看记录'}
         </button>
       </section>
     </div>

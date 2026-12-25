@@ -170,7 +170,7 @@ export function saveUserConfig(cfg: UserConfig): UserConfig {
  * Remote access, input method, peripherals, fan and CPU scheduling. The pages promise these are left
  * alone, so ending, pausing and switching them off is refused everywhere.
  */
-const PROTECTED_PROGRAM_RE = /^(gameviewer.*|wetype_server|razerappengine|nvidia broadcast|amd3dvcachesvc|asusfancontrolservice)$/i;
+const PROTECTED_PROGRAM_RE = /^(gameviewer.*|wetype_server|razerappengine|razer .*(service|server).*|gamemanagerservice\d*|nvidia broadcast|amd3dvcachesvc|asusfancontrolservice)$/i;
 export const isProtectedProgram = (name: string) => PROTECTED_PROGRAM_RE.test(name);
 
 export interface SealedTargetDef {

@@ -103,6 +103,7 @@ const TABLE: [RegExp, string][] = [
   [/lghub|logi ?options|logibolt|logitech|^logi$/i, '罗技外设软件。不运行时自定义的按键、灯效可能失效。'],
   [/^icue|corsair/i, '海盗船外设软件。不运行时自定义的灯效、风扇曲线可能失效。'],
   [/steelseries/i, '赛睿外设软件。不运行时自定义的按键、灯效可能失效。'],
+  [/ddr light|sonixddr/i, '内存条的灯效控制服务。不运行时内存灯效可能失效。'],
   [/asusfancontrol/i, '华硕风扇控制服务。iGuard 不会关它。'],
   [/armoury|asus_framework|lightingservice/i, '华硕 Armoury Crate，控制灯效和性能模式。不运行时灯效可能停在当前样子。'],
   [/msi ?center|dragon ?center|mystic ?light/i, '微星控制中心，控制灯效和性能模式。不运行时这些设置可能不生效。'],
@@ -117,6 +118,7 @@ const TABLE: [RegExp, string][] = [
   [/teamviewer/i, 'TeamViewer 远程控制。不运行时别人连不上这台电脑。'],
   [/anydesk|rustdesk|parsec/i, '远程控制软件。不运行时别人连不上这台电脑。'],
   [/tightvnc|tvnserver|realvnc|ultravnc|winvnc|vncserver/i, 'VNC 远程控制服务。不运行时别人连不上这台电脑。'],
+  [/^uu_service$|uu ?加速器/i, '网易 UU 加速器的后台服务。不运行时加速功能可能用不了。'],
   [/gameviewer/i, 'UU 远程。不运行时别人连不上这台电脑。iGuard 不会关它。'],
   [/clash|mihomo|v2ray|sing-box|shadowsocks|nekoray/i, '网络代理工具。不运行时要走代理的网站会打不开。'],
   [/tailscale|zerotier|wireguard|forticlient|openvpn/i, 'VPN 或组网工具。不运行时连不上对应的网络。'],
@@ -126,6 +128,7 @@ const TABLE: [RegExp, string][] = [
   [/vmware|virtualbox|vboxsvc/i, '虚拟机软件的后台服务。不运行时虚拟机可能没有网络或打不开。'],
   [/postgres|mysql|mariadb|mongod|^redis|sql ?server|sqlservr/i, '数据库服务。不运行时用到它的软件或网站会连不上。'],
   [/ollama/i, 'Ollama，在本机运行 AI 模型。不运行时用到它的工具会连不上。'],
+  [/^openai\.codex$/i, 'OpenAI 的桌面应用（ChatGPT、Codex）。不自动启动时照常使用。'],
   [/^codex$|codex-computer-use/i, 'Codex（OpenAI 的编程助手）。不自动启动时照常使用。'],
   [/^claude$/i, 'Claude 桌面版。不自动启动时照常使用。'],
   [/chatgpt/i, 'ChatGPT 桌面版。不自动启动时照常使用，快捷键唤起要先打开它。'],
@@ -165,8 +168,37 @@ const BY_MAKER: [RegExp, string][] = [
   [/nvidia/i, 'NVIDIA 显卡驱动的组件。不运行时对应的显卡功能可能失效。'],
   [/advanced micro devices/i, 'AMD 驱动的组件。不运行时对应的硬件功能可能失效。'],
   [/^intel\b/i, 'Intel 驱动的组件。不运行时对应的硬件功能可能失效。'],
-  [/realtek/i, 'Realtek 声卡或网卡的组件。不运行时对应的硬件功能可能失效。']
+  [/realtek/i, 'Realtek 声卡或网卡的组件。不运行时对应的硬件功能可能失效。'],
+  [/^asus/i, '华硕主板或配件的组件。不运行时对应的功能可能失效。']
 ];
+
+/** Names people know, for programs that register under one nobody would recognise. */
+const PRODUCTS: [RegExp, string][] = [
+  [/^gameviewer/i, 'UU 远程'],
+  [/^rtkauduservice|^rthdvcpl/i, 'Realtek 声卡'],
+  [/^razerappengine/i, '雷蛇外设软件'],
+  [/^securityhealth/i, 'Windows 安全中心'],
+  [/^wetype/i, '微信输入法'],
+  [/^(sogoucloud|sgtool|sogouimebroker)/i, '搜狗输入法'],
+  [/^hipstray|^hipsdaemon/i, '火绒安全'],
+  [/^360tray|^zhudongfangyu/i, '360 安全卫士'],
+  [/^qqpctray|^qqpcrtp/i, '腾讯电脑管家'],
+  [/^baidunetdisk|^yundetectservice/i, '百度网盘'],
+  [/^sunloginclient|^sunloginservice/i, '向日葵远程控制'],
+  [/^wpscloudsvr|^wpscenter|^ksolaunch/i, 'WPS 云服务'],
+  [/^cncmd$|^amdow$|^radeonsoftware/i, 'AMD 显卡软件'],
+  [/^tvnserver/i, 'TightVNC 远程控制'],
+  [/^igfxtray|^igfxem|^igcctray/i, 'Intel 显卡'],
+  [/^lghub/i, '罗技 G HUB'],
+  [/^phoneexperiencehost/i, '手机连接'],
+  [/^jusched/i, 'Java 更新检查']
+];
+
+/** The familiar name of a program, when its own would mean nothing to most people. */
+export function productName(names: (string | undefined)[]): string | undefined {
+  const clean = names.map((n) => (n || '').trim().replace(/\.(exe|lnk)$/i, ''));
+  return PRODUCTS.find(([re]) => clean.some((n) => re.test(n)))?.[1];
+}
 
 /** Names are tried in the order given; file extensions and surrounding spaces are ignored. */
 export function aboutProgram(names: (string | undefined)[], maker?: string): string | undefined {

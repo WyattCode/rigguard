@@ -11,6 +11,8 @@ export interface SeenProgram {
 export interface LastSeen {
   at: string;
   programs: SeenProgram[];
+  /** What that check concluded; missing in records written before 1.13. */
+  headline?: string;
 }
 
 const KEY = 'iguard.lastSeen';
@@ -24,8 +26,8 @@ export function readLastSeen(): LastSeen | null {
   }
 }
 
-export function saveLastSeen(programs: SeenProgram[]): LastSeen {
-  const seen = { at: new Date().toISOString(), programs: programs.map(({ key, name, mb }) => ({ key, name, mb })) };
+export function saveLastSeen(programs: SeenProgram[], headline: string): LastSeen {
+  const seen = { headline, at: new Date().toISOString(), programs: programs.map(({ key, name, mb }) => ({ key, name, mb })) };
   try {
     window.localStorage.setItem(KEY, JSON.stringify(seen));
   } catch {
