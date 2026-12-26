@@ -7,7 +7,7 @@ import { UNKNOWN_PROGRAM } from '../lib/labels';
 import { whatItIs } from '../lib/text';
 import { ProcessRanking } from '../components/ProcessRanking';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
-import { Top } from '../components/Top';
+import { Head } from '../components/Top';
 import { Cols, QueueButton, Row, Section, fmtMb } from '../components/ui';
 
 interface Props {
@@ -25,6 +25,7 @@ interface Props {
 export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions, onToggleAction, onUpdateWhitelist, focus, onFocusStart, onFocusStop, onUpdateFocusList }) => {
   const [newWhite, setNewWhite] = useState('');
   const [showClean, setShowClean] = useState(false);
+  const [showIdle, setShowIdle] = useState(false);
   useProgramIcons([...(report?.apps ?? []), ...(report?.sealedTargets ?? [])].map((a) => a.iconPath || ''));
   if (!report) return null;
 
@@ -121,16 +122,19 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
     };
   };
 
-  // The worst one is the headline; the ring shows its figure when it is about the processor.
+  // The worst one is the headline.
   const [first, ...others] = [...report.anomalies].sort((a, b) => Number(b.severity === 'high') - Number(a.severity === 'high'));
   const lead = first && alarm(first, true);
-  const load = first?.reason === 'cpu_spike' ? Number(first.metricText.match(/(\d+(?:\.\d+)?)%/)?.[1] ?? 0) : 0;
   const busiest = [...report.processes].sort((a, b) => b.memMb - a.memMb)[0];
+  // What is not running takes nothing; it stays out of the way until asked for, unless it is on the to-do list.
+  const candidates = [...openTargets, ...report.apps];
+  const idle = candidates.filter((a) => !a.runningCount && !selectedActions.has(blockToAction(a).id));
+  const shown = showIdle ? candidates : candidates.filter((a) => !idle.includes(a));
 
   return (
     <>
-      <Top
-        title={first ? first.title : '后台没有异常'}
+      <Head
+        title={first ? first.title : '后台程序'}
         sub={
           first ? (
             <>
@@ -138,10 +142,9 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
               <span className="block">{lead.note}</span>
             </>
           ) : (
-            busiest && `占内存最多的是 ${busiest.label}。`
+            `没有异常。${busiest ? `占内存最多的是${/^[\x00-\x7f]/.test(busiest.label) ? ' ' : ''}${busiest.label}。` : ''}`
           )
         }
-        gauge={load > 0 ? { value: String(Math.round(load)), unit: '%', share: load / 100, label: '单核占用', warn: true } : undefined}
         actions={lead?.buttons}
       />
       <Cols
@@ -160,8 +163,19 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
               })}
             </Section>
           ),
-          <Section key="block" title="可以拦住的" note="拦住后不再自己启动，软件不卸载">
-            {openTargets.length + report.apps.length > 0 ? [...openTargets, ...report.apps].map(candidate) : <Row name="没有可拦的程序" />}
+          <Section
+            key="block"
+            title="可以拦住的"
+            note="拦住后不再自己启动"
+            right={
+              idle.length > 0 && (
+                <button className="btn" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
+                  {showIdle ? '收起' : `另外 ${idle.length} 个没在运行`}
+                </button>
+              )
+            }
+          >
+            {shown.length > 0 ? shown.map(candidate) : <Row name={candidates.length > 0 ? '现在没有在后台运行的' : '没有可拦的程序'} />}
           </Section>,
           blocked.length > 0 && (
             <Section

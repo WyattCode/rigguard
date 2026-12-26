@@ -256,6 +256,8 @@ export interface QuickFacts {
   freeRamGb: number;
   cFreeGb: number;
   cTotalGb: number;
+  /** By the one rule for a nearly full drive, in lowSpace.ts. */
+  cLow?: boolean;
   uptimeHours: number;
 }
 

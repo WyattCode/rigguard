@@ -194,6 +194,9 @@ svg.lucide {
   color: var(--ink);
   font-weight: 700;
 }
+.go:focus-visible {
+  outline-offset: -2px;
+}
 .go[aria-current] svg {
   color: var(--acc);
 }
@@ -267,8 +270,9 @@ svg.lucide {
 .view > * {
   flex: none;
 }
+/* Two columns end together, at the end of the longer one, not at the bottom of the window. */
 .view > .cols {
-  flex: 1 0 auto;
+  flex: none;
 }
 .tile,
 .s {
@@ -300,6 +304,9 @@ svg.lucide {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+.top.nofig .hero {
+  grid-column: span 3;
 }
 .rg {
   display: grid;
@@ -427,6 +434,10 @@ svg.lucide {
 .cols > div > .s:last-child {
   flex: 1 0 auto;
 }
+/* Alone, a list is as tall as what is in it. */
+.cols.one > div > .s:last-child {
+  flex: none;
+}
 
 /* ---------- lists ---------- */
 .s {
@@ -476,6 +487,9 @@ svg.lucide {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 40px;
 }
+.two > .r {
+  align-self: start;
+}
 .two > .r.turn {
   border-top-color: transparent;
 }
@@ -491,6 +505,7 @@ svg.lucide {
   line-height: 1.45;
 }
 .r .t > p {
+  text-wrap: pretty;
   color: var(--mut);
   font-size: 13px;
   line-height: 1.45;
@@ -513,6 +528,10 @@ svg.lucide {
   border-radius: 8px;
   flex: none;
   object-fit: contain;
+}
+/* Many logos are plain black; a thin light rim keeps them readable. */
+:root[data-theme='dark'] img.face {
+  filter: drop-shadow(0 0 1px #ffffffb0);
 }
 /* Many logos are plain black; a thin light rim keeps them readable. */
 :root[data-theme='dark'] img.face {
@@ -805,6 +824,41 @@ svg.lucide {
   border-radius: var(--r);
   background: var(--ctl);
   color: var(--mut);
+}
+/* A page with no figure of its own: its name and one line, with its buttons at the end. */
+.head {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  min-height: 72px;
+  padding: 4px 22px 6px;
+}
+.head > div:first-child {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.head h1 {
+  font-size: 28px;
+}
+.head .say {
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 14px;
+  text-wrap: pretty;
+}
+.head .say .block {
+  font-size: 13px;
+}
+.head .ax {
+  align-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.head .field {
+  width: 260px;
+  background: var(--card);
 }
 .field.wide-field {
   height: 42px;

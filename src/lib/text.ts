@@ -18,3 +18,12 @@ export function ifItStops(about: string): string {
   const [when, ...rest] = s.split('，');
   return /^不.{0,8}时$/.test(when) && rest.length > 1 ? `${when}，${rest[0]}` : s;
 }
+
+/** "AMD Ryzen 9 9950X3D 16-Core Processor" as people say it: "Ryzen 9 9950X3D". */
+export const shortHardware = (name: string) =>
+  name
+    .replace(/\((R|TM)\)/gi, '')
+    .replace(/\b(AMD|Intel|NVIDIA|GeForce|Core|Processor|CPU)\b(?= \S)/g, (w) => (w === 'Core' ? w : ''))
+    .replace(/\b\d+-Core Processor\b|\bProcessor\b|@.*$/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();

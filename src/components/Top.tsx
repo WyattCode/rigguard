@@ -35,28 +35,37 @@ let lastFacts: QuickFacts | null = null;
 export function useQuickFacts(): QuickFacts | null {
   const [facts, setFacts] = useState(lastFacts);
   useEffect(() => {
-    const read = () => {
-      if (document.hidden) return;
+    // The first reading is taken even before the window shows, so no page opens on dashes.
+    const read = (first?: boolean) => {
+      if (document.hidden && first !== true && lastFacts) return;
       window.iguard
         .quickFacts()
         .then((f) => setFacts((lastFacts = f)))
         .catch(() => {});
     };
-    read();
+    read(true);
     const t = window.setInterval(read, 5000);
-    return () => window.clearInterval(t);
+    const seen = () => read();
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', seen);
+    };
   }, []);
   return facts;
 }
 
+/** Always one decimal, so the same figure does not change shape between pages. */
+const gb1 = (v: number) => (v >= 100 ? String(Math.round(v)) : v.toFixed(1));
+
 export const memoryGauge = (f: QuickFacts | null): Gauge => {
   const share = f && f.totalRamGb > 0 ? f.freeRamGb / f.totalRamGb : 0;
-  return { value: f ? String(f.freeRamGb) : '—', unit: f ? 'GB' : '', share, label: '可用内存', warn: Boolean(f) && share < 0.15 };
+  return { value: f ? gb1(f.freeRamGb) : '—', unit: f ? 'GB' : '', share, label: '可用内存', warn: Boolean(f) && share < 0.15 };
 };
 
 export const memoryFigure = (f: QuickFacts | null): Figure => ({
   label: '可用内存',
-  value: f ? f.freeRamGb : '—',
+  value: f ? gb1(f.freeRamGb) : '—',
   unit: f ? 'GB' : '',
   note: f ? `共 ${Math.round(f.totalRamGb)} GB` : '',
   warn: Boolean(f && f.freeRamGb / f.totalRamGb < 0.15)
@@ -71,6 +80,12 @@ export const uptimeFigure = (f: QuickFacts | null): Figure => {
     unit: !f ? '' : hours >= 24 ? '天' : '小时',
     note: !f ? '' : `${since.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}开机`
   };
+};
+
+export const driveGauge = (f: QuickFacts | null): Gauge | undefined => {
+  if (!f || f.cTotalGb <= 0) return undefined;
+  const share = f.cFreeGb / f.cTotalGb;
+  return { value: String(Math.round(f.cFreeGb)), unit: 'GB', share, label: 'C 盘剩余', warn: Boolean(f.cLow) };
 };
 
 /** Memory and the C: drive, or what is left of the two when the ring already shows one of them. */
@@ -120,7 +135,7 @@ export const Top: React.FC<{
   const gauge = p.gauge ?? memoryGauge(facts);
   const figures = p.figures ?? usualFigures(facts, gauge.label);
   return (
-    <div className="top">
+    <div className={`top${figures.length === 0 ? ' nofig' : ''}`}>
       <section className="tile hero" role={p.status ? 'status' : undefined}>
         <h1 className={p.bad ? 'badt' : undefined}>{p.title}</h1>
         {p.sub && <div className="say">{p.sub}</div>}
@@ -129,6 +144,7 @@ export const Top: React.FC<{
       <section className="tile rg">
         <Ring gauge={gauge} busy={p.busy} done={p.done} />
       </section>
+      {figures.length > 0 && (
       <div className="tt">
         {figures.map((f) => (
           <section key={f.label} className="tile tl">
@@ -141,9 +157,21 @@ export const Top: React.FC<{
           </section>
         ))}
       </div>
+      )}
     </div>
   );
 };
+
+/** The first row of a page that has no figure of its own: its name, one line, and its buttons. */
+export const Head: React.FC<{ title: string; sub?: React.ReactNode; bad?: boolean; status?: boolean; actions?: React.ReactNode }> = (p) => (
+  <header className="head" role={p.status ? 'status' : undefined}>
+    <div>
+      <h1 className={p.bad ? 'badt' : undefined}>{p.title}</h1>
+      {p.sub && <div className="say">{p.sub}</div>}
+    </div>
+    {p.actions && <div className="ax">{p.actions}</div>}
+  </header>
+);
 
 // Reading the computer: the home page's check, and the pages that need its figures. ---------------
 const PARTS: [ScanPart, string][] = [

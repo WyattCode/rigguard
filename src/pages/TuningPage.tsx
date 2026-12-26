@@ -1,8 +1,9 @@
 import React from 'react';
-import { Cpu, Lock, MemoryStick, Monitor } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import type { ActionItem, SystemScanReport, TuningItem } from '../../electron/engine/types';
-import { Top } from '../components/Top';
+import { Head } from '../components/Top';
 import { Cols, Row, Section, Switch } from '../components/ui';
+import { shortHardware } from '../lib/text';
 
 interface Props {
   report: SystemScanReport | null;
@@ -23,7 +24,13 @@ function actionFor(t: TuningItem): ActionItem {
   };
 }
 
-const UNTOUCHED = ['SysMain', '系统安全隔离', '网卡设置', '代理设置'];
+/** Settings some speed-up tools change. iGuard leaves them alone, and says why. */
+const UNTOUCHED: [string, string][] = [
+  ['SysMain', 'Windows 的预加载服务，关掉后常用程序打开变慢'],
+  ['系统安全隔离', '关掉后防病毒变弱，部分游戏的反作弊会拒绝运行'],
+  ['网卡设置', '改错了会断网或变慢'],
+  ['代理设置', '改了可能上不了网']
+];
 
 export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleAction }) => {
   if (!report) return null;
@@ -33,10 +40,14 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
 
   return (
     <>
-      <Top
-        title={`已优化 ${tuned} / ${list.length} 项`}
-        sub="拨动开关后，确认了才会改。"
-        gauge={{ value: String(tuned), unit: `/ ${list.length} 项`, share: list.length > 0 ? tuned / list.length : 0, label: '已优化' }}
+      <Head
+        title="性能优化"
+        sub={
+          <>
+            已优化 {tuned} / {list.length} 项。拨动开关后，确认了才会改。
+            <span className="block">{[shortHardware(hw.cpuName), shortHardware(hw.gpuName), `${Math.round(hw.totalRamGb)} GB 内存`].filter(Boolean).join(' · ')}</span>
+          </>
+        }
       />
       <Cols
         left={[
@@ -72,14 +83,9 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
           </Section>
         ]}
         right={[
-          <Section key="pc" title="这台电脑">
-            <Row name={hw.cpuName} sub="处理器" icon={<span className="ico"><Cpu /></span>} />
-            <Row name={hw.gpuName} sub="显卡" icon={<span className="ico"><Monitor /></span>} />
-            <Row name={`${Math.round(hw.totalRamGb)} GB`} sub="内存" icon={<span className="ico"><MemoryStick /></span>} />
-          </Section>,
-          <Section key="never" title="不会改动的设置">
-            {UNTOUCHED.map((n) => (
-              <Row key={n} name={n} icon={<span className="ico"><Lock /></span>} />
+          <Section key="never" title="不会改动的设置" note="有的工具靠关它们提速">
+            {UNTOUCHED.map(([n, why]) => (
+              <Row key={n} wrap name={n} sub={why} icon={<span className="ico"><Lock /></span>} />
             ))}
           </Section>
         ]}

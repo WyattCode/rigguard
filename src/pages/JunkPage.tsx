@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Check, RefreshCw, Trash2 } from 'lucide-react';
 import type { JunkItem, JunkReport, JunkResult, JunkStep } from '../../electron/engine/types';
 import { SpaceAnalysis } from '../components/SpaceAnalysis';
-import { Top, sized, type Gauge } from '../components/Top';
+import { Top, driveGauge, sized, useQuickFacts, type Figure, type Gauge } from '../components/Top';
 import { Cols, Dialog, Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
 
 /** A clean from the moment it is confirmed until the person closes its result. */
@@ -193,6 +193,7 @@ const Steps: React.FC<{ run: Run }> = ({ run }) => (
 export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => {
   const s = useSyncExternalStore(subscribe, () => state);
   const [asking, setAsking] = React.useState(false);
+  const facts = useQuickFacts();
 
   useEffect(() => {
     if (!state.report) void scan();
@@ -250,21 +251,16 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
   } else if (phase === 'cleaning' && run) {
     title = figureMb >= 1 ? `已释放 ${fmtMb(figureMb)}` : '正在清理…';
     const now = run.items.find((i) => i.id === steps.find((x) => x.state === 'running')?.id);
-    sub = now ? `正在清理${now.name}，已完成 ${cleaned} / ${run.items.length} 项。` : `已完成 ${cleaned} / ${run.items.length} 项。`;
+    sub = now ? `正在清理${now.name}。` : '';
   } else if (result) {
     title = result.deletedFiles === 0 ? '没有删掉任何文件' : result.freedMb < 1 ? '已清理' : `释放了 ${fmtMb(figureMb)}`;
     sub = [
-      result.deletedFiles > 0 ? `删除了 ${result.deletedFiles.toLocaleString()} 个文件。` : '',
       result.skippedFiles > 0 ? `${result.skippedFiles.toLocaleString()} 个正在使用或没有权限，没有删。` : '',
       result.failed.length > 0 ? `${result.failed.join('、')}没有清掉。` : ''
     ].join('');
   } else if (phase === 'ready' && report) {
     title = picked.length > 0 ? (pickedMb >= 0.1 ? `${upTo}可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '还没有勾选项目';
-    sub = [
-      s.error,
-      report.cFreeGb === null ? '' : `C 盘剩余 ${report.cFreeGb} GB。`,
-      report.log && report.log.lastFreedMb > 0 ? `上次清理 ${day(report.log.lastAt)}，释放 ${fmtMb(report.log.lastFreedMb)}。` : ''
-    ].join('');
+    sub = s.error;
   } else title = '没能统计';
 
   const percent = (share: number): Gauge => ({ value: String(Math.round(share * 100)), unit: '%', share, label: '已完成' });
@@ -275,11 +271,23 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
         ? percent(cleanedShare)
         : result
           ? { ...sized(figureMb), share: result.deletedFiles > 0 ? 1 : 0, label: '已释放' }
-          : phase === 'ready' && items.length > 0
-            ? on > 0 && pickedMb < 0.1
-              ? { value: String(on), unit: '项', share: on / items.length, label: '已勾选' }
-              : { ...sized(pickedMb), share: allMb >= 0.1 ? pickedMb / allMb : 0, label: '勾选的大小' }
-            : undefined;
+          : // A ring of what is ticked is always full; how much room the drive has left is what cleaning is for.
+            (driveGauge(facts) ??
+            (phase === 'ready' && items.length > 0
+              ? on > 0 && pickedMb < 0.1
+                ? { value: String(on), unit: '项', share: on / items.length, label: '已勾选' }
+                : { ...sized(pickedMb), share: allMb >= 0.1 ? pickedMb / allMb : 0, label: '勾选的大小' }
+              : undefined));
+  // While cleaning and after it, the last time is this time; the old figure would only confuse.
+  const log = !run && report?.log && report.log.lastFreedMb > 0 ? report.log : null;
+  const drive = driveGauge(facts);
+  const figures: Figure[] = [
+    ...(phase === 'ready' && items.length > 0 ? [{ label: '已勾选', value: on, unit: `/ ${items.length} 项` }] : []),
+    ...(gauge?.label !== 'C 盘剩余' && drive ? [{ label: drive.label, value: drive.value, unit: drive.unit, note: `共 ${Math.round(facts!.cTotalGb)} GB`, warn: drive.warn }] : []),
+    ...(run && !result ? [{ label: '已清理', value: cleaned, unit: `/ ${run.items.length} 项` }] : []),
+    ...(result && result.deletedFiles > 0 ? [{ label: '删除的文件', value: result.deletedFiles.toLocaleString(), unit: '个' }] : []),
+    ...(log ? [{ label: '上次清理', ...sized(log.lastFreedMb), note: day(log.lastAt) }] : [])
+  ].slice(0, 2);
   const max = Math.max(1, ...items.map((i) => i.sizeMb));
 
   return (
@@ -288,6 +296,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
         title={title}
         sub={sub}
         gauge={gauge}
+        figures={figures}
         busy={phase === 'scanning' || phase === 'cleaning'}
         done={Boolean(result && result.deletedFiles > 0)}
         // Figures change several times a second while work goes on; only where it ends up is announced.
@@ -332,12 +341,14 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
                 title="可以清理的"
                 note={on === items.length ? `${on} 项，全部勾选` : `${items.length} 项，勾选了 ${on} 项`}
                 wide
+                two={items.length}
                 tick={<Tick state={on === 0 ? false : on === items.length ? true : 'mixed'} label="全选" onClick={() => flip(items.map((i) => i.id), on !== items.length)} />}
               >
-                {items.map((i) => (
+                {items.map((i, n) => (
                   <Row
                     key={i.id}
                     name={i.name}
+                    top={items.length > 1 && n === Math.ceil(items.length / 2)}
                     off={!s.picked.has(i.id)}
                     tick={<Tick state={s.picked.has(i.id)} label={`清理 ${i.name}`} onClick={() => flip([i.id], !s.picked.has(i.id))} />}
                     sub={i.openApp ? `${i.openApp} 还在运行，退出后才能清干净` : i.stuck ? '上次清理时正在使用，没清掉' : i.consequence.replace(/。$/, '')}
@@ -353,9 +364,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
                   </Row>
                 ))}
               </Section>
-            )
-          ]}
-          right={[
+            ),
             report.installers.length > 0 && (
               <Section
                 key="installers"

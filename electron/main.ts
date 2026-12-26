@@ -16,7 +16,7 @@ import { executeActionPlan, listSnapshots, markFailed, rollbackSnapshot } from '
 import { ActionItem, ScanPart, SpaceEntry, SpaceReport, StartupItem, SystemScanReport, UserConfig, QuickFacts } from './engine/types';
 import { migrateLegacyData } from './engine/migrate';
 import { psq, runPsReadOnly } from './engine/powershell';
-import { systemDrive } from './engine/lowSpace';
+import { isLowSpace, systemDrive } from './engine/lowSpace';
 import { restoreAllBeforeUninstall } from './restoreAll';
 
 // A settings-style window gains nothing from the GPU, and the GPU process is the largest thing left
@@ -346,7 +346,7 @@ function registerIpcHandlers(): void {
     const gb = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
     // Without an answer from Windows the drive figures are left out rather than guessed.
     const drive = systemDrive();
-    return { totalRamGb: gb(os.totalmem()), freeRamGb: gb(os.freemem()), cFreeGb: drive?.freeGb ?? 0, cTotalGb: drive?.totalGb ?? 0, uptimeHours: os.uptime() / 3600 };
+    return { totalRamGb: gb(os.totalmem()), freeRamGb: gb(os.freemem()), cFreeGb: drive?.freeGb ?? 0, cTotalGb: drive?.totalGb ?? 0, cLow: Boolean(drive && isLowSpace(drive.freeGb, drive.totalGb)), uptimeHours: os.uptime() / 3600 };
   });
 
   // Only these two Windows settings pages can be opened from a page.

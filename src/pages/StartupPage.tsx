@@ -7,7 +7,7 @@ import { bootPrograms } from '../lib/diagnose';
 import { isFixed, startSections, type StartRow } from '../lib/startupGroups';
 import { ifItStops } from '../lib/text';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
-import { Top } from '../components/Top';
+import { Head } from '../components/Top';
 import { Cols, Row, Section, Switch, fmtMb } from '../components/ui';
 
 interface Props {
@@ -89,7 +89,7 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
                   <span className="mut">
                     ，{STARTUP_SOURCE_LABEL[i.source]}
                     {i.requiresAdmin ? '，改它需要管理员确认' : ''}
-                    {i.enabled ? '' : '，已关闭'}
+                    {i.enabled ? '' : '，已关掉'}
                     {queued(i) && r.items.length > 1 ? (i.enabled ? '，将关闭' : '，将开启') : ''}
                   </span>
                 </p>
@@ -117,12 +117,12 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
 
   if (!report.startupRead)
     return (
-      <Top
+      <Head
         bad
         title="这次没有读到开机启动项"
         sub="请回首页重新体检。"
         actions={
-          <button className="btn pri big" onClick={() => onOpen('overview')}>
+          <button className="btn pri" onClick={() => onOpen('overview')}>
             回首页
           </button>
         }
@@ -133,18 +133,23 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
   const found = can.length + keep.length + services.length + off.length;
   return (
     <>
-      <Top
-        title={changed ? `处理后开机启动 ${next.length} 个程序` : `开机启动 ${boot.length} 个程序`}
-        sub={changed ? `现在 ${boot.length} 个。确认后才会改。` : `现在占 ${fmtMb(sum(boot))} 内存，其中 ${sections.can.length} 个可以关。`}
-        gauge={{ value: String(sections.can.length), unit: '个', share: boot.length > 0 ? sections.can.length / boot.length : 0, label: '可以关' }}
+      <Head
+        title="开机启动"
+        sub={
+          changed
+            ? `处理后 ${next.length} 个程序，现在 ${boot.length} 个。确认后才会改。`
+            : `${boot.length} 个程序，现在占 ${fmtMb(sum(boot))} 内存${sections.can.length > 0 ? `，其中 ${sections.can.length} 个可以关` : ''}。`
+        }
+        actions={
+          <label className="field">
+            <Search />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜程序或公司名" aria-label="搜索开机启动程序" />
+          </label>
+        }
       />
-      <label className="field wide-field">
-        <Search />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜程序或公司名" aria-label="搜索开机启动程序" />
-      </label>
       {q && found === 0 && <p className="none">没找到“{query}”</p>}
       <Cols
-        left={[section('可以关的', `${can.length} 个，要用时手动打开`, can), section('已经关掉的', `${off.length} 个`, off)]}
+        left={[section('可以关的', `${can.length} 个，要用时手动打开`, can), section('已经关掉的', `${off.length} 个，在别处关的也算`, off)]}
         right={[
           section('建议保留的', `${keep.length} 个，关掉可能影响使用`, keep),
           services.length > 0 && (

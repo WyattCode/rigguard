@@ -57,13 +57,13 @@ export const ClosedList: React.FC<{ entries: TurnedOff[]; busy: boolean; onRecov
   const shown = entries.filter((e) => e.name.toLowerCase().includes(needle));
   return (
     <Section
-      title="已关闭的项目"
+      title="iGuard 关掉的"
       note={`${entries.length} 项`}
       before={
         entries.length > 6 && (
           <label className="field">
             <Search />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="输入软件名字" aria-label="按名字查找已关闭的软件" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="输入软件名字" aria-label="按名字查找关掉的软件" />
           </label>
         )
       }

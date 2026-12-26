@@ -114,7 +114,7 @@ export interface BootProgram {
 /** Programs that start by themselves at sign-in, biggest first: what the startup bars are drawn from. */
 export function bootPrograms(report: SystemScanReport): BootProgram[] {
   return [...startPrograms(report.startup)]
-    .map(([key, items]) => ({ key, name: leadOf(items).label, mb: Math.max(...items.map((i) => i.memMb)), iconPath: leadOf(items).iconPath, about: items.find((i) => i.about)?.about }))
+    .map(([key, items]) => ({ key, name: leadOf(items).label, mb: Math.max(...items.map((i) => i.memMb)), iconPath: leadOf(items).iconPath || items.find((i) => i.iconPath)?.iconPath, about: items.find((i) => i.about)?.about }))
     .sort((a, b) => b.mb - a.mb || a.name.localeCompare(b.name, 'zh-CN'));
 }
 
@@ -376,7 +376,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   } else {
     cause = 'none';
     // Saying nothing was found would be untrue while some are being left out on request.
-    headline = hidden > 0 ? '没有别的需要处理的' : '没有发现拖慢电脑的东西';
+    headline = hidden > 0 ? '除了你保留的，没有要处理的' : '没有发现拖慢电脑的东西';
     sub = hidden > 0 ? `你选了「别再建议」的 ${hidden} 个程序没有算在里面。` : '';
   }
 

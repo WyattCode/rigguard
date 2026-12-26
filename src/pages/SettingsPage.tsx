@@ -1,7 +1,7 @@
 import React from 'react';
 import { Download, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import type { UpdateState, UserConfig } from '../../electron/engine/types';
-import { Top } from '../components/Top';
+import { Head } from '../components/Top';
 import { Cols, Row, Section, Switch } from '../components/ui';
 import { THEME_LABEL, THEME_ORDER, type ThemePref } from '../theme';
 
@@ -44,27 +44,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
   const ready = update?.status === 'ready';
   return (
     <>
-      <Top
-        status
-        title={ready ? `新版本 ${update.version} 可以安装` : '设置'}
-        sub={update && `当前版本 ${update.current}。${updateText(update, config.autoUpdate)}`}
-        actions={
-          ready ? (
-            <button className="btn pri big" onClick={onInstallUpdate}>
-              <Download />
-              重启更新
-            </button>
-          ) : (
-            update &&
-            update.status !== 'unsupported' && (
-              <button className="btn big" onClick={onCheckUpdate} disabled={update.status === 'checking' || update.status === 'downloading'}>
-                <RefreshCw />
-                检查更新
-              </button>
-            )
-          )
-        }
-      />
+      <Head title="设置" />
       <Cols
         left={[
           <Section key="look" title="外观">
@@ -82,7 +62,29 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
               }
             />
           </Section>,
-          <Section key="update" title="更新">
+          <Section key="update" title="更新" status>
+            {update && (
+              <Row
+                wrap
+                name={ready ? `新版本 ${update.version} 可以安装` : `当前版本 ${update.current}`}
+                sub={updateText(update, config.autoUpdate).replace(/。$/, '')}
+                control={
+                  ready ? (
+                    <button className="btn pri" onClick={onInstallUpdate}>
+                      <Download />
+                      重启更新
+                    </button>
+                  ) : (
+                    update.status !== 'unsupported' && (
+                      <button className="btn" onClick={onCheckUpdate} disabled={update.status === 'checking' || update.status === 'downloading'}>
+                        <RefreshCw />
+                        检查更新
+                      </button>
+                    )
+                  )
+                }
+              />
+            )}
             <Row
               name="自动更新"
               sub="从 GitHub 下载，退出时安装"

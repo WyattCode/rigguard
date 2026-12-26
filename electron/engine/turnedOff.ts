@@ -105,7 +105,7 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
           continue;
         }
         name = subject(item);
-        what = prev.source === 'service' ? '系统服务改成了手动启动' : '开机启动已关闭';
+        what = prev.source === 'service' ? '系统服务改成了手动启动' : '开机启动已关掉';
         iconPath = prev.iconPath;
       } else if (item.kind === 'seal_target') {
         // Listed even when not marked as blocked: a change that failed half way still needs undoing.

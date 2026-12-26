@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { FolderOpen, LoaderCircle, Undo2 } from 'lucide-react';
-import type { ActionItem, MetricPoint, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
+import type { ActionItem, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
 import type { TurnedOff } from '../lib/turnedOff';
 import { backOnSection, ClosedList } from '../components/TurnedOffList';
 import { describeItems, onAgain, titleOf } from '../lib/turnedOff';
-import { Top } from '../components/Top';
+import { Head } from '../components/Top';
 import { Cols, Row, Section } from '../components/ui';
 
 interface Props {
@@ -15,8 +15,6 @@ interface Props {
   onRecover: (entry: TurnedOff) => void;
   onKeep: (entry: TurnedOff) => void;
   snapshots: SnapshotRecord[];
-  history: MetricPoint[];
-  onResetHistory: () => void;
   rollingBackId: string | null;
   onRollback: (snapshotId: string, actionIds?: string[]) => void;
 }
@@ -39,13 +37,8 @@ function undoNote(snap: SnapshotRecord, report: SystemScanReport | null): string
   return [can > 0 && `${can} 项可以撤销`, back > 0 && `${back} 项又打开了`, restored > 0 && `${restored} 项已恢复`, failed > 0 && `${failed} 项没有改成`, cannot > 0 && `${cannot} 项不能撤销`].filter(Boolean).join('，');
 }
 
-export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggleAction, turnedOff, onRecover, onKeep, snapshots, history, rollingBackId, onRollback, onResetHistory }) => {
+export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggleAction, turnedOff, onRecover, onKeep, snapshots, rollingBackId, onRollback }) => {
   const [all, setAll] = useState(false);
-  // Only readings that counted the same things can be compared.
-  const last = history[history.length - 1];
-  const alike = history.filter((p) => last?.countedAs !== undefined && p.countedAs === last.countedAs);
-  const first = alike[0];
-
   const closed = turnedOff.filter((e) => !e.backOn);
   const time = (iso: string) => new Date(iso).toLocaleString('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
@@ -103,12 +96,11 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
 
   return (
     <>
-      <Top
-        title={closed.length > 0 ? `关掉了 ${closed.length} 项` : '没有关掉的项目'}
-        sub={closed.length > 0 ? '哪个软件不正常，就在这里恢复它。' : 'iGuard 关掉的程序会列在这里，可以恢复。'}
-        gauge={{ value: String(closed.length), unit: '项', share: closed.length > 0 ? 1 : 0, label: '已关闭' }}
+      <Head
+        title="更改记录"
+        sub={closed.length > 0 ? `iGuard 关着 ${closed.length} 项。哪个软件不正常，就在这里恢复它。` : 'iGuard 关掉的程序会列在这里，可以恢复。'}
         actions={
-          <button className="btn big" onClick={() => window.iguard.openSnapshotsDir()}>
+          <button className="btn" onClick={() => window.iguard.openSnapshotsDir()}>
             <FolderOpen />
             打开备份文件夹
           </button>
@@ -117,20 +109,7 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
       <Cols
         left={[
           backOnSection({ entries: turnedOff, onKeep, selectedActions, onToggleAction }),
-          closed.length > 0 && <ClosedList key="closed" entries={closed} busy={rollingBackId !== null} onRecover={onRecover} />,
-          first && last && alike.length > 1 && (
-            <Section key="count" title="开机启动项数量" note="含后台服务">
-              <Row
-                name={first.startupOn === last.startupOn ? `没有变化，${last.startupOn} 项` : `从 ${first.startupOn} 项变成 ${last.startupOn} 项`}
-                sub={`${new Date(first.t).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}至今`}
-                control={
-                  <button className="btn" onClick={onResetHistory}>
-                    重新记录
-                  </button>
-                }
-              />
-            </Section>
-          )
+          closed.length > 0 && <ClosedList key="closed" entries={closed} busy={rollingBackId !== null} onRecover={onRecover} />
         ]}
         right={[
           <Section

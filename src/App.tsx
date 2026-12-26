@@ -434,11 +434,6 @@ export default function App() {
     showToast('success', '专注模式已结束，程序已恢复');
   };
 
-  const handleResetHistory = async () => {
-    await window.iguard.resetHistory();
-    await runScan();
-  };
-
   const commands = useMemo<CommandEntry[]>(
     () => [
       {
@@ -671,10 +666,8 @@ export default function App() {
               onRecover={handleRecover}
               onKeep={keepOn}
               snapshots={snapshots}
-              history={report?.history ?? []}
               rollingBackId={rollingBackId}
               onRollback={handleRollback}
-              onResetHistory={handleResetHistory}
             />
           )}
         </main>
