@@ -1,13 +1,13 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { ActionItem, StartupItem, SystemScanReport } from '../../electron/engine/types';
 import { startupToAction, STARTUP_SOURCE_LABEL } from '../lib/actions';
 import { UNKNOWN_PROGRAM, type PageId } from '../lib/labels';
 import { bootPrograms } from '../lib/diagnose';
 import { isFixed, startSections, type StartRow } from '../lib/startupGroups';
-import { ifItStops } from '../lib/text';
+import { ifItStops, whatItIs } from '../lib/text';
 import { Head } from '../components/Head';
-import { Row, Section, Switch, fmtMb } from '../components/ui';
+import { Row, Section, Settling, Switch, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -28,10 +28,12 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
   const queued = (i: StartupItem) => selectedActions.has(startupToAction(i).id);
   const willBeOn = (i: StartupItem) => (queued(i) ? !i.enabled : i.enabled);
   const sections = startSections(report.startup);
+  const settling = useContext(Settling);
   const q = query.trim().toLowerCase();
   const hit = (r: StartRow) => !q || [r.name, r.publisher, ...r.items.flatMap((i) => [i.label, i.name, i.command])].join(' ').toLowerCase().includes(q);
   const [can, keep, services, off] = [sections.can, sections.keep, sections.services, sections.off].map((l) => l.filter(hit));
-  const biggest = Math.max(1, ...can.concat(keep, services, off).map((r) => r.mb));
+  // What no longer starts by itself has no bar: open now or not, it says nothing about startup, and it would shrink the others.
+  const biggest = Math.max(1, ...can.concat(keep, showServices || q ? services : []).map((r) => r.mb));
   const serviceMb = services.reduce((a, r) => a + r.mb, 0);
 
   // Counted the same way as the home page: programs, with services left out.
@@ -58,11 +60,11 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
         name={r.name}
         off={!r.locked && !on}
         queued={pending > 0}
-        sub={change || (r.leftover ? listed ? '关了但还在后台运行，点开处理' : '关了但还在后台运行' : r.locked ? '受保护，不能关' : r.about ? ifItStops(r.about) : r.caution || r.publisher)}
+        sub={change || (r.leftover ? listed ? '关了但还在后台运行，点开处理' : '关了但还在后台运行' : r.locked ? r.about && whatItIs(r.about, r.name) : r.about ? ifItStops(r.about) : r.caution || r.publisher)}
         warn={warn}
-        bar={r.mb / biggest}
+        bar={sections.off.includes(r) ? 0 : r.mb / biggest}
         value={r.mb >= 1 ? fmtMb(r.mb) : r.running || r.runningUnknown ? '' : <small>没在运行</small>}
-        control={r.locked ? <span className="lk">受保护</span> : <Switch on={on} label={`${r.name} 开机启动`} onClick={() => flip(r, !on)} />}
+        control={r.locked ? <span className="lk">受保护</span> : <Switch on={on} disabled={settling} label={`${r.name} 开机启动`} onClick={() => flip(r, !on)} />}
       >
         <p>{r.about ?? UNKNOWN_PROGRAM}</p>
         {r.caution && !r.about && <p className="warnt">{r.caution}</p>}
@@ -128,7 +130,9 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
         title="开机启动"
         sub={
           changed
-            ? `处理后 ${next.length} 个程序，现在 ${boot.length} 个。确认后才会改。`
+            ? settling
+              ? '处理完了，正在重新体检。'
+              : `处理后 ${next.length} 个程序，现在 ${boot.length} 个。确认后才会改。`
             : `${boot.length} 个程序，现在占 ${fmtMb(sum(boot))} 内存${sections.can.length > 0 ? `，其中 ${sections.can.length} 个可以关` : ''}。`
         }
         actions={

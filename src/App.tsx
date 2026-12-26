@@ -21,6 +21,7 @@ import { readLastSeen, saveLastSeen } from './lib/lastSeen';
 import { memorySlices, splitAfterRun, splitByQueue, splitBySeen, splitByTicks, suggestedNames, type Split } from './lib/memory';
 import { NotRead, Reading, checkBegan, useQuickFacts } from './components/Head';
 import { Strip } from './components/Strip';
+import { Settling, StateIcon } from './components/ui';
 
 export type NavPage = PageId;
 
@@ -56,6 +57,8 @@ export default function App() {
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
   const [scanning, setScanning] = useState(false);
   const [executing, setExecuting] = useState(false);
+  // Queued changes are made, the new check is not in yet: the list stays as chosen, so nothing jumps back.
+  const [settling, setSettling] = useState(false);
   const [rollingBackId, setRollingBackId] = useState<string | null>(null);
   const [selectedActions, setSelectedActions] = useState<Map<string, ActionItem>>(new Map());
   const [diffModalOpen, setDiffModalOpen] = useState(false);
@@ -234,6 +237,7 @@ export default function App() {
   }, [report, runScan, showToast]);
 
   const handleToggleAction = (action: ActionItem) => {
+    if (settling) return;
     setSelectedActions((prev) => {
       const next = new Map(prev);
       if (next.has(action.id)) next.delete(action.id);
@@ -247,30 +251,34 @@ export default function App() {
     if (list.length === 0) return;
     setExecuting(true);
     dropEffect();
+    setToast(null);
     try {
       const res = await window.iguard.execute(list);
       setDiffModalOpen(false);
       // A cancelled prompt or one failed item can still leave other changes made; show the real state.
       const userLevel = list.some((a) => !a.requiresAdmin);
       const changed = res.success || (Boolean(res.snapshotId) && (!res.uacCancelled || userLevel));
-      if (res.success) {
-        showToast('success', `改好了 ${list.length} 项，可在「${PAGE_LABEL.rollback}」撤销。正在重新体检…`);
-      } else {
+      if (!res.success) {
         const rest = res.uacCancelled && userLevel ? '其余不需要管理员权限的项目已经处理好。' : '';
         showToast('error', `${res.error || '没有处理完'}${rest}`);
       }
       if (changed) {
-        setSelectedActions(new Map());
+        setSettling(true);
         // Switching a program off takes back an earlier wish to keep it.
         const offIds = new Set(list.filter((a) => a.kind === 'set_startup' && a.payload.enable !== true).map((a) => a.payload.startupId));
         const offKeys = (report?.startup ?? []).filter((s) => offIds.has(s.id)).map(keyOf);
         if (offKeys.some((k) => prefs.kept.has(k))) await window.iguard.keepPrograms(offKeys, false).catch(() => {});
-        await runScan();
+        const after = await runScan();
+        // Without a new check the page would go on showing the old state as current.
+        if (!after) setReport(null);
+        if (res.success) showToast('success', `改好了 ${list.length} 项，可在「${PAGE_LABEL.rollback}」撤销。`);
+        setSelectedActions(new Map());
       }
     } catch (e) {
       setDiffModalOpen(false);
       showToast('error', `处理时出错：${e instanceof Error ? e.message : String(e)}`);
     } finally {
+      setSettling(false);
       setExecuting(false);
     }
   };
@@ -378,6 +386,12 @@ export default function App() {
     setRun(null);
     setChecked(false);
   };
+
+  // A check that found nothing is over once the person moves on; coming back to it hours later would show old figures as current.
+  useEffect(() => {
+    if (page === 'overview' || !checked || scanning || run || !report) return;
+    if (diagnose(report, prefs).groups.length === 0) setChecked(false);
+  }, [page, checked, scanning, run, report, prefs]);
 
   const undoRun = async (snapshotId: string) => {
     if (await handleRollback(snapshotId)) finishRun();
@@ -564,6 +578,8 @@ export default function App() {
 
   const actionList = Array.from(selectedActions.values());
   const resident = Boolean(config?.guardEnabled) || focus.active;
+  // Nothing on these pages changes what is in memory.
+  const slim = page === 'tuning' || page === 'rollback' || page === 'settings';
   const showQueue = (inTools || page === 'rollback') && actionList.length > 0;
 
   // What the memory bar marks as going or possible depends on what this page lets the person choose.
@@ -583,25 +599,31 @@ export default function App() {
         <div className="titlebar" onDoubleClick={() => window.iguard.winToggleMaximize()}>
           <img src={appIcon} alt="" draggable={false} />
           <b>iGuard</b>
-          <span className="flex-1" />
+          <nav className="tabs" aria-label="主导航" onDoubleClick={(e) => e.stopPropagation()}>
+            {PAGES.map((id) => (
+              <button key={id} className="tab app-no-drag" onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}>
+                {PAGE_LABEL[id]}
+              </button>
+            ))}
+          </nav>
           {zoomPct !== 100 && (
             <button onClick={() => window.iguard.setZoom(100)} className="tool num app-no-drag" title="点击或按 Ctrl+0 恢复 100% 缩放">
               {zoomPct}% ↺
             </button>
           )}
           {focus.active && (
-            <button className="tool app-no-drag" onClick={() => setPage('services')} title="专注模式进行中，点开可以结束">
+            <button className="tool pause app-no-drag" onClick={() => setPage('services')} aria-label="专注中" title="专注模式进行中，点开可以结束">
               <Pause />
-              专注中
+              <span>专注中</span>
             </button>
           )}
           {update?.status === 'ready' && (
             <button className="tool upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null} title={`新版本 ${update.version} 已下载好`}>
               <Download />
-              {config?.autoUpdate === false ? '安装更新' : '重启更新'}
+              <span>{config?.autoUpdate === false ? '安装更新' : '重启更新'}</span>
             </button>
           )}
-          <button className="tool find app-no-drag" onClick={() => setPaletteOpen(true)}>
+          <button className="tool find app-no-drag" onClick={() => setPaletteOpen(true)} title="搜索 (Ctrl K)" aria-label="搜索">
             <Search />
             <span>搜索</span>
             <kbd>Ctrl K</kbd>
@@ -618,16 +640,10 @@ export default function App() {
             </button>
           </div>
         </div>
-        {page === 'clean' ? <JunkStrip /> : <Strip title="内存" note={facts ? `共 ${Math.round(facts.totalRamGb)} GB` : ''} slices={slices} />}
-        <nav className="tabs" aria-label="主导航">
-          {PAGES.map((id) => (
-            <button key={id} className="tab app-no-drag" onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}>
-              {PAGE_LABEL[id]}
-            </button>
-          ))}
-        </nav>
+        {page === 'clean' ? <JunkStrip /> : <Strip title="内存" slim={slim} note={facts ? `${slim ? `可用 ${facts.freeRamGb.toFixed(1)} GB，` : ''}共 ${Math.round(facts.totalRamGb)} GB` : ''} slices={slices} />}
       </header>
 
+      <Settling.Provider value={settling}>
       <main key={page} className="view enter">
         {inTools && !report && (scanFailed ? <NotRead onRetry={() => runScan()} /> : <Reading title="正在读取电脑状态" />)}
         {page === 'overview' && (
@@ -697,21 +713,29 @@ export default function App() {
           />
         )}
       </main>
+      </Settling.Provider>
 
       {showQueue && (
         <div className="pbar" role="region" aria-label="待处理的改动">
           <div className="t">
-            <b>{actionList.length} 项待处理，还没有改动</b>
+            <b>{settling ? '处理完了，正在重新体检…' : `${actionList.length} 项待处理，还没有改动`}</b>
             <p className="cut" title={actionList.map((a) => a.title).join('；')}>
-              {actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE}。{actionList.map((a) => a.title).join('；')}
+              {!settling && `${actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE}。`}
+              {actionList.map((a) => a.title).join('；')}
             </p>
           </div>
-          <button className="btn" onClick={() => setSelectedActions(new Map())}>
-            取消
-          </button>
-          <button className="btn pri" onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)}>
-            去确认
-          </button>
+          {settling ? (
+            <StateIcon state="doing" />
+          ) : (
+            <>
+              <button className="btn" onClick={() => setSelectedActions(new Map())}>
+                取消
+              </button>
+              <button className="btn pri" onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)}>
+                去确认
+              </button>
+            </>
+          )}
         </div>
       )}
 

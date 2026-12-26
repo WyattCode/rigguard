@@ -1,10 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, CircleCheck, CircleDashed, LoaderCircle, Minus } from 'lucide-react';
 
 /** Building blocks shared by every page. Their looks live in src/index.css. */
 
-export const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+/** From 1000 on in GB: four figures of MB are harder to read, and do not fit the memory bar. */
+export const fmtMb = (mb: number) => (mb >= 999.5 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+
+/** True from the moment queued changes are made until the new check is in: what is on screen is still the old check. */
+export const Settling = createContext(false);
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v || 0));
 
@@ -20,12 +24,15 @@ export const Switch: React.FC<{ on: boolean; label: string; onClick: () => void;
 );
 
 /** A button that puts something on the to-do list; nothing happens until the list is confirmed. */
-export const QueueButton: React.FC<{ queued: boolean; idle: string; undo: string; label: string; onClick: () => void; disabled?: boolean; big?: boolean; main?: boolean; icon?: React.ReactNode }> = (p) => (
-  <button type="button" className={`btn${p.big ? ' big' : ''}${p.main && !p.queued ? ' pri' : ''}`} aria-pressed={p.queued} aria-label={p.label} onClick={p.onClick} disabled={p.disabled}>
-    {!p.queued && p.icon}
-    {p.queued ? p.undo : p.idle}
-  </button>
-);
+export const QueueButton: React.FC<{ queued: boolean; idle: string; undo: string; label: string; onClick: () => void; disabled?: boolean; big?: boolean; main?: boolean; icon?: React.ReactNode }> = (p) => {
+  const settling = useContext(Settling);
+  return (
+    <button type="button" className={`btn${p.big ? ' big' : ''}${p.main && !p.queued ? ' pri' : ''}`} aria-pressed={p.queued} aria-label={p.label} onClick={p.onClick} disabled={p.disabled || settling}>
+      {!p.queued && p.icon}
+      {p.queued && !settling ? p.undo : p.idle}
+    </button>
+  );
+};
 
 /** Where one step of something under way stands. */
 export const StateIcon: React.FC<{ state: 'done' | 'doing' | 'todo' | 'nothing' }> = ({ state }) => (
@@ -64,8 +71,10 @@ export const Row: React.FC<RowProps> = (p) => {
   const flip = () => setOpen((v) => !v);
   const label = p.label ?? (typeof p.name === 'string' ? p.name : undefined);
   const barred = p.bar !== undefined;
+  const settling = useContext(Settling);
+  const sub = p.queued && settling ? '正在核对结果' : p.sub;
   return (
-    <li className={`r${barred ? ' b' : ''}${p.off ? ' off' : ''}${p.queued ? ' q' : ''}`}>
+    <li className={`r${barred ? ' b' : ''}${p.bar === 0 ? ' nobar' : ''}${p.off ? ' off' : ''}${p.queued ? ' q' : ''}`}>
       {p.tick}
       {p.icon}
       <div className={`t${more ? ' link' : ''}`} onClick={more ? flip : undefined}>
@@ -73,9 +82,9 @@ export const Row: React.FC<RowProps> = (p) => {
           <b className={p.wrap ? undefined : 'cut'} title={label}>
             {p.name}
           </b>
-          {p.sub && (
-            <p className={p.warn ? 'warnt' : undefined} title={typeof p.sub === 'string' ? p.sub : undefined}>
-              {p.sub}
+          {sub && (
+            <p className={p.warn ? 'warnt' : undefined} title={typeof sub === 'string' ? sub : undefined}>
+              {sub}
             </p>
           )}
         </div>

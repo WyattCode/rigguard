@@ -102,9 +102,8 @@ export function junkChanged() {
   else if (!cleaningNow()) set({ report: null, run: null });
 }
 
-/** Leftovers cost nothing to lose, caches have to be built again, the recycle bin holds the person's own files. */
-const ORDER = ['leftover', 'cache', 'recycle'];
-const ordered = (items: JunkItem[]) => [...items].sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || b.sizeMb - a.sizeMb);
+/** Biggest first, the same order as the bar in the header; what could not be measured comes last. */
+const ordered = (items: JunkItem[]) => [...items].sort((a, b) => b.sizeMb - a.sizeMb || Number(a.unknown ?? false) - Number(b.unknown ?? false));
 
 const total = (items: { sizeMb: number }[]) => items.reduce((a, i) => a + i.sizeMb, 0);
 const figure = (mb: number) => (mb < 1 ? '不到 1 MB' : fmtMb(mb));
@@ -199,7 +198,11 @@ const PARTS = 6;
 /** Biggest first; whatever does not fit is one last part. */
 function parts(items: { id: string; name: string; mb: number; kind: Slice['kind'] }[], room: number): Slice[] {
   const list = items.filter((i) => i.mb >= 1).sort((a, b) => b.mb - a.mb);
-  const cutAt = list.length > room ? room - 1 : room;
+  // Every part is wide enough for its label, so tiny ones side by side would all look alike and far too big.
+  const all = list.reduce((a, i) => a + i.mb, 0);
+  const big = list.filter((i) => i.mb >= all * 0.05).length;
+  const keep = list.length - big > 1 ? big : list.length;
+  const cutAt = Math.min(keep, list.length > room ? room - 1 : room);
   const rest = list.slice(cutAt);
   return [
     ...list.slice(0, cutAt).map((i) => ({ key: i.id, name: i.name, mb: i.mb, kind: i.kind })),
@@ -207,7 +210,7 @@ function parts(items: { id: string; name: string; mb: number; kind: Slice['kind'
   ];
 }
 
-/** On this page the bar in the header is what can be cleaned: orange goes, grey stays, light is free again. */
+/** On this page the bar in the header is what can be cleaned: what goes is in the quiet accent (a whole bar of the loud one drowns the button), what stays or may stay is plain. */
 export const JunkStrip: React.FC = () => {
   const s = useSyncExternalStore(subscribe, () => state);
   const facts = useQuickFacts();
@@ -235,7 +238,14 @@ export const JunkStrip: React.FC = () => {
     const items = report.items.filter(shown);
     nothing = tiny(items, '没有可清理的内容');
     const stays = items.filter((i) => !s.picked.has(i.id));
-    slices = [...parts(items.filter((i) => s.picked.has(i.id)).map((i) => part(i, 'save')), PARTS - 1), ...parts(stays.map((i) => part(i, 'other')), 1).map((x) => ({ ...x, name: stays.length === 1 ? x.name : '没勾选的' }))];
+    const goes = items.filter((i) => s.picked.has(i.id));
+    const held = goes.filter((i) => i.stuck);
+    const rest = (x: Slice) => Number(x.key.startsWith('rest-'));
+    slices = [
+      // What stayed behind last time is drawn as plain use: it is ticked, but not promised.
+      ...[...parts(goes.filter((i) => !i.stuck).map((i) => part(i, 'save')), PARTS - 2), ...parts(held.map((i) => part(i, 'prog')), 1).map((x) => ({ ...x, name: '不一定能清' }))].sort((a, b) => rest(a) - rest(b) || b.mb - a.mb),
+      ...parts(stays.map((i) => part(i, 'other')), 1).map((x) => ({ ...x, name: stays.length === 1 ? x.name : '没勾选的' }))
+    ];
   }
   if (slices.length === 0) slices = [{ key: 'none', name: nothing, mb: 1, kind: 'free', bare: true }];
   return <Strip title={title} warn={facts?.cLow} note={facts && facts.cTotalGb > 0 ? `C 盘剩余 ${Math.round(facts.cFreeGb)} GB，共 ${Math.round(facts.cTotalGb)} GB` : ''} slices={slices} />;
@@ -255,11 +265,14 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
 
   const items = ordered((report?.items ?? []).filter(shown));
   const picked = items.filter((i) => s.picked.has(i.id));
-  const pickedMb = total(picked);
+  // What was in use last time will most likely stay again, so it is not promised.
+  const sure = picked.filter((i) => !i.stuck);
+  const doubtful = picked.filter((i) => i.stuck && i.sizeMb >= 1);
+  const pickedMb = total(sure.length > 0 ? sure : picked);
   const on = picked.length;
   // Counted before anything is deleted, so files that turn out to be in use make it less;
   // a folder too large to finish counting can make it more.
-  const upTo = picked.some((i) => i.partial) ? '大约' : '最多';
+  const upTo = (sure.length > 0 ? sure : picked).some((i) => i.partial) ? '大约' : '最多';
   const openApps = [...new Set(picked.flatMap((i) => i.openApp ?? []))];
 
   const live = phase === 'scanning' ? (s.live ?? []) : [];
@@ -312,7 +325,8 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
     title = picked.length > 0 ? (pickedMb >= 1 ? `${upTo}可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '还没有勾选项目';
     // Only a last time that freed something is worth a mention.
     const log = report.log && report.log.lastFreedMb > 0 ? report.log : null;
-    sub = s.error || (log ? `上次清理是 ${day(log.lastAt)}，释放了 ${fmtMb(log.lastFreedMb)}。` : '');
+    const held = sure.length > 0 && doubtful.length > 0 ? `另有 ${fmtMb(total(doubtful))} 上次正在使用，没清掉，这次不一定能清。` : '';
+    sub = s.error || held || (log ? `上次清理是 ${day(log.lastAt)}，释放了 ${fmtMb(log.lastFreedMb)}。` : '');
   } else title = '没能统计';
 
   const max = Math.max(1, ...items.map((i) => i.sizeMb));

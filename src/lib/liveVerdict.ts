@@ -3,7 +3,7 @@ import type { LiveSample, ProcessRow } from '../../electron/engine/types';
 export type Metric = 'memMb' | 'cpuPct' | 'ioMbps';
 
 const top = (rows: ProcessRow[], by: Metric) => [...rows].sort((a, b) => b[by] - a[by])[0];
-const gb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+const gb = (mb: number) => (mb >= 999.5 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 
 /**
  * One sentence on what is slowing the computer at this moment, and which ranking shows it.

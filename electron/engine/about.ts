@@ -23,9 +23,9 @@ const TABLE: [RegExp, string][] = [
   // Browsers and their updaters.
   [/msedgewebview|webview2/i, 'Edge WebView2，不少软件用它显示界面，由用到它的软件启动。'],
   [/edge ?update/i, 'Edge 浏览器的更新服务。不自动运行时，Edge 不会自己更新。'],
-  [/microsoftedgeautolaunch|^msedge$|microsoft edge/i, 'Edge 浏览器。不自动启动时照常使用，只是第一次打开稍慢。'],
+  [/microsoftedgeautolaunch|^msedge$|microsoft edge/i, 'Edge 浏览器。不自动启动时照常使用，第一次打开稍慢。'],
   [/googleupdate|google ?updater|^gupdatem?$/i, 'Google 软件的更新服务。不自动运行时，Chrome 等软件不会自己更新。'],
-  [/googlechromeautolaunch|^chrome$|google chrome/i, 'Chrome 浏览器。不自动启动时照常使用，只是第一次打开稍慢。'],
+  [/googlechromeautolaunch|^chrome$|google chrome/i, 'Chrome 浏览器。不自动启动时照常使用，第一次打开稍慢。'],
   [/firefox/i, 'Firefox 浏览器。不自动启动时照常使用。'],
   [/360se|360chrome|360浏览器/i, '360 浏览器。不自动启动时照常使用。'],
   [/qqbrowser|qq浏览器/i, 'QQ 浏览器。不自动启动时照常使用。'],

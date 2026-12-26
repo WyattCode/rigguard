@@ -4,6 +4,7 @@ import type { ActionItem, AnomalyItem, BackgroundApp, FocusState, SealedTargetSt
 import { anomalyToAction, blockToAction } from '../lib/actions';
 import { ownerOf } from '../lib/diagnose';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
+import { shouldKeep } from '../lib/diagnose';
 import { whatItIs } from '../lib/text';
 import { ProcessRanking } from '../components/ProcessRanking';
 import { Head } from '../components/Head';
@@ -25,6 +26,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   const [newWhite, setNewWhite] = useState('');
   const [showClean, setShowClean] = useState(false);
   const [showIdle, setShowIdle] = useState(false);
+  const [showBetter, setShowBetter] = useState(false);
   const [live, setLive] = useState<LiveSample | null>(null);
   // A new check is newer than the last look.
   useEffect(() => setLive(null), [report]);
@@ -129,9 +131,14 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   const lead = first && alarm(first, true);
   const busiest = [...(live?.processes ?? report.processes)].sort((a, b) => b.memMb - a.memMb)[0];
   // What is not running takes nothing; it stays out of the way until asked for, unless it is on the to-do list.
-  const candidates = [...openTargets, ...report.apps].sort((a, b) => b.memMb - a.memMb);
+  // Same rule as the startup page and the home page's suggestions.
+  const stay = (a: BackgroundApp) => Boolean(a.caution) || shouldKeep(a.label, a.publisher, a.folder, ...a.processNames, ...a.serviceNames);
+  const candidates = [...openTargets, ...report.apps.filter((a) => !stay(a))].sort((a, b) => b.memMb - a.memMb);
+  // Drivers, input methods and the like: possible to block, but not something to offer first.
+  const better = report.apps.filter(stay).sort((a, b) => b.memMb - a.memMb);
+  const betterShown = showBetter ? better : better.filter((a) => selectedActions.has(blockToAction(a).id));
   const idle = candidates.filter((a) => !a.runningCount && !selectedActions.has(blockToAction(a).id));
-  const biggest = Math.max(1, ...candidates.map((a) => a.memMb));
+  const biggest = Math.max(1, ...[...candidates, ...betterShown].map((a) => a.memMb));
   const shown = showIdle ? candidates : candidates.filter((a) => !idle.includes(a));
 
   return (
@@ -177,6 +184,19 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
           >
             {shown.length > 0 ? shown.map(candidate) : <Row name={candidates.length > 0 ? '现在没有在后台运行的' : '没有可拦的程序'} />}
           </Section>
+      {better.length > 0 && (
+        <Section
+          title="建议保留的"
+          note={`${better.length} 个，拦住可能影响使用`}
+          right={
+            <button className="btn" onClick={() => setShowBetter((v) => !v)} aria-expanded={showBetter}>
+              {showBetter ? '收起' : '展开'}
+            </button>
+          }
+        >
+          {betterShown.length > 0 ? betterShown.map(candidate) : undefined}
+        </Section>
+      )}
       <ProcessRanking processes={report.processes} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />
       {blocked.length > 0 && (
             <Section

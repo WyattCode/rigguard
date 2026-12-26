@@ -372,7 +372,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
 
 // 5. Nothing to fix -------------------------------------------------------------
 const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
-  const { report, prefs, onCheck, onDone, onOpen } = props;
+  const { report, prefs, onCheck, onOpen } = props;
   const facts = useQuickFacts();
   const d = diagnose(report, prefs);
   const boot = bootPrograms(report);
@@ -385,16 +385,10 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
         title={d.headline}
         sub={`${d.sub}${uptimeText(facts)}`}
         actions={
-          <>
-            <button className="btn pri big" onClick={onDone}>
-              <Check />
-              好的
-            </button>
-            <button className="btn big" onClick={onCheck}>
-              <RefreshCw />
-              再体检一次
-            </button>
-          </>
+          <button className="btn big" onClick={onCheck}>
+            <RefreshCw />
+            再体检一次
+          </button>
         }
       />
       {boot.length > 0 && <BootList max={room} programs={boot} note={ignored} onOpen={onOpen} />}

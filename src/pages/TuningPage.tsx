@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ActionItem, SystemScanReport, TuningItem } from '../../electron/engine/types';
 import { Head } from '../components/Head';
-import { Row, Section, Switch } from '../components/ui';
+import { QueueButton, Row, Section } from '../components/ui';
 import { shortHardware } from '../lib/text';
 
 interface Props {
@@ -15,7 +15,7 @@ function actionFor(t: TuningItem): ActionItem {
   return {
     id: `tuning_${t.id}`,
     kind: 'set_tuning',
-    title: t.id === 'x3d_balanced_lock' ? '切回 Windows 平衡电源方案' : isRevert ? `还原系统默认：${t.name}` : `启用台式机优化：${t.name}`,
+    title: t.id === 'x3d_balanced_lock' ? '切回 Windows 平衡电源方案' : isRevert ? `恢复 ${t.name}` : `关掉 ${t.name}`,
     impactNote: t.sideEffect,
     rollbackNote: t.rollbackHint,
     requiresAdmin: true,
@@ -34,7 +34,7 @@ const UNTOUCHED: [string, string][] = [
 export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleAction }) => {
   if (!report) return null;
   const list = report.tunings;
-  const tuned = list.filter((t) => t.isOptimized).length;
+  const open = list.filter((t) => !t.isOptimized).length;
   const hw = report.hardware;
 
   return (
@@ -43,7 +43,7 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
         title="性能优化"
         sub={
           <>
-            已优化 {tuned} / {list.length} 项。拨动开关后，确认了才会改。
+            {open > 0 ? `${open} 项建议调整，确认后才会改。` : '都已经调好了。'}
             <span className="block">{[shortHardware(hw.cpuName), shortHardware(hw.gpuName), `${Math.round(hw.totalRamGb)} GB 内存`].filter(Boolean).join(' · ')}</span>
           </>
         }
@@ -52,24 +52,24 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
             {list.map((t) => {
               const action = actionFor(t);
               const queued = selectedActions.has(action.id);
+              // The Windows feature is what is named, so the button says what happens to it; a switch read as "off" while it was on.
+              const verb = t.isOptimized ? '恢复' : t.id === 'x3d_balanced_lock' ? '切回平衡' : '关掉';
               return (
                 <Row
                   key={t.id}
                   name={t.name}
-                  sub={queued ? `${t.isOptimized ? '将还原' : '将优化'}，确认后才会改` : t.description}
+                  sub={queued ? `将${verb}，确认后才会改` : t.description}
                   warn={queued}
-                  value={t.isOptimized ? '已优化' : <small>未优化</small>}
+                  value={t.isOptimized ? <small>{t.currentValueLabel}</small> : t.currentValueLabel}
                   control={
                     t.locked ? (
                       <span className="lk">受保护</span>
                     ) : (
-                      <Switch on={queued ? !t.isOptimized : t.isOptimized} label={t.name} onClick={() => onToggleAction(action)} />
+                      <QueueButton queued={queued} idle={verb} undo="取消" label={`${queued ? '取消' : ''}${verb} ${t.name}`} onClick={() => onToggleAction(action)} />
                     )
                   }
                 >
-                  <p>
-                    {t.description}。现在：{t.currentValueLabel}。
-                  </p>
+                  <p>{t.description}。</p>
                   {!t.locked && <p>代价：{t.sideEffect}</p>}
                   {!t.locked && <p>撤销：{t.rollbackHint}</p>}
                 </Row>

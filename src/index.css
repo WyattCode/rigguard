@@ -2,80 +2,109 @@
 @tailwind components;
 
 /*
- * 「内存条」: a navy header that carries the memory bar and the tabs, and one column of rows under it.
- * Orange means memory that can be given back, on the bar and in the rows alike; everything else is navy,
- * grey or white. Red is for what cannot be undone.
+ * 「内存条」: a header with the tabs and the memory bar, and one column of rows under it.
+ * Ground, card, one grey and the text colour, in both themes. Green (--go) is on the main button only,
+ * free memory steps back, warnings have a colour of their own and red is for what cannot be undone.
  * src/theme.ts sets <html data-theme>, before the first paint. electron/main.ts repeats --top for the
  * window's own background.
  */
 :root {
   color-scheme: light;
-  --bg: #ffffff;
+  --bg: #eeeef1;
+  --tab: #18181a;
+  --ontab: #ffffff;
+  --ongo: #ffffff;
+  --goh: #086540;
+  --go: #0a7a4b;
+  --card: #ffffff;
   --pop: #ffffff;
-  --ink: #0f1c2e;
-  --mut: #54627a;
-  --line: #e4e8ef;
-  --ctl: #edf0f5;
-  --ctlh: #dfe4ec;
-  --track: #e9edf3;
-  --edge: #8492a8;
-  --acc: #0f1c2e;
-  --acch: #26364e;
+  --ink: #18181a;
+  --mut: #606066;
+  --line: #eeeef1;
+  --ctl: #eeeef1;
+  --ctlh: #d6d6dc;
+  --track: #d6d6dc;
+  --edge: #8b8b92;
+  --acc: #18181a;
   --onacc: #ffffff;
-  --top: #0f1c2e;
-  --onmut: #a9b7cc;
-  --topctl: #1f3049;
-  --topctlh: #2a3f5e;
-  --other: #3a4f6e;
-  --prog: #5a7396;
-  --save: #ff8f5c;
-  --save2: #ffb38e;
-  --onsave: #2b1002;
-  --free: #d5dfec;
-  --bar: #f0763f;
-  --bar2: #ffb38e;
-  --ok: #0d7a4a;
-  --okbg: #e0f4ea;
-  --warn: #9f4208;
-  --warnbg: #fff0dc;
-  --bad: #b32318;
-  --badbg: #fde8e6;
+  --top: #eeeef1;
+  --ontop: #18181a;
+  --onmut: #606066;
+  --ontool: #606066;
+  --low: #8a4b00;
+  --topctl: #ffffff;
+  --topctlh: #d6d6dc;
+  --other: #ffffff;
+  --prog: #ffffff;
+  --onuse: #18181a;
+  --save: #18181a;
+  --onsave: #ffffff;
+  --can: #d6d6dc;
+  --oncan: #18181a;
+  --free: transparent;
+  --freeline: #d6d6dc;
+  --onfree: #606066;
+  --bar: #606066;
+  --use: #d6d6dc;
+  --ok: #18181a;
+  --okbg: #eeeef1;
+  --warn: #8a5200;
+  --bad: #c0271c;
+  --badbg: #fdeae8;
   --shine: #ffffff70;
-  --scrim: #0f1c2e99;
+  --scrim: #18181a80;
   --h: 36px;
   --r: 7px;
   --side: 32px;
+  /* The logo; the marked tab and the search box are 8px lower and share their edges. */
+  --tabh: 56px;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0c131d;
-  --pop: #1a2535;
-  --ink: #eaf0f8;
-  --mut: #9dabc0;
-  --line: #1e2a3b;
-  --ctl: #1e2a3b;
-  --ctlh: #2a3950;
-  --track: #1a2535;
-  --edge: #6b7b93;
-  --acc: #eaf0f8;
-  --acch: #ffffff;
-  --onacc: #0c131d;
-  --top: #142033;
-  --topctl: #22324b;
-  --topctlh: #2e4262;
-  --other: #34486a;
-  --prog: #4c658a;
-  --free: #b9c8dc;
-  --bar: #ff8f5c;
-  --ok: #5fd39c;
-  --okbg: #173527;
-  --warn: #ffb185;
-  --warnbg: #3a2114;
-  --bad: #ff9d92;
-  --badbg: #3d1f1c;
+  --bg: #0c0c0d;
+  --tab: #38383c;
+  --ontab: #ffffff;
+  --ongo: #001f10;
+  --goh: #5bdda4;
+  --go: #30d08b;
+  --card: #1c1c1e;
+  --pop: #1c1c1e;
+  --ink: #f3f3f5;
+  --mut: #a4a4ab;
+  --line: #2c2c2f;
+  --ctl: #38383c;
+  --ctlh: #48484d;
+  --track: #38383c;
+  --edge: #6d6d75;
+  --acc: #f3f3f5;
+  --onacc: #18181a;
+  --top: #0c0c0d;
+  --topctl: #1c1c1e;
+  --topctlh: #38383c;
+  --other: #1c1c1e;
+  --prog: #1c1c1e;
+  --free: transparent;
+  --freeline: #38383c;
+  --bar: #a4a4ab;
+  --use: #48484d;
+  --ok: #f3f3f5;
+  --okbg: #38383c;
+  --warn: #f5b84f;
+  --bad: #ff8379;
+  --badbg: #3f1b18;
   --shine: #ffffff2b;
   --scrim: #000000a6;
+  --ontop: #ffffff;
+  --onmut: #a4a4ab;
+  --ontool: #a4a4ab;
+  --onuse: #f3f3f5;
+  --save: #f3f3f5;
+  --onsave: #18181a;
+  --can: #38383c;
+  --oncan: #f3f3f5;
+  --onfree: #a4a4ab;
+  --low: #ffc05c;
 }
 
 html,
@@ -159,43 +188,48 @@ svg.lucide {
 .top {
   flex: none;
   background: var(--top);
-  color: #fff;
+  color: var(--ontop);
+  position: relative;
 }
 .top :focus-visible {
-  outline-color: #fff;
+  outline-color: var(--ontop);
 }
 .titlebar {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 52px;
-  padding-left: var(--side);
+  /* The logo stands as far from the top edge as from the left one; the window buttons fill the strip above the row. */
+  padding: var(--side) var(--side) 0;
 }
 .titlebar > img {
-  width: 28px;
-  height: 28px;
-  margin-right: 2px;
+  width: var(--tabh);
+  height: var(--tabh);
+  margin-right: 4px;
 }
 .titlebar > b {
-  font-size: 16px;
+  font-size: 20px;
 }
 .tool {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   flex: none;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: var(--r);
+  min-width: calc(var(--tabh) - 8px);
+  height: calc(var(--tabh) - 8px);
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 15px;
   background: var(--topctl);
-  color: #c4cfdf;
+  color: var(--ontool);
   white-space: nowrap;
 }
 .tool:hover:not(:disabled) {
   background: var(--topctlh);
 }
 .tool.find {
-  width: 220px;
+  flex: 0 1 200px;
+  min-width: 116px;
 }
 .tool.find span {
   flex: 1;
@@ -206,24 +240,21 @@ svg.lucide {
   font-size: 12.5px;
 }
 .tool.upd {
-  background: var(--save);
-  color: var(--onsave);
+  color: var(--ontop);
   font-weight: 700;
-}
-.tool.upd:hover:not(:disabled) {
-  background: var(--save2);
 }
 .tool.upd:disabled {
   opacity: 0.6;
 }
 .wins {
+  position: absolute;
+  top: 0;
+  right: 0;
   display: flex;
-  align-self: flex-start;
-  margin-left: 4px;
 }
 .winbtn {
   width: 46px;
-  height: 52px;
+  height: 32px;
   display: grid;
   place-items: center;
   color: var(--onmut);
@@ -234,17 +265,18 @@ svg.lucide {
 }
 .winbtn:hover {
   background: var(--topctl);
-  color: #fff;
+  color: var(--ontop);
 }
 .winbtn.close:hover {
   background: #e81123;
+  color: #fff;
 }
 .top .winbtn:focus-visible {
   outline-offset: -3px;
 }
 
 .strip {
-  padding: 10px var(--side) 0;
+  padding: 20px var(--side) 8px;
 }
 .strip > header {
   display: flex;
@@ -259,13 +291,47 @@ svg.lucide {
   color: var(--onmut);
 }
 .strip > header .low {
-  color: var(--save);
+  color: var(--low);
   font-weight: 600;
 }
 .mem {
   display: flex;
   gap: 3px;
-  height: 92px;
+  height: 80px;
+}
+/* On pages that change nothing in memory: one line. */
+.strip.slim {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px var(--side) 4px;
+  font-size: 13px;
+}
+.strip.slim > header {
+  display: contents;
+}
+.strip.slim > header b {
+  font-size: 13px;
+}
+.strip.slim > header span {
+  order: 3;
+}
+.strip.slim .mem {
+  order: 2;
+  flex: 1;
+  gap: 2px;
+  height: 8px;
+}
+.strip.slim .sg:not(.free) {
+  background: var(--can);
+}
+.strip.slim .sg.save {
+  background: var(--mut);
+}
+.strip.slim .sg {
+  min-width: 3px;
+  padding: 0;
+  border-radius: 4px;
 }
 /* Wide enough for its own label, so a small share of a large memory can still be read. */
 .sg {
@@ -275,9 +341,9 @@ svg.lucide {
   flex-basis: 0;
   min-width: 108px;
   padding: 11px 13px 9px;
-  border-radius: 5px;
+  border-radius: 10px;
   background: var(--other);
-  color: #fff;
+  color: var(--onuse);
   overflow: hidden;
   transition: flex-grow 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
@@ -293,46 +359,45 @@ svg.lucide {
   background: var(--prog);
 }
 .sg.save {
-  background: var(--save);
-  color: var(--onsave);
+  background: var(--can);
+  color: var(--oncan);
 }
 .sg.cut2 {
-  background: repeating-linear-gradient(-45deg, var(--save) 0 7px, var(--save2) 7px 14px);
+  background: var(--save);
   color: var(--onsave);
 }
 .sg.free {
   background: var(--free);
-  color: #0f1c2e;
+  color: var(--onfree);
+  box-shadow: inset 0 0 0 1px var(--freeline);
 }
 
+/* In the title bar, above everything that changes height, so the tabs stay where they are on every page. */
 .tabs {
   display: flex;
-  gap: 4px;
-  padding: 14px calc(var(--side) - 14px) 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex: 0 1 auto;
+  gap: 2px;
+  margin: 0 auto 0 14px;
 }
 .tab {
   flex: none;
-  height: 42px;
-  padding: 0 14px;
-  border-radius: 8px 8px 0 0;
+  height: calc(var(--tabh) - 8px);
+  padding: 0 16px;
+  border-radius: 10px;
   color: var(--onmut);
+  font-size: 15px;
   white-space: nowrap;
 }
 .tab:hover {
-  color: #fff;
+  color: var(--ontop);
 }
 .tab[aria-current] {
-  background: var(--bg);
-  color: var(--ink);
+  background: var(--tab);
+  color: var(--ontab);
   font-weight: 700;
 }
 .top .tab:focus-visible {
   outline-offset: -3px;
-}
-.top .tab[aria-current]:focus-visible {
-  outline-color: var(--acc);
 }
 
 /* ---------- page ---------- */
@@ -340,7 +405,7 @@ svg.lucide {
   flex: 1;
   min-height: 0;
   /* The scroll bar's own room is part of the side margin, so both edges line up with the header. */
-  padding: 28px calc(var(--side) - 10px) 24px var(--side);
+  padding: 24px calc(var(--side) - 10px) 24px var(--side);
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -368,6 +433,13 @@ svg.lucide {
   flex-direction: row-reverse;
   gap: 10px;
 }
+.head .btn:not(.pri),
+.head .field {
+  background: var(--card);
+}
+.head .btn:not(.pri):hover:not(:disabled) {
+  background: var(--ctlh);
+}
 .head .field {
   width: 260px;
 }
@@ -383,7 +455,7 @@ svg.lucide {
   height: 100%;
   min-width: 8px;
   border-radius: 4px;
-  background: var(--bar);
+  background: var(--ink);
   transition: width 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 /* A light runs along the bar, so waiting shows even while the share stands still. */
@@ -400,14 +472,21 @@ svg.lucide {
 }
 
 /* ---------- lists ---------- */
+/* Every group is a card. */
 .s {
-  margin-top: 24px;
+  margin-top: 16px;
+  padding: 6px 20px 8px;
+  border-radius: 14px;
+  background: var(--card);
+}
+.head + .s {
+  margin-top: 22px;
 }
 .s > header {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 42px;
+  min-height: 46px;
 }
 .s > header .btn {
   height: 32px;
@@ -472,30 +551,20 @@ svg.lucide {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+/* Amber is kept for signs. In a list of rows it would turn half the page yellow. */
 .nm p.warnt {
-  color: var(--warn);
+  color: var(--ink);
 }
+/* What does not fit beside the name goes under it instead of being cut short. */
 .r.b .nm {
   flex: 0 0 min(42%, 440px);
-  flex-wrap: nowrap;
 }
-.r.b .nm b {
-  flex: 0 0 auto;
-  max-width: 72%;
-}
-.r.b .nm p {
+/* Nothing to draw: the text may use the bar's room. */
+.r.b.nobar .nm {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-/* A warning is worth a second line rather than being cut short. */
-.r.b .nm:has(p.warnt) {
-  flex-wrap: wrap;
-}
-.r.b .nm p.warnt {
-  flex: 0 1 auto;
-  white-space: normal;
+.r.b.nobar .ln {
+  display: none;
 }
 .ln {
   flex: 1;
@@ -506,14 +575,15 @@ svg.lucide {
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: var(--bar);
+  background: var(--use);
   transition: width 0.3s;
 }
-.r.off .ln i {
-  background: var(--edge);
-}
-.r.q .ln i {
-  background: repeating-linear-gradient(-45deg, var(--bar) 0 6px, var(--bar2) 6px 12px);
+/* The accent only for what is going: ticked, on the to-do list, or being cleaned. */
+.r:has(> .tick[aria-checked='true']) .ln i,
+.r.q .ln i,
+.r:has(> .ico.doing) .ln i,
+.r:has(> .ico.done) .ln i {
+  background: var(--bar);
 }
 .r.off .nm > b,
 .r.off .v {
@@ -664,11 +734,11 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
   transform: scale(0.98);
 }
 .btn.pri {
-  background: var(--acc);
-  color: var(--onacc);
+  background: var(--go);
+  color: var(--ongo);
 }
 .btn.pri:hover:not(:disabled) {
-  background: var(--acch);
+  background: var(--goh);
 }
 .btn:disabled {
   opacity: 0.45;
@@ -768,7 +838,7 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
 }
 .seg button[aria-pressed='true'],
 .seg button[aria-checked='true'] {
-  background: var(--bg);
+  background: var(--card);
   color: var(--ink);
   font-weight: 700;
   box-shadow: 0 1px 2px #0002;
@@ -827,8 +897,8 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
   color: var(--bad);
 }
 .tag.warn {
-  background: var(--warnbg);
-  color: var(--warn);
+  color: var(--ink);
+  font-weight: 700;
 }
 .chips {
   display: flex;
@@ -1007,9 +1077,6 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
 .cmd.first {
   background: var(--ctl);
 }
-:root[data-theme='dark'] :is(.dlg, .pbar) :is(.btn:not(.pri), .field, .cmd.first) {
-  background: var(--ctlh);
-}
 .toast {
   position: fixed;
   left: 50%;
@@ -1062,31 +1129,61 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
   }
 }
 
+/* With a focus or update button in the row, the name and the labels make room for the tabs. */
+@media (max-width: 1260px) {
+  .titlebar:has(.upd, .pause) > b,
+  .titlebar:has(.upd, .pause) .find > :not(svg) {
+    display: none;
+  }
+  .titlebar:has(.upd, .pause) .find {
+    flex: none;
+    min-width: calc(var(--tabh) - 8px);
+  }
+}
+@media (max-width: 1120px) {
+  .titlebar:has(.upd, .pause) .num {
+    display: none;
+  }
+}
+
 @media (max-width: 1020px), (max-height: 680px) {
   :root {
-    --side: 22px;
+    --tabh: 52px;
   }
   .strip {
-    padding-top: 4px;
+    padding: 14px var(--side) 4px;
+  }
+  .strip.slim {
+    padding-top: 14px;
+  }
+  .tabs {
+    margin-left: 10px;
   }
   .strip > header {
     margin-bottom: 7px;
   }
-  .mem {
-    height: 70px;
+  .strip:not(.slim) .mem {
+    height: 66px;
   }
-  .sg {
+  .tab {
+    padding: 0 11px;
+  }
+  .tool.find {
+    flex: none;
+    min-width: calc(var(--tabh) - 8px);
+  }
+  .tool:is(.find, .pause) > :not(svg) {
+    display: none;
+  }
+  .strip:not(.slim) .sg {
     min-width: 96px;
     padding: 8px 11px 6px;
   }
   .sg span {
     font-size: 18px;
   }
-  .tabs {
-    padding-top: 10px;
-  }
   .view {
-    padding-top: 20px;
+    padding-top: 18px;
   }
   h1 {
     font-size: 25px;
@@ -1095,14 +1192,37 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
     font-size: 14px;
   }
   .s {
-    margin-top: 18px;
+    margin-top: 12px;
+  }
+  .head + .s {
+    margin-top: 16px;
   }
   .r .t {
     gap: 14px;
   }
 }
 
-/* Zoomed in: the buttons go under the headline and the tabs close up. */
+/* Zoomed in: the tabs get a row of their own. */
+@media (max-width: 900px) {
+  :root {
+    --side: 24px;
+  }
+  /* Beside the window buttons, not under them. */
+  .titlebar {
+    flex-wrap: wrap;
+    padding-right: 150px;
+  }
+  .titlebar > b {
+    flex: 1;
+  }
+  .tabs {
+    order: 9;
+    flex: 0 0 calc(100% + 150px - var(--side));
+    margin: 6px 0 0;
+  }
+}
+
+/* Zoomed in further: the buttons go under the headline. */
 @media (max-width: 760px) {
   .head {
     flex-wrap: wrap;
@@ -1110,48 +1230,34 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
   .head > div:first-child {
     flex-basis: 100%;
   }
-  .tab {
-    padding: 0 10px;
-  }
-  .tool.find {
-    width: auto;
-  }
-  .tool.find kbd {
-    display: none;
-  }
-  .sg {
+  .strip:not(.slim) .sg {
     min-width: 94px;
   }
   /* No room beside the name: what it is goes on a second line instead of being cut to two characters. */
   .r.b .nm {
     flex-basis: 50%;
-    flex-wrap: wrap;
-  }
-  .r.b .nm b {
-    max-width: 100%;
   }
   .r.b .nm p {
     flex: 1 1 100%;
-    white-space: normal;
   }
 }
 
 /* Low window: the bar loses its heading and half its height, so the page keeps most of the height. */
 @media (max-height: 520px) {
-  .titlebar,
-  .winbtn {
-    height: 44px;
+  :root {
+    --tabh: 44px;
   }
-  .strip > header {
+  .strip:not(.slim) > header {
     display: none;
   }
   .strip {
-    padding-top: 0;
+    padding-top: 10px;
+    padding-bottom: 10px;
   }
-  .mem {
+  .strip:not(.slim) .mem {
     height: 46px;
   }
-  .sg {
+  .strip:not(.slim) .sg {
     padding: 5px 9px 4px;
   }
   .sg b {
@@ -1161,9 +1267,6 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
   .sg span {
     font-size: 15px;
     line-height: 20px;
-  }
-  .tab {
-    height: 36px;
   }
 }
 
@@ -1197,3 +1300,10 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
 }
 
 @tailwind utilities;
+
+:root[data-theme='dark'] .seg {
+  background: var(--bg);
+}
+:root[data-theme='dark'] .seg button:is([aria-pressed='true'], [aria-checked='true']) {
+  background: var(--ctl);
+}

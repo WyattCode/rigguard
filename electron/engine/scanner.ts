@@ -611,9 +611,9 @@ Write-Output "===JSON_END==="
     {
       id: 'pcie_aspm',
       name: 'PCIe 省电 (ASPM)',
-      description: '显卡、固态硬盘和网卡空闲时不降速，减少唤醒时的卡顿',
+      description: '关掉后，显卡、固态硬盘和网卡空闲时不降速，减少唤醒时的卡顿',
       currentValueLabel:
-        hardware.pcieAspmAc === 0 ? '已关闭' : hardware.pcieAspmAc === 1 ? '中等省电' : '最大省电',
+        hardware.pcieAspmAc === 0 ? '已关掉' : hardware.pcieAspmAc === 1 ? '中等省电' : '最大省电',
       isOptimized: hardware.pcieAspmAc === 0,
       locked: false,
       sideEffect: '待机多耗约 2–5W。',
@@ -623,19 +623,19 @@ Write-Output "===JSON_END==="
     {
       id: 'usb_suspend',
       name: 'USB 选择性暂停',
-      description: '空闲时不给 USB 断电，减少无线鼠标、耳机和麦克风唤醒时的卡顿',
-      currentValueLabel: hardware.usbSuspendAc === 0 ? '已禁用' : '已启用',
+      description: '关掉后，空闲时不给 USB 断电，减少无线鼠标、耳机和麦克风唤醒时的卡顿',
+      currentValueLabel: hardware.usbSuspendAc === 0 ? '已关掉' : '开着',
       isOptimized: hardware.usbSuspendAc === 0,
       locked: false,
       sideEffect: '功耗几乎不变。',
-      rollbackHint: '可在「更改记录」改回“已启用”。',
+      rollbackHint: '可在「更改记录」改回开启。',
       targetValue: 0
     },
     {
       id: 'fast_startup',
       name: 'Windows 快速启动',
       description: '关掉后，每次关机都是完整关机，系统和驱动从头启动',
-      currentValueLabel: hardware.fastStartup === 0 ? '已关闭' : '已开启',
+      currentValueLabel: hardware.fastStartup === 0 ? '已关掉' : '开着',
       isOptimized: hardware.fastStartup === 0,
       locked: false,
       sideEffect: '开机慢 1–2 秒左右，睡眠和休眠不受影响。',
@@ -648,7 +648,7 @@ Write-Output "===JSON_END==="
       description: hardware.isX3DCpu
         ? 'X3D 处理器要用“平衡”电源计划，不要切到“卓越性能”'
         : '需要时全速，空闲时降频',
-      currentValueLabel: hardware.isBalancedPlan ? `${hardware.powerSchemeName}` : `${hardware.powerSchemeName}（建议切回平衡）`,
+      currentValueLabel: hardware.powerSchemeName,
       isOptimized: hardware.isBalancedPlan,
       locked: hardware.isBalancedPlan,
       sideEffect: '保持平衡计划。',

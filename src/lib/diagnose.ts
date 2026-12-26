@@ -353,7 +353,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     // Only claim they are a burden when the memory they hold says so.
     const held = [...sureStartup, ...sure].reduce((a, p) => a + p.memMb, 0);
     headline = sure.length > 0 ? `有 ${suggestions} 个程序不必一直开着` : `有 ${suggestions} 个程序不必开机启动`;
-    sub = held >= 500 ? `它们现在占 ${held >= 1024 ? gb(held) : `${Math.round(held)} MB`} 内存。` : `开机时一共有 ${startCount} 个程序自动启动。`;
+    sub = held >= 500 ? `它们现在占 ${held >= 999.5 ? gb(held) : `${Math.round(held)} MB`} 内存。` : `开机时一共有 ${startCount} 个程序自动启动。`;
   } else if (sure.length > 0) {
     cause = 'background';
     headline = `有 ${sure.length} 个程序一直在后台运行`;
