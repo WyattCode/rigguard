@@ -21,7 +21,7 @@ import { readLastSeen, saveLastSeen } from './lib/lastSeen';
 import { memorySlices, splitAfterRun, splitByQueue, splitBySeen, splitByTicks, suggestedNames, type Split } from './lib/memory';
 import { NotRead, Reading, checkBegan, useQuickFacts } from './components/Head';
 import { Strip } from './components/Strip';
-import { Settling, StateIcon } from './components/ui';
+import { Settling, StateIcon, fmtMb } from './components/ui';
 
 export type NavPage = PageId;
 
@@ -578,8 +578,8 @@ export default function App() {
 
   const actionList = Array.from(selectedActions.values());
   const resident = Boolean(config?.guardEnabled) || focus.active;
-  // Nothing on these pages changes what is in memory.
-  const slim = page === 'tuning' || page === 'rollback' || page === 'settings';
+  // The full bar is the home page's; elsewhere one line leaves the room to the list.
+  const slim = page !== 'overview';
   const showQueue = (inTools || page === 'rollback') && actionList.length > 0;
 
   // What the memory bar marks as going or possible depends on what this page lets the person choose.
@@ -592,6 +592,9 @@ export default function App() {
     else split = checked ? splitByTicks(report, prefs, choices) : splitByQueue(report, prefs, []);
     return memorySlices(facts, report?.processes ?? memory, split);
   }, [report, page, run, checked, prefs, choices, selectedActions, facts, memory, lastSeen]);
+  // The thin line has no labels, so what the to-do list saves is said next to it.
+  const going = slices.find((s) => s.kind === 'cut');
+  const slimNote = facts ? `${going ? `${going.name} ${fmtMb(going.mb)}，` : ''}可用 ${facts.freeRamGb.toFixed(1)} GB，` : '';
 
   return (
     <div className="app">
@@ -640,7 +643,7 @@ export default function App() {
             </button>
           </div>
         </div>
-        {page === 'clean' ? <JunkStrip /> : <Strip title="内存" slim={slim} note={facts ? `${slim ? `可用 ${facts.freeRamGb.toFixed(1)} GB，` : ''}共 ${Math.round(facts.totalRamGb)} GB` : ''} slices={slices} />}
+        {page === 'clean' ? <JunkStrip /> : <Strip title="内存" slim={slim} note={facts ? `${slim ? slimNote : ''}共 ${Math.round(facts.totalRamGb)} GB` : ''} slices={slices} />}
       </header>
 
       <Settling.Provider value={settling}>
@@ -671,7 +674,7 @@ export default function App() {
             onOpen={setPage}
           />
         )}
-        {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} onOpen={setPage} />}
+        {page === 'startup' && <StartupPage report={report} prefs={prefs} selectedActions={selectedActions} onToggleAction={handleToggleAction} onOpen={setPage} />}
         {page === 'settings' && (
           <SettingsPage
             config={config}
@@ -688,6 +691,7 @@ export default function App() {
           <ServicesPage
             report={report}
             config={config}
+            prefs={prefs}
             selectedActions={selectedActions}
             onToggleAction={handleToggleAction}
             onUpdateWhitelist={handleUpdateWhitelist}

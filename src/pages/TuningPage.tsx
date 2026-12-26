@@ -2,7 +2,6 @@ import React from 'react';
 import type { ActionItem, SystemScanReport, TuningItem } from '../../electron/engine/types';
 import { Head } from '../components/Head';
 import { QueueButton, Row, Section } from '../components/ui';
-import { shortHardware } from '../lib/text';
 
 interface Props {
   report: SystemScanReport | null;
@@ -35,18 +34,12 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
   if (!report) return null;
   const list = report.tunings;
   const open = list.filter((t) => !t.isOptimized).length;
-  const hw = report.hardware;
 
   return (
     <>
       <Head
         title="性能优化"
-        sub={
-          <>
-            {open > 0 ? `${open} 项建议调整，确认后才会改。` : '都已经调好了。'}
-            <span className="block">{[shortHardware(hw.cpuName), shortHardware(hw.gpuName), `${Math.round(hw.totalRamGb)} GB 内存`].filter(Boolean).join(' · ')}</span>
-          </>
-        }
+        sub={open > 0 ? `${open} 项建议调整，确认后才会改。` : '都已经调好了。'}
       />
           <Section title="省电和休眠">
             {list.map((t) => {

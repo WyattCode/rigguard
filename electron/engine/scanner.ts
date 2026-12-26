@@ -457,6 +457,7 @@ Write-Output "===JSON_END==="
       startupEntries: startupEntriesOf(def, inventory.startup),
       isClean: runningCount === 0 && activeServices.length === 0,
       sideEffect: def.sideEffect,
+      brief: def.brief,
       rollbackHint: def.rollbackHint
     }];
   });

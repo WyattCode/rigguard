@@ -56,7 +56,7 @@
   --h: 36px;
   --r: 7px;
   --side: 32px;
-  /* The logo; the marked tab and the search box are 8px lower and share their edges. */
+  /* The logo; the marked tab is 8px lower. */
   --tabh: 56px;
 }
 
@@ -209,15 +209,17 @@ svg.lucide {
 .titlebar > b {
   font-size: 20px;
 }
+/* A fifth lower than the marked tab, on the same middle line. */
 .tool {
+  --toolh: round(calc((var(--tabh) - 8px) * 0.8), 2px);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   flex: none;
-  min-width: calc(var(--tabh) - 8px);
-  height: calc(var(--tabh) - 8px);
-  padding: 0 14px;
+  min-width: var(--toolh);
+  height: var(--toolh);
+  padding: 0 12px;
   border-radius: 10px;
   font-size: 15px;
   background: var(--topctl);
@@ -324,6 +326,9 @@ svg.lucide {
 }
 .strip.slim .sg:not(.free) {
   background: var(--can);
+}
+.strip.slim .sg.cut2 {
+  background: var(--ink);
 }
 .strip.slim .sg.save {
   background: var(--mut);
@@ -507,9 +512,13 @@ svg.lucide {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* As tall as a row, so the last line of a card stands as far from its edge as any other. */
 .foot {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   border-top: 1px solid var(--line);
-  padding: 10px 0 0;
+  padding: 4px 0;
   color: var(--mut);
   font-size: 13px;
 }
@@ -1137,7 +1146,7 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
   }
   .titlebar:has(.upd, .pause) .find {
     flex: none;
-    min-width: calc(var(--tabh) - 8px);
+    min-width: var(--toolh);
   }
 }
 @media (max-width: 1120px) {
@@ -1170,7 +1179,7 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
   }
   .tool.find {
     flex: none;
-    min-width: calc(var(--tabh) - 8px);
+    min-width: var(--toolh);
   }
   .tool:is(.find, .pause) > :not(svg) {
     display: none;

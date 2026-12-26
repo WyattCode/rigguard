@@ -4,8 +4,8 @@ import type { ActionItem, AnomalyItem, BackgroundApp, FocusState, SealedTargetSt
 import { anomalyToAction, blockToAction } from '../lib/actions';
 import { ownerOf } from '../lib/diagnose';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
-import { shouldKeep } from '../lib/diagnose';
-import { whatItIs } from '../lib/text';
+import { leftAlone, shouldKeep, type Prefs } from '../lib/diagnose';
+import { ifItStops } from '../lib/text';
 import { ProcessRanking } from '../components/ProcessRanking';
 import { Head } from '../components/Head';
 import { QueueButton, Row, Section, fmtMb } from '../components/ui';
@@ -13,6 +13,7 @@ import { QueueButton, Row, Section, fmtMb } from '../components/ui';
 interface Props {
   report: SystemScanReport | null;
   config: UserConfig | null;
+  prefs: Prefs;
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
   onUpdateWhitelist: (nextList: string[]) => void;
@@ -22,7 +23,7 @@ interface Props {
   onUpdateFocusList: (nextList: string[]) => void;
 }
 
-export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions, onToggleAction, onUpdateWhitelist, focus, onFocusStart, onFocusStop, onUpdateFocusList }) => {
+export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedActions, onToggleAction, onUpdateWhitelist, focus, onFocusStart, onFocusStop, onUpdateFocusList }) => {
   const [newWhite, setNewWhite] = useState('');
   const [showClean, setShowClean] = useState(false);
   const [showIdle, setShowIdle] = useState(false);
@@ -66,7 +67,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
       <Row
         key={a.key}
         name={a.label}
-        sub={queued ? '将拦住，确认后才会改' : isApp ? a.caution || (about ? whatItIs(about, a.label) : a.publisher !== a.label && a.publisher) : a.sideEffect.replace(/。$/, '')}
+        sub={queued ? '将拦住，确认后才会改' : isApp ? a.caution || (about ? ifItStops(about) : a.publisher !== a.label && a.publisher) : (a.brief ?? a.sideEffect.replace(/。$/, ''))}
         warn={queued || Boolean(isApp && a.caution)}
         queued={queued}
         bar={a.memMb / biggest}
@@ -133,12 +134,18 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   // What is not running takes nothing; it stays out of the way until asked for, unless it is on the to-do list.
   // Same rule as the startup page and the home page's suggestions.
   const stay = (a: BackgroundApp) => Boolean(a.caution) || shouldKeep(a.label, a.publisher, a.folder, ...a.processNames, ...a.serviceNames);
-  const candidates = [...openTargets, ...report.apps.filter((a) => !stay(a))].sort((a, b) => b.memMb - a.memMb);
+  const alone = leftAlone(report, prefs);
+  const asked = (a: BackgroundApp | SealedTargetStatus) => alone.has('folder' in a ? a.folder.toLowerCase() : `builtin:${a.key}`);
+  const offered = [...openTargets, ...report.apps.filter((a) => !stay(a))].sort((a, b) => b.memMb - a.memMb);
+  const candidates = offered.filter((a) => !asked(a));
+  // "Don't suggest this again" holds here too.
+  const mine = offered.filter(asked);
   // Drivers, input methods and the like: possible to block, but not something to offer first.
   const better = report.apps.filter(stay).sort((a, b) => b.memMb - a.memMb);
   const betterShown = showBetter ? better : better.filter((a) => selectedActions.has(blockToAction(a).id));
   const idle = candidates.filter((a) => !a.runningCount && !selectedActions.has(blockToAction(a).id));
-  const biggest = Math.max(1, ...[...candidates, ...betterShown].map((a) => a.memMb));
+  // One scale for the whole page, or 36 MB in one card is drawn as long as 900 MB in the next.
+  const biggest = Math.max(1, ...[...candidates, ...mine, ...betterShown, ...(live?.processes ?? report.processes)].map((a) => a.memMb));
   const shown = showIdle ? candidates : candidates.filter((a) => !idle.includes(a));
 
   return (
@@ -184,6 +191,11 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
           >
             {shown.length > 0 ? shown.map(candidate) : <Row name={candidates.length > 0 ? '现在没有在后台运行的' : '没有可拦的程序'} />}
           </Section>
+      {mine.length > 0 && (
+        <Section title="你选择保留的" note={`${mine.length} 个，体检不再建议拦`}>
+          {mine.map(candidate)}
+        </Section>
+      )}
       {better.length > 0 && (
         <Section
           title="建议保留的"
@@ -197,7 +209,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
           {betterShown.length > 0 ? betterShown.map(candidate) : undefined}
         </Section>
       )}
-      <ProcessRanking processes={report.processes} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />
+      <ProcessRanking processes={report.processes} biggest={biggest} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />
       {blocked.length > 0 && (
             <Section
               title="已经拦住的"

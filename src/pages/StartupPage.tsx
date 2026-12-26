@@ -3,14 +3,15 @@ import { Search } from 'lucide-react';
 import type { ActionItem, StartupItem, SystemScanReport } from '../../electron/engine/types';
 import { startupToAction, STARTUP_SOURCE_LABEL } from '../lib/actions';
 import { UNKNOWN_PROGRAM, type PageId } from '../lib/labels';
-import { bootPrograms } from '../lib/diagnose';
+import { bootPrograms, leftAlone, type Prefs } from '../lib/diagnose';
 import { isFixed, startSections, type StartRow } from '../lib/startupGroups';
-import { ifItStops, whatItIs } from '../lib/text';
+import { ifItStops } from '../lib/text';
 import { Head } from '../components/Head';
 import { Row, Section, Settling, Switch, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
+  prefs: Prefs;
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
   onOpen: (page: PageId) => void;
@@ -20,20 +21,20 @@ interface Props {
 const programPath = (cmd: string) => (cmd.match(/^"([^"]+)"/)?.[1] ?? cmd.match(/^.*?\.exe\b/i)?.[0] ?? cmd).replace(/(?<!^)\\{2,}/g, '\\');
 const entryName = (i: StartupItem) => i.name.slice(i.name.lastIndexOf('\\') + 1) || i.label;
 
-export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggleAction, onOpen }) => {
+export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, onToggleAction, onOpen }) => {
   const [query, setQuery] = useState('');
   const [showServices, setShowServices] = useState(false);
   if (!report) return null;
 
   const queued = (i: StartupItem) => selectedActions.has(startupToAction(i).id);
   const willBeOn = (i: StartupItem) => (queued(i) ? !i.enabled : i.enabled);
-  const sections = startSections(report.startup);
+  const sections = startSections(report.startup, leftAlone(report, prefs));
   const settling = useContext(Settling);
   const q = query.trim().toLowerCase();
   const hit = (r: StartRow) => !q || [r.name, r.publisher, ...r.items.flatMap((i) => [i.label, i.name, i.command])].join(' ').toLowerCase().includes(q);
-  const [can, keep, services, off] = [sections.can, sections.keep, sections.services, sections.off].map((l) => l.filter(hit));
+  const [can, mine, keep, services, off] = [sections.can, sections.mine, sections.keep, sections.services, sections.off].map((l) => l.filter(hit));
   // What no longer starts by itself has no bar: open now or not, it says nothing about startup, and it would shrink the others.
-  const biggest = Math.max(1, ...can.concat(keep, showServices || q ? services : []).map((r) => r.mb));
+  const biggest = Math.max(1, ...can.concat(mine, keep, showServices || q ? services : []).map((r) => r.mb));
   const serviceMb = services.reduce((a, r) => a + r.mb, 0);
 
   // Counted the same way as the home page: programs, with services left out.
@@ -60,7 +61,7 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
         name={r.name}
         off={!r.locked && !on}
         queued={pending > 0}
-        sub={change || (r.leftover ? listed ? '关了但还在后台运行，点开处理' : '关了但还在后台运行' : r.locked ? r.about && whatItIs(r.about, r.name) : r.about ? ifItStops(r.about) : r.caution || r.publisher)}
+        sub={change || (r.leftover ? listed ? '关了但还在后台运行，点开处理' : '关了但还在后台运行' : r.about ? ifItStops(r.about) : r.locked ? '' : r.caution || r.publisher)}
         warn={warn}
         bar={sections.off.includes(r) ? 0 : r.mb / biggest}
         value={r.mb >= 1 ? fmtMb(r.mb) : r.running || r.runningUnknown ? '' : <small>没在运行</small>}
@@ -123,7 +124,7 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
     );
 
   const servicesOpen = showServices || Boolean(q);
-  const found = can.length + keep.length + services.length + off.length;
+  const found = can.length + mine.length + keep.length + services.length + off.length;
   return (
     <>
       <Head
@@ -144,6 +145,7 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
       />
       {q && found === 0 && <p className="none">没找到“{query}”</p>}
       {section('可以关的', `${can.length} 个，要用时手动打开`, can)}
+      {section('你选择保留的', `${mine.length} 个，体检不再建议关`, mine)}
       {section('建议保留的', `${keep.length} 个，关掉可能影响使用`, keep)}
       {section('已经关掉的', `${off.length} 个，在别处关的也算`, off)}
       {services.length > 0 && (

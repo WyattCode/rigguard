@@ -55,7 +55,7 @@ export interface PlanGroup {
 export type Cause = 'disk' | 'runaway' | 'memory' | 'startup' | 'background' | 'fewStartup' | 'none';
 
 export interface Advice {
-  id: 'restart' | 'space' | 'ram' | 'ssd' | 'power' | 'animations';
+  id: 'space' | 'ram' | 'ssd' | 'power' | 'animations';
   text: string;
   button?: string;
 }
@@ -199,6 +199,12 @@ function aliasesOf(report: SystemScanReport): Map<string, Set<string>> {
     }
   }
   return aliases;
+}
+
+/** Everything the user said not to suggest again, under each key it is known by, so no page offers it as something to switch off. */
+export function leftAlone(report: SystemScanReport, prefs: Prefs): ReadonlySet<string> {
+  const aliases = aliasesOf(report);
+  return new Set([...prefs.ignored].flatMap((k) => [k, ...(aliases.get(k) ?? [])]));
 }
 
 const honour = (list: PlanProgram[], prefs: Prefs, aliases: Map<string, Set<string>>): PlanProgram[] =>
@@ -373,16 +379,13 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   } else {
     cause = 'none';
     // Saying nothing was found would be untrue while some are being left out on request.
-    headline = hidden > 0 ? '没有要处理的' : '没有发现拖慢电脑的东西';
+    headline = hidden > 0 ? '没有要处理的程序' : '没有发现拖慢电脑的东西';
     sub = hidden > 0 ? `你选了「别再建议」的 ${hidden} 个程序没有算在里面。` : '';
   }
 
   const advice: Advice[] = [];
   // The home page is about speed; a nearly full drive gets one line that leads to the cleaning page.
   if (lowSpace) advice.push({ id: 'space', text: 'C 盘快满了，会影响系统更新和运行速度。', button: '去垃圾清理' });
-  if (hw.uptimeHours >= 24 * 7) {
-    advice.push({ id: 'restart', text: `已经 ${Math.floor(hw.uptimeHours / 24)} 天没有重启。`, button: '现在重启' });
-  }
   if (hw.totalRamGb <= 8.5 && total > 0 && free / total < 0.35) {
     advice.push({ id: 'ram', text: `这台电脑只有 ${Math.round(hw.totalRamGb)} GB 内存，网页开多了会吃紧，加内存最管用。` });
   }

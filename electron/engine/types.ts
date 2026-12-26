@@ -81,6 +81,8 @@ export interface SealedTargetStatus {
   startupEntries?: { id: string; covered: boolean }[];
   isClean: boolean;
   sideEffect: string;
+  /** The same in one line of a list. */
+  brief?: string;
   rollbackHint: string;
 }
 

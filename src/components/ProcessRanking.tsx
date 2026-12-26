@@ -7,6 +7,8 @@ import { QueueButton, Row, Section, fmtMb } from './ui';
 
 interface Props {
   processes: ProcessRow[];
+  /** The most memory any program on the page holds: every memory bar is drawn against it. */
+  biggest: number;
   focusList: string[];
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
@@ -24,7 +26,7 @@ const show = (p: ProcessRow, by: By) => (by === 'memMb' ? fmtMb(p.memMb) : by ==
 const aboutRunning = (about: string) => about.replace(/不自动(启动|运行)时[^。]*。/g, '');
 
 /** "What is using my computer": the busiest programs right now, by memory, CPU or file traffic. */
-export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selectedActions, onToggleAction, onToggleFocus, live, onLive }) => {
+export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList, selectedActions, onToggleAction, onToggleFocus, live, onLive }) => {
   const [by, setBy] = useState<By>('memMb');
   const [all, setAll] = useState(false);
   // The check's figures go stale; "it is slow right now" needs ones taken now.
@@ -45,24 +47,31 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
     }
   };
   const when = live ? '刚才' : '体检时';
+  const at = live && new Date(live.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   // A program using none of it has no place in the ranking.
   const sorted = (live?.processes ?? processes).filter((p) => p[by] >= (by === 'memMb' ? 1 : 0.1)).sort((a, b) => b[by] - a[by] || b.memMb - a.memMb);
   const rows = sorted.slice(0, all ? 30 : 8);
-  const max = Math.max(0.1, sorted[0]?.[by] ?? 0);
+  const max = by === 'memMb' ? biggest : Math.max(0.1, sorted[0]?.[by] ?? 0);
 
   return (
     <Section
       title="占用排行"
-      note={by === 'ioMbps' && sorted[0] ? `${when}的读写速度` : ''}
+      note={at ? `${at} 查的` : '体检时的数字'}
       wide={by === 'ioMbps'}
       right={
-        <div className="seg" role="group" aria-label="排序方式">
-          {(Object.keys(METRIC) as By[]).map((k) => (
-            <button key={k} onClick={() => setBy(k)} aria-pressed={by === k}>
-              {METRIC[k]}
-            </button>
-          ))}
-        </div>
+        <>
+          <button className="btn" onClick={lookNow} disabled={looking}>
+            <RefreshCw className={looking ? 'spin' : undefined} />
+            {looking ? '正在查' : live ? '再查一次' : '查现在的'}
+          </button>
+          <div className="seg" role="group" aria-label="排序方式">
+            {(Object.keys(METRIC) as By[]).map((k) => (
+              <button key={k} onClick={() => setBy(k)} aria-pressed={by === k}>
+                {METRIC[k]}
+              </button>
+            ))}
+          </div>
+        </>
       }
       after={
         sorted.length > 8 && (
@@ -74,17 +83,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
         )
       }
     >
-      <Row
-        wrap
-        name={failed ? '没有查到，再试一次' : live ? liveVerdict(live).text : '下面是体检时的数字'}
-        sub={live && !failed ? `${new Date(live.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 查的` : undefined}
-        control={
-          <button className="btn" onClick={lookNow} disabled={looking}>
-            <RefreshCw className={looking ? 'spin' : undefined} />
-            {looking ? '正在查' : live ? '再查一次' : '查现在的'}
-          </button>
-        }
-      />
+      {(failed || live) && <Row wrap name={failed || !live ? '没有查到，再试一次' : liveVerdict(live).text} />}
       {sorted.length === 0 && <Row name={`${when}没有程序在用${METRIC[by]}`} />}
       {rows.map((p) => {
         const action = killToAction(p);

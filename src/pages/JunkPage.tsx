@@ -242,8 +242,8 @@ export const JunkStrip: React.FC = () => {
     const held = goes.filter((i) => i.stuck);
     const rest = (x: Slice) => Number(x.key.startsWith('rest-'));
     slices = [
-      // What stayed behind last time is drawn as plain use: it is ticked, but not promised.
-      ...[...parts(goes.filter((i) => !i.stuck).map((i) => part(i, 'save')), PARTS - 2), ...parts(held.map((i) => part(i, 'prog')), 1).map((x) => ({ ...x, name: '不一定能清' }))].sort((a, b) => rest(a) - rest(b) || b.mb - a.mb),
+      // What stayed behind last time is drawn as plain use: it is ticked, but may stay again.
+      ...[...parts(goes.filter((i) => !i.stuck).map((i) => part(i, 'save')), PARTS - 2), ...parts(held.map((i) => part(i, 'prog')), 1).map((x) => ({ ...x, key: 'held', name: '不一定能清' }))].sort((a, b) => rest(a) - rest(b) || b.mb - a.mb),
       ...parts(stays.map((i) => part(i, 'other')), 1).map((x) => ({ ...x, name: stays.length === 1 ? x.name : '没勾选的' }))
     ];
   }
@@ -265,14 +265,14 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
 
   const items = ordered((report?.items ?? []).filter(shown));
   const picked = items.filter((i) => s.picked.has(i.id));
-  // What was in use last time will most likely stay again, so it is not promised.
-  const sure = picked.filter((i) => !i.stuck);
+  // In use last time, but perhaps not now: it counts towards the most that can be freed, and is named as doubtful.
   const doubtful = picked.filter((i) => i.stuck && i.sizeMb >= 1);
-  const pickedMb = total(sure.length > 0 ? sure : picked);
+  const pickedMb = total(picked);
+  const doubt = doubtful.length === 0 ? '' : doubtful.length === picked.length ? '上次正在使用，没清掉，这次不一定能清。' : `其中 ${fmtMb(total(doubtful))} 上次正在使用，没清掉，这次不一定能清。`;
   const on = picked.length;
   // Counted before anything is deleted, so files that turn out to be in use make it less;
   // a folder too large to finish counting can make it more.
-  const upTo = (sure.length > 0 ? sure : picked).some((i) => i.partial) ? '大约' : '最多';
+  const upTo = picked.some((i) => i.partial) ? '大约' : '最多';
   const openApps = [...new Set(picked.flatMap((i) => i.openApp ?? []))];
 
   const live = phase === 'scanning' ? (s.live ?? []) : [];
@@ -325,8 +325,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
     title = picked.length > 0 ? (pickedMb >= 1 ? `${upTo}可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '还没有勾选项目';
     // Only a last time that freed something is worth a mention.
     const log = report.log && report.log.lastFreedMb > 0 ? report.log : null;
-    const held = sure.length > 0 && doubtful.length > 0 ? `另有 ${fmtMb(total(doubtful))} 上次正在使用，没清掉，这次不一定能清。` : '';
-    sub = s.error || held || (log ? `上次清理是 ${day(log.lastAt)}，释放了 ${fmtMb(log.lastFreedMb)}。` : '');
+    sub = s.error || doubt || (log ? `上次清理是 ${day(log.lastAt)}，释放了 ${fmtMb(log.lastFreedMb)}。` : '');
   } else title = '没能统计';
 
   const max = Math.max(1, ...items.map((i) => i.sizeMb));
@@ -435,6 +434,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
               </li>
             ))}
           </ul>
+          {doubt && <p>{doubt}</p>}
           <p>
             删掉的文件不能找回。
             {picked.some((i) => i.group === 'cache') && '缓存清掉后，下次用到要重新下载或生成。'}

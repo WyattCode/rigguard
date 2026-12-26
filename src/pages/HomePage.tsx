@@ -4,7 +4,7 @@ import type { BootEffect, ExecStep, MemoryRow, SnapshotRecord, SystemScanReport 
 import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, wantedOn, type Advice, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
 import type { LastSeen, SeenProgram } from '../lib/lastSeen';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
-import { whatItIs } from '../lib/text';
+import { ifItStops } from '../lib/text';
 import { turnedOff } from '../lib/turnedOff';
 import { Head, Reading, uptimeText, useQuickFacts } from '../components/Head';
 import { Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
@@ -42,7 +42,7 @@ interface Props {
   onUndo: (snapshotId: string) => void;
   onDone: () => void;
   onRestart: () => void;
-  onOpen: (page: 'services' | 'startup' | 'clean' | 'rollback') => void;
+  onOpen: (page: 'services' | 'startup' | 'clean' | 'rollback' | 'tuning') => void;
 }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
@@ -96,7 +96,7 @@ const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: strin
       after={foot && <p className="foot">{foot}</p>}
     >
       {shown.map((p) => (
-        <Row key={p.key} name={p.name} sub={p.about && whatItIs(p.about, p.name)} bar={p.mb / shown[0].mb} value={fmtMb(p.mb)} />
+        <Row key={p.key} name={p.name} sub={p.about && ifItStops(p.about)} bar={p.mb / shown[0].mb} value={fmtMb(p.mb)} />
       ))}
     </Section>
   );
@@ -133,12 +133,11 @@ const Holding: React.FC<{ rows: MemoryRow[]; max: number }> = ({ rows, max }) =>
 };
 
 // 1. Before the check -----------------------------------------------------------
-const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, onOpen, onRestart }) => {
+const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, onOpen }) => {
   const facts = useQuickFacts();
   // A change that did not take is not something that was done.
   const applied = (s: SnapshotRecord) => s.items.filter((i) => !i.restored && !i.failed);
   const last = snapshots.find((s) => !s.restored && applied(s).length > 0);
-  const longUp = (facts?.uptimeHours ?? 0) >= 24 * 7;
   const seen = lastSeen && lastSeen.programs.length > 0 ? lastSeen : null;
   const told = effectRows(effect);
   const room = useRoom();
@@ -147,25 +146,12 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, o
     <>
       <Head
         title={lastSeen?.headline ? `上次体检：${lastSeen.headline}` : lastSeen ? `上次体检：${day(lastSeen.at)}` : last ? '没有体检记录' : '还没有体检'}
-        sub={`${lastSeen?.headline ? `${day(lastSeen.at)}查的。` : '体检只检查不改动，大约 10 秒。'}${uptimeText(facts)}${longUp ? '建议重启一次。' : ''}`}
+        sub={`${lastSeen?.headline ? `${day(lastSeen.at)}查的。` : '体检只检查不改动，大约 10 秒。'}${uptimeText(facts)}`}
         actions={
-          <>
-            <button className="btn pri big" onClick={onCheck}>
-              <ScanSearch />
-              开始体检
-            </button>
-            {last && (
-              <button className="btn big" onClick={() => onOpen('rollback')}>
-                上次处理
-              </button>
-            )}
-            {longUp && (
-              <button className="btn big" onClick={onRestart}>
-                <Power />
-                现在重启
-              </button>
-            )}
-          </>
+          <button className="btn pri big" onClick={onCheck}>
+            <ScanSearch />
+            开始体检
+          </button>
         }
       />
       {told.length > 0 && (
@@ -250,7 +236,7 @@ const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick:
             name={p.name}
             off={!on}
             tick={<Tick state={on} label={`勾选 ${p.name}`} onClick={() => onTick([p], !on)} />}
-            sub={reason ?? (p.about ? whatItIs(p.about, p.name) : p.note)}
+            sub={reason ?? (p.about ? ifItStops(p.about) : p.note)}
             warn={Boolean(p.heavy) || group.kind === 'runaway'}
             bar={p.memMb / max}
             value={memLabel(p)}
@@ -267,10 +253,10 @@ const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick:
   );
 };
 
-const adviceIcon = (id: Advice['id']) => (id === 'restart' ? <Power /> : id === 'space' || id === 'ssd' ? <HardDrive /> : <Info />);
+const adviceIcon = (id: Advice['id']) => (id === 'space' || id === 'ssd' ? <HardDrive /> : <Info />);
 
 /** Everything worth knowing besides the programs: alerts, things that came back on, advice. */
-function noteRows(d: Diagnosis, report: SystemScanReport, { snapshots, prefs, onOpen, onRestart }: Props): React.ReactNode[] {
+function noteRows(d: Diagnosis, report: SystemScanReport, { snapshots, prefs, onOpen }: Props): React.ReactNode[] {
   // The disk verdict already says what its alert says, and a full C drive has its own line below.
   const alerts = d.alerts.filter((a) => d.cause !== 'disk' && a.id !== 'low_space');
   const names = [...new Set(turnedOff(snapshots, report, wantedOn(prefs)).filter((e) => e.backOn).map((e) => e.name))];
@@ -301,8 +287,7 @@ function noteRows(d: Diagnosis, report: SystemScanReport, { snapshots, prefs, on
             <button
               className="btn"
               onClick={() => {
-                if (a.id === 'restart') onRestart();
-                else if (a.id === 'space') onOpen('clean');
+                if (a.id === 'space') onOpen('clean');
                 else window.iguard.openSettings(a.id === 'power' ? 'power' : 'animations');
               }}
             >
@@ -314,6 +299,24 @@ function noteRows(d: Diagnosis, report: SystemScanReport, { snapshots, prefs, on
     ))
   ].filter(Boolean);
 }
+
+/** The check reads these settings too, so what it found is said here and not only on their own page. */
+const tuneRow = (report: SystemScanReport, onOpen: Props['onOpen']) => {
+  const open = report.tunings.filter((t) => !t.isOptimized).length;
+  return (
+    open > 0 && (
+      <Row
+        key="tuning"
+        name={`${open} 项性能设置可以调整`}
+        control={
+          <button className="btn" onClick={() => onOpen('tuning')}>
+            去看看
+          </button>
+        }
+      />
+    )
+  );
+};
 
 const notes = (rows: React.ReactNode[]) =>
   rows.length > 0 && (
@@ -365,7 +368,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
       {d.groups.map((g) => (
         <Group key={g.kind} group={g} max={max} choices={choices} onTick={onTick} onIgnore={onIgnore} />
       ))}
-      {notes(noteRows(d, report, props))}
+      {notes([...noteRows(d, report, props), d.cause !== 'disk' && tuneRow(report, onOpen)].filter(Boolean))}
     </>
   );
 };
@@ -402,6 +405,7 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
             </button>
           }
         />
+        {tuneRow(report, onOpen)}
       </Section>
       {notes(extra)}
     </>

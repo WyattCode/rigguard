@@ -25,6 +25,8 @@ export interface StartRow {
 
 export interface StartSections {
   can: StartRow[];
+  /** Could go, but the user asked not to be told so again. */
+  mine: StartRow[];
   keep: StartRow[];
   services: StartRow[];
   off: StartRow[];
@@ -67,7 +69,7 @@ function toRow(key: string, items: StartupItem[], main: StartupItem[]): StartRow
   };
 }
 
-export function startSections(startup: StartupItem[]): StartSections {
+export function startSections(startup: StartupItem[], alone: ReadonlySet<string> = new Set()): StartSections {
   const programs = new Map<string, StartupItem[]>();
   const add = (key: string, item: StartupItem) => {
     const list = programs.get(key);
@@ -89,14 +91,14 @@ export function startSections(startup: StartupItem[]): StartSections {
     add(programs.has(key) ? key : (f && (homeOf.get(f) ?? `family:${f}`)) || key, i);
   }
 
-  const out: StartSections = { can: [], keep: [], services: [], off: [] };
+  const out: StartSections = { can: [], mine: [], keep: [], services: [], off: [] };
   for (const [key, items] of programs) {
     const apps = items.filter((i) => i.source !== 'service');
     const on = apps.filter((i) => i.enabled);
     if (on.length > 0) {
       const row = toRow(key, items, on);
       const stay = row.locked || row.caution || on.some((i) => shouldKeep(i.label, i.name, i.publisher, i.command));
-      (stay ? out.keep : out.can).push(row);
+      (stay ? out.keep : alone.has(key) ? out.mine : out.can).push(row);
       continue;
     }
     // The program itself is off; its services may still start, and are listed as what they are.
@@ -109,6 +111,7 @@ export function startSections(startup: StartupItem[]): StartSections {
   }
   const bySize = (a: StartRow, b: StartRow) => b.mb - a.mb || a.name.localeCompare(b.name, 'zh-CN');
   out.can.sort(bySize);
+  out.mine.sort(bySize);
   out.keep.sort(bySize);
   out.services.sort(bySize);
   out.off.sort((a, b) => Number(b.leftover) - Number(a.leftover) || (a.leftover ? b.mb - a.mb : 0) || a.name.localeCompare(b.name, 'zh-CN'));

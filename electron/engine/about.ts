@@ -87,7 +87,7 @@ const TABLE: [RegExp, string][] = [
   // Office and creative.
   [/wpscloudsvr|wpscenter|ksolaunch/i, 'WPS Office 的后台程序，负责云文档同步和消息推送。不自动运行时 WPS 照常使用。'],
   [/officeclicktorun|clicktorun/i, 'Microsoft Office 的更新和授权服务。不运行时 Office 可能无法更新或打不开。'],
-  [/adobe ?(arm|update|genuine|ipc ?broker|desktop service|gc ?client)|acrotray|^armsvc$|agsservice|agmservice|ccxprocess|coresync|creative cloud/i, 'Adobe 的后台组件，负责更新、授权检查和同步。不自动运行时，打开 Adobe 软件会再启动它。'],
+  [/adobe ?(arm|update|genuine|ipc ?broker|desktop service|gc ?client)|acrotray|^armsvc$|agsservice|agmservice|ccxprocess|coresync|creative cloud/i, 'Adobe 的后台组件，负责更新、授权检查和同步。不自动运行时由 Adobe 软件启动。'],
   [/(^|\.)dreamina|即梦/i, '即梦，AI 作图和做视频的工具。不自动启动时照常使用。'],
   [/^notion$/i, 'Notion 笔记。不自动启动时照常使用。'],
   [/evernote|印象笔记/i, '印象笔记。不自动启动时笔记不会在后台同步。'],
