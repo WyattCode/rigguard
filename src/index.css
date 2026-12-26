@@ -54,8 +54,10 @@
   --h: 36px;
   --r: 7px;
   --side: 32px;
-  /* The logo; the marked tab is 8px lower. */
-  --tabh: 56px;
+  /* Set by the user one by one: the logo, the marked tab, and the search box with the buttons beside it. */
+  --logoh: 45px;
+  --tabh: 43px;
+  --toolh: 42px;
 }
 
 :root[data-theme='dark'] {
@@ -198,16 +200,15 @@ svg.lucide {
   padding: var(--side) var(--side) 0;
 }
 .titlebar > img {
-  width: var(--tabh);
-  height: var(--tabh);
+  width: var(--logoh);
+  height: var(--logoh);
   margin-right: 4px;
 }
 .titlebar > b {
   font-size: 20px;
 }
-/* Somewhat lower than the marked tab, on the same middle line. */
+/* On the same middle line as the tabs. */
 .tool {
-  --toolh: round(calc((var(--tabh) - 8px) * 0.88), 2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -393,7 +394,7 @@ svg.lucide {
 }
 .tab {
   flex: none;
-  height: calc(var(--tabh) - 8px);
+  height: var(--tabh);
   padding: 0 16px;
   border-radius: 10px;
   color: var(--onmut);
@@ -1177,7 +1178,9 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
 
 @media (max-width: 1020px), (max-height: 680px) {
   :root {
-    --tabh: 52px;
+    --logoh: 42px;
+    --tabh: 40px;
+    --toolh: 38px;
   }
   .strip {
     padding: 14px var(--side) 4px;
@@ -1275,7 +1278,9 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
 /* Low window: the bar loses its heading and half its height, so the page keeps most of the height. */
 @media (max-height: 520px) {
   :root {
-    --tabh: 44px;
+    --logoh: 35px;
+    --tabh: 32px;
+    --toolh: 32px;
   }
   .strip:not(.slim) > header {
     display: none;

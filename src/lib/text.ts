@@ -20,6 +20,16 @@ export function ifItStops(about: string, stop: Stop): string {
   return when === stop && rest.length > 1 ? `${when}，${rest[0]}` : s;
 }
 
+/** What the program is in a few words, where nothing is being stopped; nothing when its name already says so ("Google Chrome", "Chrome 浏览器"). */
+export function whatItIs(name: string, about: string | undefined): string | undefined {
+  const s = sentences(about ?? '').find((x) => !/^(禁用后|关闭自启后)/.test(x));
+  if (!s) return undefined;
+  const short = s.length > 20 ? s.split('，')[0] : s;
+  const [first, ...rest] = short.split(' ');
+  const said = name.includes(first) && rest.every((w) => w.length <= 3 || name.includes(w));
+  return said ? undefined : short;
+}
+
 /** Something stops working, and opening it by hand does not bring it back: listed, but never ticked in advance. */
 export const breaksSomething = (about: string | undefined) =>
   sentences(about ?? '').some((s) => /^(禁用后|关闭自启后).*(无法|失效|不生效|才能进入)/.test(s) && !s.includes('手动打开后恢复'));

@@ -34,6 +34,30 @@ const lower = (list: string[]) => list.map((n) => n.toLowerCase());
 const inFolder = (report: SystemScanReport, key: string) =>
   /^[a-z]:\\/.test(key) ? report.processes.filter((p) => p.iconPath && (p.iconPath.toLowerCase() === key || p.iconPath.toLowerCase().startsWith(`${key}\\`))).map((p) => p.name.toLowerCase()) : [];
 
+/** One row for each program, biggest first, however many processes with different names it runs. */
+function byProgram(rows: MemoryRow[]): MemoryRow[] {
+  const all = new Map<string, MemoryRow>();
+  for (const r of rows) {
+    const had = all.get(r.label);
+    all.set(r.label, had ? { ...(had.memMb >= r.memMb ? had : r), memMb: had.memMb + r.memMb } : r);
+  }
+  return [...all.values()].sort((a, b) => b.memMb - a.memMb);
+}
+
+/**
+ * Running programs that the page does not list already, biggest first.
+ * `names` are process names known to belong to what is listed. A description says it is the same program
+ * only when it is about one program: "a component by this maker" fits everything that maker sells.
+ */
+export function otherPrograms(rows: MemoryRow[], listed: { key: string; name: string; about?: string }[], names: string[] = []): MemoryRow[] {
+  const known = new Set(names);
+  const inList = (r: MemoryRow) => {
+    const path = r.iconPath?.toLowerCase();
+    return known.has(r.name.toLowerCase()) || listed.some((b) => b.name === r.label || (b.about && b.about === r.about && !b.about.includes('组件')) || (path && /^[a-z]:\\/.test(b.key) && (path === b.key || path.startsWith(`${b.key}\\`))));
+  };
+  return byProgram(rows.filter((r) => !r.isSystem && !inList(r))).filter((r) => r.memMb >= 10);
+}
+
 const target = (report: SystemScanReport, key: string) => report.apps.find((a) => a.key === key) ?? report.sealedTargets.find((t) => t.key === key);
 
 /** The processes behind one row of the plan. */
@@ -136,7 +160,7 @@ export function memorySlices(facts: QuickFacts | null, rows: MemoryRow[], split:
   const save = split?.save ?? NOTHING;
   const cut = split?.cut ?? NOTHING;
   const named = new Set([...save.names, ...cut.names]);
-  const top = rows.filter((r) => !r.isSystem && !named.has(r.name.toLowerCase())).sort((a, b) => b.memMb - a.memMb)[0];
+  const top = byProgram(rows.filter((r) => !r.isSystem && !named.has(r.name.toLowerCase())))[0];
   // The figures were read a moment apart; whatever they disagree by belongs to "everything else".
   const other = Math.max(0, used - (top?.memMb ?? 0) - save.mb - cut.mb);
   const list: Slice[] = [

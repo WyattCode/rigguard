@@ -3,6 +3,7 @@ import { Check, RefreshCw, Trash2 } from 'lucide-react';
 import type { JunkItem, JunkReport, JunkResult, JunkStep } from '../../electron/engine/types';
 import { SpaceAnalysis } from '../components/SpaceAnalysis';
 import { Head, useQuickFacts } from '../components/Head';
+import { useRoom } from '../components/useRoom';
 import { Strip } from '../components/Strip';
 import type { Slice } from '../lib/memory';
 import { Dialog, Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
@@ -252,6 +253,20 @@ export const JunkStrip: React.FC = () => {
   return <Strip title={title} warn={facts?.cLow} note={facts && facts.cTotalGb > 0 ? `C 盘剩余 ${Math.round(facts.cFreeGb)} GB，共 ${Math.round(facts.cTotalGb)} GB` : ''} slices={slices} />;
 };
 
+/** With nothing to clean, what was looked through is the only thing left to tell. */
+const Looked: React.FC<{ items: JunkItem[] }> = ({ items }) => {
+  const room = useRoom();
+  if (room < 2 || items.length < 2) return null;
+  const rest = items.length - room;
+  return (
+    <Section title="已扫描的项目" note={`${items.length} 项，均没有可清理的内容`} after={rest > 0 && <p className="foot">另有 {rest} 项。</p>}>
+      {items.slice(0, room).map((i) => (
+        <Row key={i.id} name={i.name} value={<small>无</small>} />
+      ))}
+    </Section>
+  );
+};
+
 export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => {
   const s = useSyncExternalStore(subscribe, () => state);
   const [asking, setAsking] = React.useState(false);
@@ -370,6 +385,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
       {phase === 'scanning' && live.length > 0 && <Scanning items={live} />}
       {run && <Steps run={run} />}
 
+      {phase === 'failed' && <SpaceAnalysis />}
       {phase === 'ready' && report && (
         <>
             {items.length > 0 && (
@@ -421,6 +437,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
               </Section>
             )}
             <SpaceAnalysis />
+            {items.length === 0 && <Looked items={report.items} />}
         </>
       )}
 

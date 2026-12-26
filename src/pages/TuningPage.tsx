@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { ActionItem, SystemScanReport, TuningItem } from '../../electron/engine/types';
 import { Head } from '../components/Head';
 import { QueueButton, Row, Section } from '../components/ui';
+import { useRoom } from '../components/useRoom';
 
 interface Props {
   report: SystemScanReport | null;
@@ -34,7 +35,9 @@ const UNTOUCHED: [string, string][] = [
 ];
 
 export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleAction }) => {
-  const [showUntouched, setShowUntouched] = useState(false);
+  // Open where the window has room for all of it, closed where it would push the page into scrolling.
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const showUntouched = useRoom() >= UNTOUCHED.length ? asked !== false : asked === true;
   if (!report) return null;
   const open = toTune(report.tunings);
   const others = report.tunings.filter((t) => !open.includes(t));
@@ -55,7 +58,7 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
           t.locked ? (
             <span className="lk">无需调整</span>
           ) : (
-            <QueueButton queued={queued} idle={verb} undo="取消" label={`${queued ? '取消' : ''}${verb} ${t.name}`} onClick={() => onToggleAction(action)} />
+            <QueueButton queued={queued} idle={verb} undo="取消" label={`${queued ? '取消' : ''}${verb} ${t.name}`} onClick={() => { setAsked(showUntouched); onToggleAction(action); }} />
           )
         }
       >
@@ -78,7 +81,7 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
         title="不会更改的设置"
         note={`${UNTOUCHED.length} 项，部分优化工具会关闭这些项目`}
         right={
-          <button className="btn" onClick={() => setShowUntouched((v) => !v)} aria-expanded={showUntouched}>
+          <button className="btn" onClick={() => setAsked(!showUntouched)} aria-expanded={showUntouched}>
             {showUntouched ? '收起' : '展开'}
           </button>
         }

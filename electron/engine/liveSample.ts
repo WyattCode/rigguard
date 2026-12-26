@@ -72,7 +72,7 @@ const rowsOf = (procs: ProcessMetric[]) => toProcessRows(procs, new Set(loadUser
 export async function memoryNow(): Promise<MemoryRow[]> {
   const procs = await readPrograms(0);
   const open = new Set(procs.filter((p) => p.hasWindow).map((p) => p.name));
-  return rowsOf(procs).map(({ name, label, memMb, isSystem }) => ({ name, label, memMb, isSystem, open: open.has(name) }));
+  return rowsOf(procs).map(({ name, label, memMb, isSystem, iconPath, about }) => ({ name, label, memMb, isSystem, iconPath, about, open: open.has(name) }));
 }
 
 /**

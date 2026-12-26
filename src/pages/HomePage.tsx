@@ -1,14 +1,16 @@
-import React, { useLayoutEffect, useState } from 'react';
+import React from 'react';
 import { Activity, Check, HardDrive, Info, Power, RefreshCw, RotateCcw, ScanSearch, TriangleAlert, Undo2, X, Zap } from 'lucide-react';
 import type { BootEffect, ExecStep, MemoryRow, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
 import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, wantedOn, type Advice, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
 import type { LastSeen, SeenProgram } from '../lib/lastSeen';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
-import { aboutWhen, ifItStops, type Stop } from '../lib/text';
+import { namesOf, otherPrograms } from '../lib/memory';
+import { aboutWhen, ifItStops, whatItIs, type Stop } from '../lib/text';
 import { turnedOff } from '../lib/turnedOff';
 import { toTune } from './TuningPage';
 import { Head, Reading, uptimeText, useQuickFacts } from '../components/Head';
 import { Row, Section, SMALL_MB, StateIcon, Tick, fmtMb, memBar } from '../components/ui';
+import { MOST, useRoom } from '../components/useRoom';
 
 /** What was done, kept so the result screen can compare and undo. */
 export interface Run {
@@ -47,40 +49,17 @@ interface Props {
 }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
-/** Longer lists than this belong on their own page. */
-const MOST = 12;
 const totalMb = (list: { mb: number }[]) => list.reduce((a, p) => a + p.mb, 0);
 
-/** As many rows as fit, so the home page opens without a scroll bar whatever the window, the zoom and the text above. */
-function useRoom(): number {
-  // A new object each time, so that starting over is measured again even when the number is the same.
-  const [room, setRoom] = useState({ rows: MOST });
-  useLayoutEffect(() => {
-    const view = document.querySelector<HTMLElement>('main');
-    const over = view ? view.scrollHeight - view.clientHeight : 0;
-    if (over > 0 && room.rows > 0) setRoom({ rows: Math.max(0, room.rows - Math.ceil(over / 44)) });
-  });
-  useLayoutEffect(() => {
-    const view = document.querySelector<HTMLElement>('main');
-    if (!view) return;
-    let size = '';
-    const watch = new ResizeObserver(() => {
-      const now = `${view.offsetWidth}x${view.offsetHeight}`;
-      if (size && now !== size) setRoom({ rows: MOST });
-      size = now;
-    });
-    watch.observe(view);
-    return () => watch.disconnect();
-  }, []);
-  return room.rows;
-}
+/** Startup programs that get a row of their own. */
+const rowsIn = (programs: { mb: number }[]) => Math.min(MOST, programs.filter((p) => p.mb >= SMALL_MB).length);
 
 /** Programs that start with the computer, biggest first; the ones that held nothing are only counted. */
-const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: string; max: number; onOpen: Props['onOpen'] }> = ({ programs, seen, note, max, onOpen }) => {
+const BootList: React.FC<{ programs: SeenProgram[]; title?: string; seen?: boolean; note?: string; max: number; top?: number; onOpen: Props['onOpen'] }> = ({ programs, title = '开机启动程序', seen, note, max, top = 0, onOpen }) => {
   const holding = programs.filter((p) => p.mb >= 1);
   // No room for even two rows: something else on the page matters more.
-  if (max < 2) return null;
-  const shown = holding.filter((p) => p.mb >= SMALL_MB).slice(0, max);
+  if (max < Math.max(1, Math.min(2, rowsIn(programs)))) return null;
+  const shown = holding.filter((p) => p.mb >= SMALL_MB).slice(0, Math.min(max, MOST));
   const small = holding.length - shown.length;
   // On a small window the list is cut short, and what is left out need not be small.
   const low = holding.filter((p) => p.mb >= SMALL_MB).length === shown.length ? '占用较低' : '';
@@ -89,7 +68,7 @@ const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: strin
   const foot = [rest && `${rest}。`, note].filter(Boolean).join('');
   return (
     <Section
-      title="开机启动程序"
+      title={title}
       note={`${programs.length} 个${holding.length > 0 ? `，${seen ? '上次体检时' : '当前'}共占用 ${fmtMb(totalMb(holding))} 内存` : ''}`}
       right={
         <button className="btn" onClick={() => onOpen('startup')}>
@@ -99,7 +78,7 @@ const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: strin
       after={foot && <p className="foot">{foot}</p>}
     >
       {shown.map((p) => (
-        <Row key={p.key} name={p.name} sub={p.about && ifItStops(p.about, '关闭自启后')} bar={memBar(p.mb, shown[0].mb)} value={fmtMb(p.mb)} />
+        <Row key={p.key} name={p.name} sub={p.about && ifItStops(p.about, '关闭自启后')} bar={memBar(p.mb, Math.max(top, shown[0].mb))} value={fmtMb(p.mb)} />
       ))}
     </Section>
   );
@@ -122,14 +101,22 @@ function effectRows(effect: BootEffect | 'soon' | null): React.ReactNode[] {
   ].filter(Boolean);
 }
 
-/** Before the first check there is no list of startup programs yet, but who holds the memory is already known. */
-const Holding: React.FC<{ rows: MemoryRow[]; max: number }> = ({ rows, max }) => {
-  const list = rows.filter((r) => !r.isSystem && r.memMb >= 1).sort((a, b) => b.memMb - a.memMb).slice(0, max);
-  if (max < 2 || list.length < 2) return null;
+/** Who else holds the memory, as many as there is room for. On its own when there is no list of startup programs above it. */
+const Running: React.FC<{ rows: MemoryRow[]; max: number; top?: number; alone?: boolean; onOpen: Props['onOpen'] }> = ({ rows, max, top = 0, alone, onOpen }) => {
+  const list = rows.slice(0, Math.max(0, Math.min(max, MOST)));
+  if (list.length < 2) return null;
   return (
-    <Section title="内存占用最高的程序">
+    <Section
+      title={alone ? '运行中的程序' : '其他运行中的程序'}
+      note={`当前内存占用最高的 ${list.length} 个`}
+      right={
+        <button className="btn" onClick={() => onOpen('services')}>
+          占用排行
+        </button>
+      }
+    >
       {list.map((r) => (
-        <Row key={r.name} name={r.label} bar={memBar(r.memMb, list[0].memMb)} value={fmtMb(r.memMb)} />
+        <Row key={r.name} name={r.label} sub={whatItIs(r.label, r.about)} bar={memBar(r.memMb, Math.max(top, list[0].memMb))} value={fmtMb(r.memMb)} />
       ))}
     </Section>
   );
@@ -143,7 +130,11 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, o
   const last = snapshots.find((s) => !s.restored && applied(s).length > 0);
   const seen = lastSeen && lastSeen.programs.length > 0 ? lastSeen : null;
   const told = effectRows(effect);
-  const room = useRoom();
+  const boot = seen?.programs ?? [];
+  const others = otherPrograms(memory, boot);
+  const first = rowsIn(boot);
+  const room = useRoom(first, `${told.length}/${others.length}`);
+  const top = room - first >= 2 && others.length >= 2 ? Math.max(others[0].memMb, ...boot.map((p) => p.mb)) : 0;
 
   return (
     <>
@@ -171,13 +162,18 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, o
           {told}
         </Section>
       )}
-      {seen ? <BootList seen max={room} programs={seen.programs} onOpen={onOpen} /> : <Holding rows={memory} max={room} />}
+      {seen && <BootList seen max={room} top={top} programs={boot} onOpen={onOpen} />}
+      <Running rows={others} max={room - first} top={top} alone={!seen} onOpen={onOpen} />
     </>
   );
 };
 
-const Failed: React.FC<Props> = ({ busy, lastSeen, onCheck, onCancel, onOpen }) => {
-  const room = useRoom();
+const Failed: React.FC<Props> = ({ busy, lastSeen, memory, onCheck, onCancel, onOpen }) => {
+  const boot = lastSeen?.programs ?? [];
+  const others = otherPrograms(memory, boot);
+  const first = rowsIn(boot);
+  const room = useRoom(first);
+  const top = room - first >= 2 && others.length >= 2 ? Math.max(others[0].memMb, ...boot.map((p) => p.mb)) : 0;
   return (
     <>
       <Head
@@ -196,7 +192,8 @@ const Failed: React.FC<Props> = ({ busy, lastSeen, onCheck, onCancel, onOpen }) 
           </>
         }
       />
-      {lastSeen && lastSeen.programs.length > 0 && <BootList seen max={room} programs={lastSeen.programs} onOpen={onOpen} />}
+      {boot.length > 0 && <BootList seen max={room} top={top} programs={boot} onOpen={onOpen} />}
+      <Running rows={others} max={room - first} top={top} alone={boot.length === 0} onOpen={onOpen} />
     </>
   );
 };
@@ -335,7 +332,11 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const listed = d.groups.flatMap((g) => g.programs);
   const boot = bootPrograms(report);
   const any = plan.actions.length > 0;
-  const max = Math.max(1, ...listed.map((p) => p.memMb));
+  // Room left under the list goes to what else holds the memory. A failing disk is about one thing only.
+  const others = d.cause === 'disk' ? [] : otherPrograms(report.processes, listed.map((p) => ({ key: p.programKey, name: p.name, about: p.about })), listed.flatMap((p) => namesOf(p, report)));
+  const room = useRoom(0, listed.length);
+  const more = room >= 2 && others.length >= 2;
+  const max = Math.max(1, ...listed.map((p) => p.memMb), more ? others[0].memMb : 0);
   const tunable = d.cause !== 'disk' && <Tunable report={report} onOpen={onOpen} />;
   const fewer = plan.startAfter < d.startCount ? `处理后开机启动 ${d.startCount} → ${plan.startAfter} 个。` : '';
 
@@ -368,12 +369,13 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
           </>
         }
       />
-      {listed.length === 0 && boot.length > 0 && <BootList max={8} programs={boot} onOpen={onOpen} />}
+      {listed.length === 0 && !more && boot.length > 0 && <BootList max={8} programs={boot} onOpen={onOpen} />}
       {d.groups.map((g) => (
         <Group key={g.kind} group={g} max={max} choices={choices} onTick={onTick} onIgnore={onIgnore} />
       ))}
       {notes(noteRows(d, report, props))}
       {tunable}
+      <Running rows={others} max={room} top={max} alone={listed.length === 0} onOpen={onOpen} />
     </>
   );
 };
@@ -386,7 +388,11 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const boot = bootPrograms(report);
   const extra = noteRows(d, report, props);
   const ignored = d.hiddenRunaway > 0 ? `${d.hiddenRunaway} 个占用过高的程序已设为“不再建议”。` : undefined;
-  const room = useRoom();
+  const others = otherPrograms(report.processes, boot);
+  const first = rowsIn(boot);
+  const room = useRoom(first, extra.length);
+  const roomBelow = room - first >= 2 && others.length >= 2;
+  const top = roomBelow ? Math.max(others[0].memMb, ...boot.map((p) => p.mb)) : 0;
   return (
     <>
       <Head
@@ -400,16 +406,20 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
         }
       />
       <Tunable report={report} onOpen={onOpen} />
-      {boot.length > 0 && <BootList max={room} programs={boot} note={ignored} onOpen={onOpen} />}
-      <Section
-        title="占用排行"
-        note="按内存、处理器和磁盘占用排序"
-        right={
-          <button className="btn" onClick={() => onOpen('services')} aria-label="查看占用排行">
-            查看
-          </button>
-        }
-      />
+      {boot.length > 0 && <BootList max={room} top={top} programs={boot} note={ignored} onOpen={onOpen} />}
+      {roomBelow ? (
+        <Running rows={others} max={room - first} top={top} alone={boot.length === 0} onOpen={onOpen} />
+      ) : (
+        <Section
+          title="占用排行"
+          note="按内存、处理器和磁盘占用排序"
+          right={
+            <button className="btn" onClick={() => onOpen('services')} aria-label="查看占用排行">
+              查看
+            </button>
+          }
+        />
+      )}
       {notes(extra)}
     </>
   );
@@ -486,7 +496,9 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
   const title = !changed ? '处理失败' : error || missed.length > 0 ? '部分处理成功' : '处理完成';
   const fewer = before.startCount === after.startCount ? '开机启动的更改' : `开机启动程序由 ${before.startCount} 个变为 ${after.startCount} 个，`;
   const note = !changed ? '系统设置未发生变化，原因见下方。' : switchedOff.length > 0 ? `${fewer}重启后生效。${saved >= 1 ? `预计释放 ${fmtMb(saved)} 内存。` : ''}` : '更改已生效。';
-  const max = Math.max(1, ...done.map((d) => d.program.memMb));
+  const left = bootPrograms(report);
+  const room = useRoom();
+  const max = Math.max(1, ...done.map((d) => d.program.memMb), ...(switchedOff.length > 0 && room >= 2 ? left.map((p) => p.mb) : []));
   const undo = snapshot && changed && (
     <button className="btn" onClick={() => onOpen('rollback')}>
       恢复单个项目
@@ -539,6 +551,7 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
           ))}
         </Section>
       )}
+      {switchedOff.length > 0 && left.length > 0 && <BootList title="其余开机启动程序" max={room} top={max} programs={left} onOpen={onOpen} />}
     </>
   );
 };
