@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import type { ActionItem, ProcessRow } from '../../electron/engine/types';
+import { RefreshCw } from 'lucide-react';
+import type { ActionItem, LiveSample, ProcessRow } from '../../electron/engine/types';
+import { liveVerdict } from '../lib/liveVerdict';
 import { killToAction } from '../lib/actions';
 import { ProgramIcon, useProgramIcons } from './ProgramIcon';
 import { QueueButton, Row, Section, fmtMb } from './ui';
@@ -10,6 +12,8 @@ interface Props {
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
   onToggleFocus: (name: string) => void;
+  live: LiveSample | null;
+  onLive: (sample: LiveSample) => void;
 }
 
 type By = 'memMb' | 'cpuPct' | 'ioMbps';
@@ -21,11 +25,29 @@ const show = (p: ProcessRow, by: By) => (by === 'memMb' ? fmtMb(p.memMb) : by ==
 const aboutRunning = (about: string) => about.replace(/不自动(启动|运行)时[^。]*。/g, '');
 
 /** "What is using my computer": the busiest programs right now, by memory, CPU or file traffic. */
-export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selectedActions, onToggleAction, onToggleFocus }) => {
+export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selectedActions, onToggleAction, onToggleFocus, live, onLive }) => {
   const [by, setBy] = useState<By>('memMb');
   const [all, setAll] = useState(false);
+  // The check's figures go stale; "it is slow right now" needs ones taken now.
+  const [looking, setLooking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const lookNow = async () => {
+    setLooking(true);
+    setFailed(false);
+    try {
+      const s = await window.iguard.sampleNow();
+      onLive(s);
+      const cause = liveVerdict(s).by;
+      if (cause) setBy(cause);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLooking(false);
+    }
+  };
+  const when = live ? '刚才' : '体检时';
   // A program using none of it has no place in the ranking.
-  const sorted = processes.filter((p) => p[by] >= (by === 'memMb' ? 1 : 0.1)).sort((a, b) => b[by] - a[by] || b.memMb - a.memMb);
+  const sorted = (live?.processes ?? processes).filter((p) => p[by] >= (by === 'memMb' ? 1 : 0.1)).sort((a, b) => b[by] - a[by] || b.memMb - a.memMb);
   const rows = sorted.slice(0, all ? 30 : 8);
   const max = Math.max(0.1, sorted[0]?.[by] ?? 0);
   useProgramIcons(rows.map((p) => p.iconPath || ''));
@@ -33,7 +55,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
   return (
     <Section
       title="占用排行"
-      note={by === 'ioMbps' && sorted[0] ? '体检时的读写速度' : ''}
+      note={by === 'ioMbps' && sorted[0] ? `${when}的读写速度` : ''}
       wide={by === 'ioMbps'}
       right={
         <div className="seg" role="group" aria-label="排序方式">
@@ -54,7 +76,18 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
         )
       }
     >
-      {sorted.length === 0 && <Row name={`体检时没有程序在用${METRIC[by]}`} />}
+      <Row
+        wrap
+        name={failed ? '没有查到，再试一次' : live ? liveVerdict(live).text : '下面是体检时的数字'}
+        sub={live && !failed ? `${new Date(live.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 查的` : undefined}
+        control={
+          <button className="btn" onClick={lookNow} disabled={looking}>
+            <RefreshCw className={looking ? 'spin' : undefined} />
+            {looking ? '正在查' : live ? '再查一次' : '查现在的'}
+          </button>
+        }
+      />
+      {sorted.length === 0 && <Row name={`${when}没有程序在用${METRIC[by]}`} />}
       {rows.map((p) => {
         const action = killToAction(p);
         const queued = selectedActions.has(action.id);

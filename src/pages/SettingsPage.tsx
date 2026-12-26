@@ -1,5 +1,5 @@
-import React from 'react';
-import { Download, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, Copy, Download, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import type { UpdateState, UserConfig } from '../../electron/engine/types';
 import { Head } from '../components/Top';
 import { Cols, Row, Section, Switch } from '../components/ui';
@@ -31,7 +31,7 @@ const THEME_ICON: Record<ThemePref, React.ReactNode> = { system: <Monitor />, li
 export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme, update, onCheckUpdate, onInstallUpdate, onUnignore }) => {
   if (!config) return null;
   const rows: { key: 'guardEnabled' | 'launchAtLogin' | 'autoCleanWeekly'; title: string; desc: string; disabled?: boolean }[] = [
-    { key: 'guardEnabled', title: '后台守护', desc: '关窗后留在托盘。程序持续占用过高、拦住的程序又运行、C 盘快满时通知。' },
+    { key: 'guardEnabled', title: '后台守护', desc: '留在托盘。占用过高、拦住的又运行、新增开机启动、C 盘快满时通知。' },
     {
       key: 'launchAtLogin',
       title: '开机时自动守护',
@@ -42,6 +42,11 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
   ];
 
   const ready = update?.status === 'ready';
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    setCopied(await window.iguard.copyFeedback().catch(() => false));
+    setTimeout(() => setCopied(false), 3000);
+  };
   return (
     <>
       <Head title="设置" />
@@ -89,6 +94,28 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
               name="自动更新"
               sub="从 GitHub 下载，退出时安装"
               control={<Switch on={config.autoUpdate} label="自动更新" disabled={update?.status === 'unsupported'} onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />}
+            />
+          </Section>,
+          <Section key="feedback" title="反馈问题">
+            <Row
+              wrap
+              name="复制版本号和处理记录"
+              sub="不上传，由你自己发出去"
+              control={
+                <button className="btn" onClick={copy}>
+                  {copied ? <Check /> : <Copy />}
+                  {copied ? '已复制' : '复制'}
+                </button>
+              }
+            />
+            <Row
+              name="到 GitHub 反馈"
+              sub="用浏览器打开，需要 GitHub 账号"
+              control={
+                <button className="btn" onClick={() => void window.iguard.openFeedback()}>
+                  打开
+                </button>
+              }
             />
           </Section>
         ]}

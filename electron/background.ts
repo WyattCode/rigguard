@@ -5,6 +5,7 @@ import { runSafeDailyClean } from './engine/junk';
 import { focusState, stopFocus } from './engine/focus';
 import { psq, runPsReadOnly } from './engine/powershell';
 import { lastReminded, saveReminded, shouldRemind, systemDrive } from './engine/lowSpace';
+import { RUN_ENTRIES_PS, findNew, forgetSeen, newStartupText, parseRunEntries, readSeen, saveSeen } from './engine/newStartup';
 
 /**
  * Everything that happens while no window is open. All of it is opt-in: with the guard off,
@@ -72,6 +73,7 @@ export function applyBackgroundSettings(): void {
     clearInterval(checkTimer);
     checkTimer = null;
     lastHot = new Set();
+    forgetSeen();
     watch.clear();
     if (lookAgain) clearTimeout(lookAgain);
     lookAgain = null;
@@ -175,6 +177,17 @@ async function askToEnd(def: SealedTargetDef): Promise<void> {
   }
 }
 
+/** Said once for each program that puts itself into startup while the guard is on. */
+function tellNewStartup(stdout: string): void {
+  const now = parseRunEntries(stdout);
+  if (!now) return;
+  const { fresh, seen } = findNew(readSeen(), now);
+  saveSeen(seen);
+  if (fresh.length === 0) return;
+  const text = newStartupText(fresh);
+  notify(`new_${fresh.map((e) => e.key).join(',')}`, text.title, text.body, 'startup');
+}
+
 /** A much lighter pass than a full check: one short process sample and the blocked programs. */
 export async function runGuardCheck(): Promise<void> {
   if (checking) return;
@@ -198,6 +211,7 @@ foreach ($g in ($now | Group-Object ProcessName)) {
 }
 ${blocked.length ? `foreach ($p in $now) { Write-Output ('B|{0}|{1}|{2}' -f $p.ProcessName, [int]($p.MainWindowHandle -ne 0), $p.Path) }` : ''}
 ${services.length ? `Get-Service -Name ${services.map(psq).join(',')} | Where-Object { $_.Status -eq 'Running' } | ForEach-Object { Write-Output ('S|' + $_.Name) }` : ''}
+${RUN_ENTRIES_PS}
 `, 30000);
 
     const procs = res.stdout.split(/\r?\n/).filter((l) => l.startsWith('P|')).map((l) => {
@@ -225,6 +239,8 @@ ${services.length ? `Get-Service -Name ${services.map(psq).join(',')} | Where-Ob
       }
     }
     lastHot = hot;
+
+    tellNewStartup(res.stdout);
 
     for (const def of blocked) {
       const mine = each.filter((p) => belongsTo(def, p));

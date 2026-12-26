@@ -51,10 +51,10 @@ const totalMb = (list: { mb: number }[]) => list.reduce((a, p) => a + p.mb, 0);
 const bootFigure = (value: React.ReactNode, note: string): Figure => ({ label: '开机启动', value, unit: '个', note });
 
 /** Programs that start with the computer, biggest first; the ones that held nothing are only counted. */
-const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: string; onOpen: Props['onOpen'] }> = ({ programs, seen, note, onOpen }) => {
+const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: string; max?: number; onOpen: Props['onOpen'] }> = ({ programs, seen, note, max = 8, onOpen }) => {
   useProgramIcons(programs.map((p) => p.iconPath || ''));
   const holding = programs.filter((p) => p.mb >= 1);
-  const shown = holding.slice(0, 8);
+  const shown = holding.slice(0, max);
   const small = holding.length - shown.length;
   const still = programs.length - holding.length;
   const rest = [small > 0 && `另外 ${small} 个占得更少`, still > 0 && `${small > 0 ? '' : '另外 '}${still} 个${seen ? '当时' : '现在'}没占内存`].filter(Boolean).join('，');
@@ -101,22 +101,27 @@ function effectSection(effect: BootEffect | 'soon' | null, onOpen: Props['onOpen
   const real = saved >= Math.max(10, effect.beforeMb * 0.1);
   const same = !real && effect.beforeMb >= 1 && effect.nowMb >= 1;
   if (effect.startupOff === 0 && !real && effect.back.length === 0) return null;
+  // Side by side, so the home page fits the window it opens in.
+  const rows: ((top: boolean) => React.ReactNode)[] = [];
+  if (effect.startupOff > 0) rows.push((top) => <Row key="off" top={top} name="开机启动少了" value={`${effect.startupOff} 个`} />);
+  if (real)
+    rows.push((top) => (
+      <Row key="mem" top={top} name="内存占用少了" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，${effect.nowMb >= 1 ? `现在占 ${fmtMb(effect.nowMb)}` : '现在不占内存'}`} value={fmtMb(saved)} />
+    ));
+  if (same) rows.push((top) => <Row key="mem" top={top} name="内存占用差不多" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，现在占 ${fmtMb(effect.nowMb)}`} />);
+  if (effect.back.length > 0) rows.push((top) => <Row key="back" top={top} wrap name={`${effect.back.join('、')} 又自己打开了`} icon={<span className="ico warnt"><TriangleAlert /></span>} />);
   return (
     <Section
       key="effect"
       title="重启后的效果"
+      two={rows.length}
       right={
         <button className="btn" onClick={() => onOpen('rollback')}>
           更改记录
         </button>
       }
     >
-      {effect.startupOff > 0 && <Row name="开机启动少了" value={`${effect.startupOff} 个`} />}
-      {real && (
-        <Row name="内存占用少了" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，${effect.nowMb >= 1 ? `现在占 ${fmtMb(effect.nowMb)}` : '现在不占内存'}`} value={fmtMb(saved)} />
-      )}
-      {same && <Row name="内存占用差不多" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，现在占 ${fmtMb(effect.nowMb)}`} />}
-      {effect.back.length > 0 && <Row wrap name={`${effect.back.join('、')} 没有保持关闭`} icon={<span className="ico warnt"><TriangleAlert /></span>} />}
+      {rows.map((r, i) => r(rows.length > 1 && i === Math.ceil(rows.length / 2)))}
     </Section>
   );
 }
@@ -134,48 +139,30 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, onCheck, onOpen, o
     <>
       <Top
         title={lastSeen?.headline ? `上次体检：${lastSeen.headline}` : lastSeen ? `上次体检：${day(lastSeen.at)}` : last ? '没有体检记录' : '还没有体检'}
-        sub={`${lastSeen?.headline ? `${day(lastSeen.at)}查的。` : ''}体检只检查不改动，大约 10 秒。`}
-        figures={[...(seen ? [bootFigure(seen.programs.length, '上次体检时')] : []), uptimeFigure(facts)]}
+        sub={lastSeen?.headline ? `${day(lastSeen.at)}查的。` : '体检只检查不改动，大约 10 秒。'}
+        figures={[...(seen ? [bootFigure(seen.programs.length, '上次体检时')] : []), longUp ? { ...uptimeFigure(facts), note: '建议重启一次', warn: true } : uptimeFigure(facts)]}
         actions={
-          <button className="btn pri big" onClick={onCheck}>
-            <ScanSearch />
-            开始体检
-          </button>
+          <>
+            <button className="btn pri big" onClick={onCheck}>
+              <ScanSearch />
+              开始体检
+            </button>
+            {last && (
+              <button className="btn big" onClick={() => onOpen('rollback')}>
+                上次处理
+              </button>
+            )}
+            {longUp && (
+              <button className="btn big" onClick={onRestart}>
+                <Power />
+                现在重启
+              </button>
+            )}
+          </>
         }
       />
-      {(effect || seen) && <Cols left={[effectSection(effect, onOpen), seen && <BootList key="boot" seen programs={seen.programs} onOpen={onOpen} />]} />}
-      <Cols
-        left={[
-          <Section key="last" title="上次处理">
-            <Row
-              wrap
-              name={last ? describeItems(applied(last)) || last.summary : '还没有处理记录'}
-              sub={last && day(last.timestamp)}
-              control={
-                <button className="btn" onClick={() => onOpen('rollback')}>
-                  {last && applied(last).some((i) => i.reversible) ? '查看和撤销' : '查看记录'}
-                </button>
-              }
-            />
-          </Section>
-        ]}
-        right={[
-          longUp && facts && (
-            <Section key="restart" title="重启">
-              <Row
-                name={`已经 ${Math.floor(facts.uptimeHours / 24)} 天没有重启`}
-                sub="建议重启一次"
-                control={
-                  <button className="btn" onClick={onRestart}>
-                    <Power />
-                    现在重启
-                  </button>
-                }
-              />
-            </Section>
-          )
-        ]}
-      />
+      {/* Sized to fit the window iGuard opens in (1220×780) without scrolling. */}
+      {(effect || seen) && <Cols left={[effectSection(effect, onOpen), seen && <BootList key="boot" seen max={effect && effect !== 'soon' && effect.back.length > 0 ? 4 : 6} programs={seen.programs} onOpen={onOpen} />]} />}
     </>
   );
 };

@@ -24,7 +24,7 @@ export function readLastSeen(): LastSeen | null {
   try {
     const v = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as LastSeen | null;
     // Saved by 1.15.0 and earlier, where the headline leaned on a line that is not shown with it.
-    if (v?.headline === '没有别的需要处理的') v.headline = '除了你保留的，没有要处理的';
+    if (v && ['没有别的需要处理的', '除了你保留的，没有要处理的'].includes(v.headline ?? '')) v.headline = '没有要处理的';
     return v && Array.isArray(v.programs) ? v : null;
   } catch {
     return null;

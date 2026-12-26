@@ -9,7 +9,7 @@ import {
   JunkItem,
   JunkReport,
   JunkResult,
-  BootEffect, BootWait, JunkStep, ScanPart,
+  BootEffect, BootWait, JunkStep, LiveSample, ScanPart,
   SnapshotRecord,
   SpaceReport,
   SystemScanReport,
@@ -64,6 +64,9 @@ export interface IGuardApi {
   onUpdateChanged: (cb: (state: UpdateState) => void) => () => void;
   /** The page a notification asked for, if the window was opened by one. */
   pendingPage: () => Promise<string>;
+  sampleNow: () => Promise<LiveSample>;
+  copyFeedback: () => Promise<boolean>;
+  openFeedback: () => Promise<boolean>;
   onGoto: (cb: (page: string) => void) => () => void;
   keepPrograms: (keys: string[], kept: boolean) => Promise<UserConfig>;
   ignoreProgram: (key: string, name: string, ignored: boolean) => Promise<UserConfig>;
@@ -115,6 +118,9 @@ const api: IGuardApi = {
     return () => ipcRenderer.removeListener('iguard:focus-changed', listener);
   },
   pendingPage: () => ipcRenderer.invoke('iguard:pending-page'),
+  sampleNow: () => ipcRenderer.invoke('iguard:sample-now'),
+  copyFeedback: () => ipcRenderer.invoke('iguard:copy-feedback'),
+  openFeedback: () => ipcRenderer.invoke('iguard:open-feedback'),
   onGoto: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, page: string) => cb(page);
     ipcRenderer.on('iguard:goto', listener);

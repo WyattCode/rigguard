@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock, Pause, Play, Shield, TriangleAlert, X } from 'lucide-react';
-import type { ActionItem, AnomalyItem, BackgroundApp, FocusState, SealedTargetStatus, SystemScanReport, UserConfig } from '../../electron/engine/types';
+import type { ActionItem, AnomalyItem, BackgroundApp, FocusState, SealedTargetStatus, LiveSample, SystemScanReport, UserConfig } from '../../electron/engine/types';
 import { anomalyToAction, blockToAction } from '../lib/actions';
 import { ownerOf } from '../lib/diagnose';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
@@ -26,6 +26,9 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   const [newWhite, setNewWhite] = useState('');
   const [showClean, setShowClean] = useState(false);
   const [showIdle, setShowIdle] = useState(false);
+  const [live, setLive] = useState<LiveSample | null>(null);
+  // A new check is newer than the last look.
+  useEffect(() => setLive(null), [report]);
   useProgramIcons([...(report?.apps ?? []), ...(report?.sealedTargets ?? [])].map((a) => a.iconPath || ''));
   if (!report) return null;
 
@@ -125,7 +128,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   // The worst one is the headline.
   const [first, ...others] = [...report.anomalies].sort((a, b) => Number(b.severity === 'high') - Number(a.severity === 'high'));
   const lead = first && alarm(first, true);
-  const busiest = [...report.processes].sort((a, b) => b.memMb - a.memMb)[0];
+  const busiest = [...(live?.processes ?? report.processes)].sort((a, b) => b.memMb - a.memMb)[0];
   // What is not running takes nothing; it stays out of the way until asked for, unless it is on the to-do list.
   const candidates = [...openTargets, ...report.apps];
   const idle = candidates.filter((a) => !a.runningCount && !selectedActions.has(blockToAction(a).id));
@@ -250,7 +253,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
           </Section>
         ]}
         right={[
-          <ProcessRanking key="rank" processes={report.processes} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} />,
+          <ProcessRanking key="rank" processes={report.processes} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />,
           <Section key="protected" title="受保护的程序" note="不会被结束或关掉">
             {report.protectedItems.map((p) => (
               <Row

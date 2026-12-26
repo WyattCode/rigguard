@@ -185,7 +185,7 @@ export default function App() {
     return window.iguard.onGoto((p) => {
       go(p);
       // What the notification is about happened after the figures on screen were read.
-      if (p === 'services' && checking.current === 0 && !working.current) runScan(true);
+      if ((p === 'services' || p === 'startup') && checking.current === 0 && !working.current) runScan(true);
     });
   }, [runScan]);
 

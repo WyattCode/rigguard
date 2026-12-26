@@ -376,7 +376,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   } else {
     cause = 'none';
     // Saying nothing was found would be untrue while some are being left out on request.
-    headline = hidden > 0 ? '除了你保留的，没有要处理的' : '没有发现拖慢电脑的东西';
+    headline = hidden > 0 ? '没有要处理的' : '没有发现拖慢电脑的东西';
     sub = hidden > 0 ? `你选了「别再建议」的 ${hidden} 个程序没有算在里面。` : '';
   }
 

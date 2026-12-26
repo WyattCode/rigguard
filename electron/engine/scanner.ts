@@ -158,6 +158,28 @@ function attributeMemory(inventory: Inventory, procs: { i: number; p: string; m:
 }
 
 /** @param managedServices services the user switched off here, so they stay listed and can be switched back. */
+/** The rows of the usage ranking, from one reading of every program. */
+export function toProcessRows(allProcs: ProcessMetric[], whitelistSet: Set<string>): ProcessRow[] {
+  const cores = os.cpus().length;
+  const whitelisted = (n: string) => whitelistSet.has(n.toLowerCase());
+  return allProcs
+    .filter((p) => !['idle', 'powershell', 'memory compression'].includes(p.name.toLowerCase()))
+    .map((p) => ({
+      name: p.name,
+      label: productName([p.name]) ?? (p.description || p.name),
+      count: p.count,
+      cpuPct: Math.round((p.cpuDeltaPct / cores) * 10) / 10,
+      memMb: Math.round(p.wsMb),
+      ioMbps: p.ioMbps || 0,
+      // No readable path means it runs under an account we cannot touch.
+      isSystem: !p.path || /^[a-z]:\\windows\\/i.test(p.path) || /^(iguard|electron)$/i.test(p.name),
+      whitelisted: whitelisted(p.name),
+      isProtected: isProtectedProgram(p.name),
+      iconPath: p.path || undefined,
+      about: aboutProgram([p.name, p.description], p.company)
+    }));
+}
+
 export async function runSystemScan(managedServices: string[] = [], onPart?: (part: ScanPart) => void): Promise<SystemScanReport> {
   const onLine = (line: string) => {
     const part = line.match(/^===PART (startup|programs|settings|disks)===$/)?.[1];
@@ -636,23 +658,7 @@ Write-Output "===JSON_END==="
   ];
 
   const cores = os.cpus().length;
-  const whitelisted = (n: string) => whitelistSet.has(n.toLowerCase());
-  const processes: ProcessRow[] = allProcs
-    .filter((p) => !['idle', 'powershell', 'memory compression'].includes(p.name.toLowerCase()))
-    .map((p) => ({
-      name: p.name,
-      label: productName([p.name]) ?? (p.description || p.name),
-      count: p.count,
-      cpuPct: Math.round((p.cpuDeltaPct / cores) * 10) / 10,
-      memMb: Math.round(p.wsMb),
-      ioMbps: p.ioMbps || 0,
-      // No readable path means it runs under an account we cannot touch.
-      isSystem: !p.path || /^[a-z]:\\windows\\/i.test(p.path) || /^(iguard|electron)$/i.test(p.name),
-      whitelisted: whitelisted(p.name),
-      isProtected: isProtectedProgram(p.name),
-      iconPath: p.path || undefined,
-      about: aboutProgram([p.name, p.description], p.company)
-    }));
+  const processes = toProcessRows(allProcs, whitelistSet);
 
   // Built-in entries already cover their programs, and blocked folders are listed as blocked.
   const covered = new Set(sealedTargets.flatMap((t) => t.processNames.map((n) => n.toLowerCase())));

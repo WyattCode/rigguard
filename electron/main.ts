@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, shell } from 'electron';
 import os from 'os';
 import { execFile } from 'child_process';
 import fs from 'fs';
@@ -18,6 +18,8 @@ import { migrateLegacyData } from './engine/migrate';
 import { psq, runPsReadOnly } from './engine/powershell';
 import { isLowSpace, systemDrive } from './engine/lowSpace';
 import { restoreAllBeforeUninstall } from './restoreAll';
+import { sampleNow } from './engine/liveSample';
+import { FEEDBACK_URL, feedbackText } from './engine/feedback';
 
 // A settings-style window gains nothing from the GPU, and the GPU process is the largest thing left
 // in memory while iGuard sits in the tray.
@@ -239,6 +241,8 @@ function registerIpcHandlers(): void {
   });
 
   // Only paths that the analysis itself reported can be revealed.
+  ipcMain.handle('iguard:sample-now', () => sampleNow());
+
   ipcMain.handle('iguard:show-in-folder', (_event, target: string) => {
     const known = [...(lastSpace?.files || []), ...(lastSpace?.folders || []), ...lastInstallers].some((e) => e.path === target);
     if (known) shell.showItemInFolder(target);
@@ -354,6 +358,16 @@ function registerIpcHandlers(): void {
     const uri = which === 'power' ? 'ms-settings:powersleep' : which === 'animations' ? 'ms-settings:easeofaccess-visualeffects' : '';
     if (uri) await shell.openExternal(uri);
     return Boolean(uri);
+  });
+
+  // The text goes to the clipboard and nowhere else; sending it is up to the user.
+  ipcMain.handle('iguard:copy-feedback', () => {
+    clipboard.writeText(feedbackText(app.getVersion(), os.release(), listSnapshots()));
+    return true;
+  });
+  ipcMain.handle('iguard:open-feedback', async () => {
+    await shell.openExternal(FEEDBACK_URL);
+    return true;
   });
 
   // The page asks the user first; Windows itself still lets programs object to closing.

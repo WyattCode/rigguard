@@ -108,6 +108,16 @@ export interface TuningItem {
 }
 
 /** One row of the "what is using my computer" ranking (processes grouped by name). */
+/** What every program is using at this moment, taken on request. */
+export interface LiveSample {
+  at: string;
+  /** Share of the whole processor in use, 0-100. */
+  cpuPct: number;
+  /** Share of memory in use, 0-100. */
+  memPct: number;
+  processes: ProcessRow[];
+}
+
 export interface ProcessRow {
   name: string;
   label: string;

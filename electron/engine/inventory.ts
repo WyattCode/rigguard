@@ -72,12 +72,15 @@ function firstPath(command: string): string {
 // Short names need word boundaries: "preset" is not ESET and "Technologies" is not Logitech.
 const SECURITY_RE = /defender|securityhealth|antivirus|kaspersky|bitdefender|\beset\b|avast|\bavg\b|norton|mcafee|huorong|火绒|360safe|360tray|qqpcmgr|安全/i;
 const HARDWARE_RE = /nvidia|advanced micro|\bamd|\bintel(?!lig)|realtek|razer|logitech|\blogi\b|synaptics|\belan\b|dolby|nahimic|asus.*fan|fancontrol|\bwaves|audio|bluetooth|wacom/i;
+// Cooling, lighting, hotkeys, tablets and other peripherals: closing one can lose a fan curve or a key.
+const CONTROL_RE =
+  /nzxt|l-connect|signalrgb|openrgb|masterplus|cooler ?master|afterburner|\bicue|corsair|steelseries|ngenuity|hyperx|huion|xp-?pen|pentablet|stream ?deck|hp ?hotkey|lenovo ?(utility|hotkey|fn)|tphkload|asusoptimization|armoury ?crate|omen ?(command|gaming)|alienware ?command|\bawcc|predatorsense|nitrosense|legion ?(zone|space)|lzservice|imcontroller|gigabyte ?control|easytune|rgb ?fusion|aorus ?engine|msi ?center|dragon ?center|mystic[_ ]?light|ledkeeper|sonic ?studio|rstmwservice|iastor|\batie[cs][lr]xx|\bxtu|throttlestop/i;
 const LOCKED_SERVICES = new Set(['amd3dvcachesvc', 'asusfancontrolservice']);
 
 const INPUT_RE = /wetype|输入法|sogou.*(pinyin|input|ime|cloud)|sgtool|baidupinyin|iflyime|qqpinyin|qqwubi/i;
 
 export const cautionFor = (text: string): string | undefined =>
-  INPUT_RE.test(text) ? '这是输入法，关掉后可能打不了中文' : HARDWARE_RE.test(text) ? '和硬件驱动有关，关掉后对应功能可能失效' : undefined;
+  INPUT_RE.test(text) ? '这是输入法，关掉后可能打不了中文' : HARDWARE_RE.test(text) || CONTROL_RE.test(text) ? '和硬件驱动有关，关掉后对应功能可能失效' : undefined;
 export const isSecurity = (text: string) => SECURITY_RE.test(text);
 
 // Browsers and a few others register under names nobody would recognise.
@@ -87,7 +90,7 @@ const KNOWN_NAMES: [RegExp, string][] = [
   [/^Mozilla-Firefox-/i, 'Firefox']
 ];
 
-function friendly(name: string): string {
+export function friendly(name: string): string {
   const known = KNOWN_NAMES.find(([re]) => re.test(name));
   if (known) return known[1];
   // Some installers register themselves as "Name.Name".
