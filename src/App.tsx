@@ -1,8 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Copy, Download, FolderOpen, Home, LayoutGrid, Minus, RotateCcw, Search, Settings, Square, Trash2, X } from 'lucide-react';
+import { Activity, AlertCircle, CheckCircle2, Copy, Download, Home, Minus, Pause, Power, RotateCcw, Search, Settings, SlidersHorizontal, Square, Trash2, X } from 'lucide-react';
 import type { BootEffect, ActionItem, FocusState, SnapshotRecord, SystemScanReport, UserConfig } from '../electron/engine/types';
 import { HomePage, type Run } from './pages/HomePage';
-import { ToolboxPage } from './pages/ToolboxPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { JunkPage, junkChanged } from './pages/JunkPage';
 import { TuningPage } from './pages/TuningPage';
@@ -19,7 +18,7 @@ import { turnedOff, type TurnedOff } from './lib/turnedOff';
 import type { UpdateState } from '../electron/engine/types';
 import appIcon from './assets/icon.png';
 import { readLastSeen, saveLastSeen } from './lib/lastSeen';
-import { SideSplitter } from './components/SideSplitter';
+import { NotRead, Reading, checkBegan } from './components/Top';
 
 export type NavPage = PageId;
 
@@ -83,9 +82,10 @@ export default function App() {
     }
   }, []);
 
-  // keepQueue: a re-read after cleaning must not throw away what is waiting to be done in the toolbox.
+  // keepQueue: a re-read after cleaning must not throw away what is waiting to be done.
   const runScan = useCallback(async (keepQueue?: boolean): Promise<SystemScanReport | null> => {
     checking.current += 1;
+    checkBegan();
     setScanning(true);
     setScanFailed(false);
     try {
@@ -148,8 +148,9 @@ export default function App() {
     refreshSnapshots();
   }, [refreshSnapshots]);
 
-  // The tool pages and the before/after figures need a report, so read one when they are opened.
-  const needsReport = TOOL_PAGES.includes(page) || page === 'toolbox' || page === 'rollback';
+  // These pages and the before/after figures need a report, so read one when they are opened.
+  const inTools = TOOL_PAGES.includes(page);
+  const needsReport = inTools || page === 'rollback';
   useEffect(() => {
     if (needsReport && !report && !scanning && !scanFailed) runScan();
   }, [needsReport, report, scanning, scanFailed, runScan]);
@@ -470,19 +471,11 @@ export default function App() {
         run: () => setPage('overview')
       },
       {
-        id: 'cmd_nav_toolbox',
-        label: `前往：${PAGE_LABEL.toolbox}`,
-        keywords: 'toolbox tools 工具 工具箱',
-        category: '页面跳转',
-        icon: 'grid',
-        run: () => setPage('toolbox')
-      },
-      {
         id: 'cmd_nav_services',
         label: `前往：${PAGE_LABEL.services}`,
         keywords: 'services process adu asus onedrive ccleaner 进程 服务 封印 白名单 后台 后台程序 偷跑 占用',
         category: '页面跳转',
-        icon: 'shield',
+        icon: 'activity',
         run: () => setPage('services')
       },
       {
@@ -556,11 +549,10 @@ export default function App() {
 
   const actionList = Array.from(selectedActions.values());
   const resident = Boolean(config?.guardEnabled) || focus.active;
-  const inTools = TOOL_PAGES.includes(page);
-  const showQueue = (inTools || page === 'toolbox' || page === 'rollback') && actionList.length > 0;
+  const showQueue = (inTools || page === 'rollback') && actionList.length > 0;
 
-  const navItem = (id: NavPage, icon: React.ReactNode, active: boolean) => (
-    <button className="navbtn app-no-drag" onClick={() => setPage(id)} aria-current={active ? 'page' : undefined}>
+  const navItem = (id: NavPage, icon: React.ReactNode) => (
+    <button className="go app-no-drag" onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}>
       {icon}
       {PAGE_LABEL[id]}
     </button>
@@ -568,82 +560,56 @@ export default function App() {
 
   return (
     <div className="app">
-      <nav className="side-nav app-drag" aria-label="主导航">
-        <div className="brand">
-          <img src={appIcon} alt="" className="w-5 h-5 shrink-0" draggable={false} />
-          iGuard
-        </div>
-        {navItem('overview', <Home />, page === 'overview')}
-        {navItem('clean', <Trash2 />, page === 'clean')}
-        {navItem('toolbox', <LayoutGrid />, page === 'toolbox' || inTools)}
-        {navItem('rollback', <RotateCcw />, page === 'rollback')}
-        {navItem('settings', <Settings />, page === 'settings')}
+      <nav className="side app-drag" aria-label="主导航">
+        <img src={appIcon} alt="iGuard" draggable={false} />
+        {navItem('overview', <Home />)}
+        {navItem('clean', <Trash2 />)}
+        {navItem('startup', <Power />)}
+        {navItem('services', <Activity />)}
+        {navItem('tuning', <SlidersHorizontal />)}
+        {navItem('rollback', <RotateCcw />)}
+        {navItem('settings', <Settings />)}
         <span className="flex-1" />
-        {focus.active && <span className="px-3 pb-1 sm warnt">专注模式中</span>}
+        {focus.active && (
+          <button className="go focus app-no-drag" onClick={() => setPage('services')} title="专注模式进行中，点开可以结束">
+            <Pause />
+            专注中
+          </button>
+        )}
         {update?.status === 'ready' && (
-          <button className="navbtn upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null} title={`新版本 ${update.version} 已下载好`}>
+          <button className="go upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null} title={`新版本 ${update.version} 已下载好`}>
             <Download />
             {config?.autoUpdate === false ? '安装更新' : '重启更新'}
           </button>
         )}
-        <button className="navbtn find app-no-drag" onClick={() => setPaletteOpen(true)} aria-label="搜索功能 (Ctrl K)">
+        <button className="go app-no-drag" onClick={() => setPaletteOpen(true)} title="Ctrl K">
           <Search />
           搜索
-          <kbd>Ctrl K</kbd>
         </button>
       </nav>
 
       <div className="main">
         <header className="titlebar app-drag" onDoubleClick={() => window.iguard.winToggleMaximize()}>
           {zoomPct !== 100 && (
-            <button onClick={() => window.iguard.setZoom(100)} className="app-no-drag btn mr-2 !min-h-0 !h-7 self-center tabular-nums" title="点击或按 Ctrl+0 恢复 100% 缩放">
+            <button onClick={() => window.iguard.setZoom(100)} className="zoom num app-no-drag" title="点击或按 Ctrl+0 恢复 100% 缩放">
               {zoomPct}% ↺
             </button>
           )}
           <div className="app-no-drag flex">
             <button className="winbtn" onClick={() => window.iguard.winMinimize()} title="最小化" aria-label="最小化">
-              <Minus className="!w-3.5 !h-3.5" />
+              <Minus />
             </button>
             <button className="winbtn" onClick={() => window.iguard.winToggleMaximize()} title={isMaximized ? '向下还原' : '最大化'} aria-label={isMaximized ? '向下还原' : '最大化'}>
-              {isMaximized ? <Copy className="!w-3 !h-3" /> : <Square className="!w-3 !h-3" />}
+              {isMaximized ? <Copy /> : <Square />}
             </button>
             <button className="winbtn close" onClick={() => window.iguard.winClose()} title={resident ? '关闭窗口，iGuard 留在托盘' : '关闭并彻底退出'} aria-label="关闭">
-              <X className="!w-4 !h-4" />
+              <X />
             </button>
           </div>
         </header>
 
-        {(
-          <header className="head">
-            <div className="head-in">
-            <h1>{PAGE_LABEL[page]}</h1>
-            {page === 'rollback' && (
-              <button className="btn" onClick={() => window.iguard.openSnapshotsDir()}>
-                <FolderOpen />
-                打开备份文件夹
-              </button>
-            )}
-            {inTools && (
-              <button className="btn" onClick={() => setPage('toolbox')}>
-                <ChevronLeft />
-                返回{PAGE_LABEL.toolbox}
-              </button>
-            )}
-            </div>
-          </header>
-        )}
-
         <main key={page} className="view enter">
-          {inTools && !report && (
-            <div className="flex flex-col items-center justify-center gap-3 text-center h-full" role="status">
-              <p className="text-base">{scanFailed ? '没能读到电脑的状态' : '正在读取电脑状态，约 10 秒…'}</p>
-              {scanFailed && (
-                <button onClick={() => runScan()} className="btn">
-                  再试一次
-                </button>
-              )}
-            </div>
-          )}
+          {inTools && !report && (scanFailed ? <NotRead onRetry={() => runScan()} /> : <Reading title="正在读取电脑状态" />)}
           {page === 'overview' && (
             <HomePage
               report={checked ? report : null}
@@ -668,7 +634,6 @@ export default function App() {
               onOpen={setPage}
             />
           )}
-          {page === 'toolbox' && <ToolboxPage report={report} onOpen={setPage} />}
           {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} onOpen={setPage} />}
           {page === 'settings' && (
             <SettingsPage
@@ -716,29 +681,27 @@ export default function App() {
 
         {showQueue && (
           <div className="pbar" role="region" aria-label="待处理的改动">
-            <div className="grow">
-              <b>
-                <span className="num">{actionList.length}</span> 项待处理
-              </b>
-              ，还没有改动 · {actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE}
-              <div className="names">{actionList.map((a) => a.title).join('；')}</div>
+            <div className="t">
+              <b>{actionList.length} 项待处理，还没有改动</b>
+              <p className="cut" title={actionList.map((a) => a.title).join('；')}>
+                {actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE}。{actionList.map((a) => a.title).join('；')}
+              </p>
             </div>
             <button className="btn" onClick={() => setSelectedActions(new Map())}>
               清空
             </button>
             <button className="btn pri" onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)}>
-              查看更改并处理
-              <ArrowRight />
+              去确认
             </button>
           </div>
         )}
       </div>
 
       {toast && (
-        <div key={toast.id} className="toast" role={toast.kind === 'error' ? 'alert' : 'status'}>
-          {toast.kind === 'success' ? <CheckCircle2 className="mt-0.5" /> : <AlertCircle className="mt-0.5" />}
+        <div key={toast.id} className={`toast${showQueue ? ' up' : ''}`} role={toast.kind === 'error' ? 'alert' : 'status'}>
+          {toast.kind === 'success' ? <CheckCircle2 /> : <AlertCircle />}
           <span>{toast.text}</span>
-          <button onClick={() => setToast(null)} className="opacity-70 hover:opacity-100 cursor-pointer mt-0.5" aria-label="关闭提示">
+          <button onClick={() => setToast(null)} className="opacity-70 hover:opacity-100" aria-label="关闭提示">
             <X />
           </button>
         </div>
@@ -761,7 +724,6 @@ export default function App() {
         <ConfirmDialog title="现在重启电脑？" text="请先保存正在编辑的文件。点「重启」后 5 秒开始重启。" confirm="重启" onCancel={() => setRestartAsked(false)} onConfirm={restart} />
       )}
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
-      <SideSplitter />
     </div>
   );
 }

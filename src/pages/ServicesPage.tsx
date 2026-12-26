@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, CircleCheck, Lock, Pause, Play, Plus, Shield, TriangleAlert, X } from 'lucide-react';
-import type { ActionItem, BackgroundApp, FocusState, SealedTargetStatus, SystemScanReport, UserConfig } from '../../electron/engine/types';
+import { Lock, Pause, Play, Shield, TriangleAlert, X } from 'lucide-react';
+import type { ActionItem, AnomalyItem, BackgroundApp, FocusState, SealedTargetStatus, SystemScanReport, UserConfig } from '../../electron/engine/types';
 import { anomalyToAction, blockToAction } from '../lib/actions';
 import { ownerOf } from '../lib/diagnose';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
+import { whatItIs } from '../lib/text';
 import { ProcessRanking } from '../components/ProcessRanking';
 import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
-import { Banner, QueueButton, fmtMb } from '../components/ui';
+import { Top } from '../components/Top';
+import { Cols, QueueButton, Row, Section, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -33,7 +35,6 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   const quiet = blocked.filter((t) => t.isClean);
   const focusList = config?.focusList ?? [];
   const toggleFocus = (name: string) => onUpdateFocusList(focusList.includes(name) ? focusList.filter((n) => n !== name) : [...focusList, name]);
-  const labelOf = (name: string) => report.processes.find((p) => p.name === name)?.label ?? name;
 
   const listed = (name: string) => Boolean(config?.whitelistProcesses.some((w) => w.toLowerCase() === name.trim().toLowerCase()));
   const addWhitelist = (name: string) => {
@@ -54,220 +55,238 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
     const ways = isApp
       ? [a.serviceNames.length && `${a.serviceNames.length} 个服务`, a.taskNames.length && `${a.taskNames.length} 个计划任务`, a.startupIds.length && `${a.startupIds.length} 个启动项`].filter(Boolean).join('、')
       : '';
+    const action = blockToAction(a);
+    const queued = selectedActions.has(action.id);
+    const about = isApp ? a.about : undefined;
     return (
-      <li key={a.key} className="stack">
-        <div className="row">
-          <ProgramIcon name={a.label} path={a.iconPath} />
-          <h3 className="grow truncate">
-            {a.label} <span className="sm mut font-normal">{isApp && a.publisher !== a.label ? a.publisher : ''}</span>
-          </h3>
-          {a.memMb >= 1 && <b className="num">{fmtMb(a.memMb)}</b>}
-          {queueButton(blockToAction(a), '拦住', a.label)}
-        </div>
-        <div className="under">
-          <p className="sm mut">
-            {a.runningCount ? `正在运行 ${a.runningCount} 个进程` : '现在没在运行'}
-            {ways ? `，靠 ${ways}启动` : ''}
-          </p>
-          {isApp && <p className={a.about ? 'sm' : 'sm mut'}>{a.about || UNKNOWN_PROGRAM}</p>}
-          {!isApp && <p className="sm mut">{a.sideEffect}</p>}
-          {isApp && a.caution && <p className="sm warnt">{a.caution}</p>}
-        </div>
-      </li>
+      <Row
+        key={a.key}
+        name={a.label}
+        icon={<ProgramIcon name={a.label} path={a.iconPath} />}
+        sub={queued ? '将拦住，确认后才会改' : isApp ? a.caution || (about ? whatItIs(about, a.label) : a.publisher !== a.label && a.publisher && <span className="block cut">{a.publisher}</span>) : a.sideEffect.replace(/。$/, '')}
+        warn={queued || Boolean(isApp && a.caution)}
+        value={a.memMb >= 1 ? fmtMb(a.memMb) : <small>{a.runningCount ? '很小' : '没在运行'}</small>}
+        control={queueButton(action, '拦住', a.label)}
+      >
+        <p>{isApp ? about || UNKNOWN_PROGRAM : a.sideEffect}</p>
+        {isApp && a.caution && <p className="warnt">{a.caution}</p>}
+        {isApp && a.publisher && a.publisher !== a.label && <p className="mut">公司：{a.publisher}</p>}
+        <p className="mut">
+          {a.runningCount ? `正在运行 ${a.runningCount} 个进程` : '现在没在运行'}
+          {ways ? `，靠 ${ways}启动` : ''}。
+        </p>
+      </Row>
     );
   };
 
+  const again = (t: SealedTargetStatus) =>
+    queueButton({ id: `seal_${t.key}`, kind: 'seal_target', title: `禁止后台运行：${t.label}`, impactNote: t.sideEffect, rollbackNote: t.rollbackHint, requiresAdmin: true, payload: { targetKey: t.key } }, '再次拦住', t.label);
+
+  /** What one alert says and what can be done about it, for the headline or for a row. */
+  const alarm = (an: AnomalyItem, big: boolean) => {
+    const kill = an.actionKind === 'kill_process';
+    const row = report.processes.find((p) => p.name === an.processName);
+    const fixed = kill && Boolean(row?.isSystem || row?.isProtected);
+    const end = anomalyToAction(an);
+    const owner = kill && !fixed ? ownerOf(an.processName, report) : undefined;
+    const block = owner && blockToAction(owner);
+    // Blocking ends it as well, so only one of the two is ever on the list.
+    const choose = (pick: ActionItem, other?: ActionItem) => {
+      if (other && selectedActions.has(other.id)) onToggleAction(other);
+      onToggleAction(pick);
+    };
+    return {
+      note: fixed ? (row?.isProtected ? '受保护，iGuard 不会结束它。' : '系统进程，不能结束。重启电脑通常能恢复。') : block ? `拦住后不再自己启动。${block.impactNote}` : an.sideEffect,
+      buttons: (
+        <>
+          {block && <QueueButton big={big} main={big} icon={big && <Shield />} queued={selectedActions.has(block.id)} idle="拦住它" undo="取消拦住" label={`拦住 ${an.label}`} onClick={() => choose(block, end)} />}
+          {!fixed && (
+            <QueueButton
+              big={big}
+              main={big && !block}
+              queued={selectedActions.has(end.id)}
+              idle={!kill ? '再次拦住' : block ? '只结束这一次' : '结束它'}
+              undo={kill ? '取消结束' : '取消'}
+              label={`${kill ? '结束' : '再次拦住'} ${an.label}`}
+              onClick={() => choose(end, block)}
+            />
+          )}
+          {kill && (
+            <button className={`btn${big ? ' big' : ''}`} onClick={() => addWhitelist(an.processName)}>
+              不再提醒
+            </button>
+          )}
+        </>
+      )
+    };
+  };
+
+  // The worst one is the headline; the ring shows its figure when it is about the processor.
+  const [first, ...others] = [...report.anomalies].sort((a, b) => Number(b.severity === 'high') - Number(a.severity === 'high'));
+  const lead = first && alarm(first, true);
+  const load = first?.reason === 'cpu_spike' ? Number(first.metricText.match(/(\d+(?:\.\d+)?)%/)?.[1] ?? 0) : 0;
+  const busiest = [...report.processes].sort((a, b) => b.memMb - a.memMb)[0];
+
   return (
-    <div className="tg two-col">
-      {report.anomalies.length === 0 ? (
-        <Banner
-          title="没有异常"
-        />
-      ) : (
-        report.anomalies.map((an) => {
-          const kill = an.actionKind === 'kill_process';
-          const row = report.processes.find((p) => p.name === an.processName);
-          const fixed = kill && Boolean(row?.isSystem || row?.isProtected);
-          const end = anomalyToAction(an);
-          const owner = kill && !fixed ? ownerOf(an.processName, report) : undefined;
-          const block = owner && blockToAction(owner);
-          // Blocking ends it as well, so only one of the two is ever on the list.
-          const choose = (pick: ActionItem, other?: ActionItem) => {
-            if (other && selectedActions.has(other.id)) onToggleAction(other);
-            onToggleAction(pick);
-          };
-          return (
-            <section key={an.id} className="tile alarm full">
-              <div className="row">
-                <TriangleAlert className="badt" aria-label="需要注意" />
-                <h2 className="grow">{an.title}</h2>
-              </div>
-              <div className="row wrap between">
-                <div className="grow min-w-[260px]">
-                  <p>{an.description}</p>
-                  <p className="sm mut">{fixed ? (row?.isProtected ? '受保护，iGuard 不会结束它。' : '系统进程，不能结束。重启电脑通常能恢复。') : block ? `拦住后不再自己启动。${block.impactNote}` : an.sideEffect}</p>
-                </div>
-                <div className="row wrap">
-                  {block && <QueueButton queued={selectedActions.has(block.id)} idle="拦住" undo="取消拦住" label={`拦住 ${an.label}`} onClick={() => choose(block, end)} />}
-                  {!fixed && (
-                    <QueueButton
-                      queued={selectedActions.has(end.id)}
-                      idle={!kill ? '再次拦住' : block ? '只结束这一次' : '结束'}
-                      undo="取消"
-                      label={`${kill ? '结束' : '再次拦住'} ${an.label}`}
-                      onClick={() => choose(end, block)}
-                    />
-                  )}
-                  {kill && (
-                    <button className="btn plain" onClick={() => addWhitelist(an.processName)}>
-                      不再提醒
-                    </button>
-                  )}
-                </div>
-              </div>
-            </section>
-          );
-        })
-      )}
-
-      <div className="col">
-        <ProcessRanking processes={report.processes} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} />
-      </div>
-
-      <div className="col">
-        <section className="tile">
-          <div>
-            <h2>可以拦住的后台程序</h2>
-          </div>
-          {openTargets.length + report.apps.length > 0 ? (
-            <ul className="list">{[...openTargets, ...report.apps].map(candidate)}</ul>
-          ) : (
-            <p className="mut">没有可拦的程序。</p>
-          )}
-          {blocked.length > 0 && (
+    <>
+      <Top
+        title={first ? first.title : '后台没有异常'}
+        sub={
+          first ? (
             <>
-              <h3>已经拦住的</h3>
-              <ul className="list">
-                {dirty.map((t) => (
-                  <li key={t.key} className="stack">
-                    <div className="row">
-                      <h3 className="grow">
-                        {t.label} {t.hasWindow ? <span className="tag ml-1">你正开着</span> : <span className="tag warn ml-1">又在运行 {t.runningCount}</span>}
-                      </h3>
-                      {!t.hasWindow && queueButton({ id: `seal_${t.key}`, kind: 'seal_target', title: `禁止后台运行：${t.label}`, impactNote: t.sideEffect, rollbackNote: t.rollbackHint, requiresAdmin: true, payload: { targetKey: t.key } }, '再次拦住', t.label)}
-                    </div>
-                    <p className="sm mut">{t.sideEffect}</p>
-                  </li>
-                ))}
-                {showClean &&
-                  quiet.map((t) => (
-                    <li key={t.key}>
-                      <div className="grow">
-                        <h3>{t.label}</h3>
-                        <p className="sm mut">{t.sideEffect}</p>
-                      </div>
-                      <span className="tag ok">已拦住</span>
-                    </li>
-                  ))}
-              </ul>
-              {quiet.length > 0 && (
-                <button className="btn" onClick={() => setShowClean((v) => !v)} aria-expanded={showClean}>
-                  {showClean ? '收起' : `${quiet.length} 个已拦住、没再运行`}
-                  {showClean ? <ChevronUp /> : <ChevronDown />}
-                </button>
-              )}
-              <p className="sm mut">在「更改记录」恢复。</p>
+              {first.description}
+              <span className="block">{lead.note}</span>
             </>
-          )}
-        </section>
-
-        <section className={`tile${focus.active ? ' lead' : ''}`}>
-          <div className="title">
-            <h2>{focus.active ? '专注模式进行中' : '专注模式'}</h2>
-            {focus.active ? (
-              <button className="btn pri" onClick={onFocusStop}>
-                <Play />
-                结束专注，全部恢复
-              </button>
-            ) : (
-              <button className="btn" onClick={onFocusStart} disabled={focusList.length === 0}>
-                <Pause />
-                开始专注
-              </button>
-            )}
-          </div>
-          <p className="sm">
-            {focus.active
-              ? `已暂停 ${focus.paused.length} 个进程。结束后它们会全部恢复。`
-              : '暂停名单里的程序，结束后恢复。暂停期间它们没有响应。'}
-          </p>
-          {focusList.length > 0 ? (
-            <div className="chips">
-              {focusList.map((n) => (
-                <span key={n} className="chip">
-                  {labelOf(n)}
-                  <button onClick={() => toggleFocus(n)} aria-label={`从专注名单移除 ${labelOf(n)}`}>
-                    <X />
-                  </button>
-                </span>
-              ))}
-            </div>
           ) : (
-            <p className="sm mut">名单是空的。在排行里点开一个程序，选“专注时暂停”。</p>
-          )}
-        </section>
-
-        <section className="tile">
-          <h2>受保护的程序</h2>
-          <ul className="list">
-            {report.protectedItems.map((p) => (
-              <li key={p.id}>
-                {p.lockedSystem ? <Lock /> : <Shield />}
-                <div className="grow">
-                  <h3>{p.label}</h3>
-                  <p className="sm mut">{p.reason}</p>
-                </div>
-                <span className={`tag${p.isRunning ? ' ok' : ''}`}>{p.isRunning ? '在线' : '未运行'}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {config && (
-          <section className="tile">
-            <div>
-              <h2>白名单</h2>
-              <p className="sm mut">名单里的程序占用再高也不提醒；你自己加的，体检也不会建议关它的开机启动。iGuard 预先放了一些常见软件，可以删。</p>
-            </div>
-            <div className="chips">
-              {config.whitelistProcesses.map((w) => (
-                <span key={w} className="chip">
-                  {w}
-                  <button onClick={() => onUpdateWhitelist(config.whitelistProcesses.filter((x) => x !== w))} aria-label={`从白名单移除 ${w}`}>
-                    <X />
+            busiest && `占内存最多的是 ${busiest.label}。`
+          )
+        }
+        gauge={load > 0 ? { value: String(Math.round(load)), unit: '%', share: load / 100, label: '单核占用', warn: true } : undefined}
+        actions={lead?.buttons}
+      />
+      <Cols
+        left={[
+          others.length > 0 && (
+            <Section key="alarms" title={`另外 ${others.length} 个异常`}>
+              {others.map((an) => {
+                const a = alarm(an, false);
+                return (
+                  <Row key={an.id} wrap name={an.title} sub={an.metricText} warn icon={<span className="ico warnt"><TriangleAlert aria-label="需要注意" /></span>}>
+                    <p>{an.description}</p>
+                    <p>{a.note}</p>
+                    {a.buttons}
+                  </Row>
+                );
+              })}
+            </Section>
+          ),
+          <Section key="block" title="可以拦住的" note="拦住后不再自己启动，软件不卸载">
+            {openTargets.length + report.apps.length > 0 ? [...openTargets, ...report.apps].map(candidate) : <Row name="没有可拦的程序" />}
+          </Section>,
+          blocked.length > 0 && (
+            <Section
+              key="blocked"
+              title="已经拦住的"
+              note="在更改记录里恢复"
+              right={
+                quiet.length > 0 &&
+                dirty.length > 0 && (
+                  <button className="btn" onClick={() => setShowClean((v) => !v)} aria-expanded={showClean}>
+                    {showClean ? '收起' : `另外 ${quiet.length} 个`}
                   </button>
-                </span>
+                )
+              }
+            >
+              {dirty.map((t) => (
+                <Row
+                  key={t.key}
+                  name={t.label}
+                  icon={<ProgramIcon name={t.label} path={t.iconPath} />}
+                  sub={t.hasWindow ? '你正开着它' : `又在运行，${t.runningCount} 个进程`}
+                  warn={!t.hasWindow}
+                  control={!t.hasWindow && again(t)}
+                >
+                  <p>{t.sideEffect}</p>
+                </Row>
               ))}
-              {config.whitelistProcesses.length === 0 && <p className="sm mut">白名单是空的。</p>}
-            </div>
-            <div className="row wrap">
-              <label className="field grow min-w-[150px]">
-                <Plus />
-                <input
-                  value={newWhite}
-                  onChange={(e) => setNewWhite(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && addWhitelist(newWhite)}
-                  placeholder="输入程序名…"
-                  aria-label="要加入白名单的程序名"
+              {(showClean || dirty.length === 0) &&
+                quiet.map((t) => (
+                  <Row key={t.key} name={t.label} icon={<ProgramIcon name={t.label} path={t.iconPath} />} sub="没有在运行" control={<span className="tag ok">已拦住</span>}>
+                    <p>{t.sideEffect}</p>
+                  </Row>
+                ))}
+            </Section>
+          ),
+          <Section
+            key="focus"
+            title="专注模式"
+            note={focus.active ? `已暂停 ${focus.paused.length} 个进程` : '暂停名单里的程序，结束后恢复'}
+            right={
+              focus.active ? (
+                <button className="btn pri" onClick={onFocusStop}>
+                  <Play />
+                  结束专注
+                </button>
+              ) : (
+                <button className="btn" onClick={onFocusStart} disabled={focusList.length === 0}>
+                  <Pause />
+                  开始专注
+                </button>
+              )
+            }
+          >
+            {focusList.length === 0 && <Row name="名单是空的" sub="在占用排行里点开一个程序，选“专注时暂停”" />}
+            {focusList.map((n) => {
+              const p = report.processes.find((x) => x.name === n);
+              const name = p?.label ?? n;
+              return (
+                <Row
+                  key={n}
+                  name={name}
+                  icon={<ProgramIcon name={name} path={p?.iconPath} />}
+                  sub={focus.active ? '结束专注后恢复' : '开始后没有响应，结束后恢复'}
+                  control={
+                    <button className="btn" onClick={() => toggleFocus(n)} aria-label={`从专注名单移出 ${name}`}>
+                      移出
+                    </button>
+                  }
                 />
-              </label>
-              <button className="btn" onClick={() => addWhitelist(newWhite)} disabled={!newWhite.trim() || listed(newWhite)}>
-                {listed(newWhite) ? '已在名单里' : '加入白名单'}
-              </button>
-            </div>
-          </section>
-        )}
-      </div>
-    </div>
+              );
+            })}
+          </Section>
+        ]}
+        right={[
+          <ProcessRanking key="rank" processes={report.processes} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} />,
+          <Section key="protected" title="受保护的程序" note="不会被结束或关掉">
+            {report.protectedItems.map((p) => (
+              <Row
+                key={p.id}
+                name={p.label}
+                sub={p.reason.replace(/。$/, '')}
+                icon={<span className="ico">{p.lockedSystem ? <Lock /> : <Shield />}</span>}
+                control={<span className="mut">{p.isRunning ? '运行中' : '未运行'}</span>}
+              />
+            ))}
+          </Section>,
+          config && (
+            <Section
+              key="white"
+              title="白名单"
+              note="占用再高也不提醒"
+              after={
+                <>
+                  <div className="chips">
+                    {config.whitelistProcesses.map((w) => (
+                      <span key={w} className="chip">
+                        {w}
+                        <button onClick={() => onUpdateWhitelist(config.whitelistProcesses.filter((x) => x !== w))} aria-label={`从白名单移除 ${w}`}>
+                          <X />
+                        </button>
+                      </span>
+                    ))}
+                    {config.whitelistProcesses.length === 0 && <p className="mut">白名单是空的。</p>}
+                  </div>
+                  <div className="addline">
+                    <label className="field">
+                      <input
+                        value={newWhite}
+                        onChange={(e) => setNewWhite(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && addWhitelist(newWhite)}
+                        placeholder="输入程序名"
+                        aria-label="要加入白名单的程序名"
+                      />
+                    </label>
+                    <button className="btn" onClick={() => addWhitelist(newWhite)} disabled={!newWhite.trim() || listed(newWhite)}>
+                      {listed(newWhite) ? '已在名单里' : '加入'}
+                    </button>
+                  </div>
+                  <p className="foot">你自己加的，体检也不会建议关它的开机启动。预先放的常见软件可以删。</p>
+                </>
+              }
+            />
+          )
+        ]}
+      />
+    </>
   );
 };

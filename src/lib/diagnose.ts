@@ -108,12 +108,13 @@ export interface BootProgram {
   /** Memory it holds right now; 0 when it is not running. */
   mb: number;
   iconPath?: string;
+  about?: string;
 }
 
 /** Programs that start by themselves at sign-in, biggest first: what the startup bars are drawn from. */
 export function bootPrograms(report: SystemScanReport): BootProgram[] {
   return [...startPrograms(report.startup)]
-    .map(([key, items]) => ({ key, name: leadOf(items).label, mb: Math.max(...items.map((i) => i.memMb)), iconPath: leadOf(items).iconPath }))
+    .map(([key, items]) => ({ key, name: leadOf(items).label, mb: Math.max(...items.map((i) => i.memMb)), iconPath: leadOf(items).iconPath, about: items.find((i) => i.about)?.about }))
     .sort((a, b) => b.mb - a.mb || a.name.localeCompare(b.name, 'zh-CN'));
 }
 

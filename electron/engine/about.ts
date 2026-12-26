@@ -94,8 +94,8 @@ const TABLE: [RegExp, string][] = [
   [/youdao|有道/i, '有道的软件（词典、笔记或翻译）。不自动启动时，划词翻译等功能要手动打开后才有。'],
 
   // Graphics, audio and peripherals: switching these off can lose a hardware feature.
-  [/nvcontainer|nvidia|nvbackend|geforce/i, 'NVIDIA 显卡驱动的附带程序，负责控制面板、录像和驱动更新。不运行时显示不受影响，这些功能可能用不了。'],
-  [/radeonsoftware|amdrsserv|amd software|amd external events|^cncmd$|^amdow$/i, 'AMD 显卡驱动的附带程序，负责控制面板、录像和驱动更新。不运行时显示不受影响，这些功能可能用不了。'],
+  [/nvcontainer|nvidia|nvbackend|geforce/i, 'NVIDIA 显卡驱动的附带程序，负责控制面板、录像和驱动更新。不运行时录像等功能可能用不了。显示不受影响。'],
+  [/radeonsoftware|amdrsserv|amd software|amd external events|^cncmd$|^amdow$/i, 'AMD 显卡驱动的附带程序，负责控制面板、录像和驱动更新。不运行时录像等功能可能用不了。显示不受影响。'],
   [/amd3dvcache/i, 'AMD 处理器的调度服务，影响游戏性能。iGuard 不会关它。'],
   [/igfx|intel\(r\)|intel ?(graphics|driver|management|rapid|arc)|^igcc/i, 'Intel 的硬件组件。不运行时对应的硬件功能可能失效。'],
   [/realtek|^rtk|rthdvcpl|nahimic|dolby|maxxaudio|^waves/i, '声卡的音效组件。不运行时音效设置、耳机插拔识别可能失效。'],
@@ -109,7 +109,7 @@ const TABLE: [RegExp, string][] = [
   [/driverhub|^adu$/i, '华硕 DriverHub，检查和推送驱动更新。不运行时不会提醒驱动更新。'],
   [/^noisecancelingengine/i, '华硕 AI 降噪，过滤麦克风和扬声器里的杂音。不运行时没有降噪。'],
   [/armoury|asus_framework|lightingservice/i, '华硕 Armoury Crate，控制灯效和性能模式。不运行时灯效可能停在当前样子。'],
-  [/msi ?center|dragon ?center|mystic ?light/i, '微星控制中心，控制灯效和性能模式。不运行时这些设置可能不生效。'],
+  [/msi ?center|dragon ?center|mystic ?light/i, '微星控制中心，控制灯效和性能模式。不运行时灯效和性能模式可能不生效。'],
   [/lenovo ?vantage|lenovopcmanager|联想电脑管家/i, '联想电脑管家。不运行时不会提醒驱动更新，快捷键功能可能受影响。'],
   [/supportassist|dell ?(update|digital delivery|techhub)/i, '戴尔的支持和更新程序。不运行时不会提醒驱动更新。'],
   [/huawei ?pc ?manager|华为电脑管家|^pcmanager$/i, '电脑管家类软件。不运行时不会提醒更新，部分快捷功能可能受影响。'],
@@ -157,7 +157,7 @@ const TABLE: [RegExp, string][] = [
   [/flashhelper|flash ?center|flash中心/i, 'Flash 中心的后台服务，负责 Flash 更新和消息推送。'],
 
   // Parts of Windows and common runtimes.
-  [/phoneexperiencehost|yourphone|phone ?link|手机连接/i, '手机连接（Windows 自带），在电脑上收手机通知和短信。不运行时这些通知收不到。'],
+  [/phoneexperiencehost|yourphone|phone ?link|手机连接/i, '手机连接（Windows 自带），在电脑上收手机通知和短信。不运行时电脑上收不到手机通知。'],
   [/^widgets?$|widgetservice/i, '小组件（Windows 自带），任务栏上的天气和资讯。'],
   [/cortana/i, 'Cortana 语音助手（Windows 自带）。'],
   [/github copilot/i, 'GitHub Copilot，写代码时的 AI 助手。'],

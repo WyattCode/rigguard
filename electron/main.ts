@@ -65,7 +65,7 @@ function createWindow(): void {
     height: 780,
     minWidth: 940,
     minHeight: 620,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#101113' : '#eef0f2',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#101212' : '#eff1f1',
     title: 'iGuard',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     frame: false,

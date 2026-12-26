@@ -4,89 +4,85 @@ import type { ActionItem } from '../../electron/engine/types';
 import { startupToAction } from '../lib/actions';
 import type { TurnedOff } from '../lib/turnedOff';
 import { ProgramIcon, useProgramIcons } from './ProgramIcon';
-import { QueueButton } from './ui';
+import { QueueButton, Row, Section } from './ui';
 
-interface Props {
+const date = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
+
+interface BackOn {
   entries: TurnedOff[];
-  busy: boolean;
-  onRecover: (entry: TurnedOff) => void;
   /** Leave one on that was found on again. */
   onKeep: (entry: TurnedOff) => void;
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
 }
 
+/** Startup entries that iGuard switched off and that are on again; nothing when there are none. */
+export function backOnSection({ entries, onKeep, selectedActions, onToggleAction }: BackOn): React.ReactNode {
+  const back = entries.filter((e) => e.backOn);
+  if (back.length === 0) return null;
+  return (
+    <Section key="back" title="关过又打开的" note="软件更新后自己改回来的，或在别处打开的">
+      {back.map((e) => {
+        const action = startupToAction(e.backOn!);
+        const queued = selectedActions.has(action.id);
+        return (
+          <Row
+            key={e.backOn!.id}
+            name={e.name}
+            icon={<ProgramIcon name={e.name} path={e.iconPath} />}
+            sub={queued ? '将关闭，确认后才会改' : `${date(e.when)}关过，现在开着`}
+            warn
+            control={
+              <>
+                {!queued && (
+                  <button className="btn" onClick={() => onKeep(e)} aria-label={`让 ${e.name} 开着`}>
+                    让它开着
+                  </button>
+                )}
+                <QueueButton queued={queued} idle="再关掉" undo="取消" label={`再关掉 ${e.name} 的开机启动`} onClick={() => onToggleAction(action)} />
+              </>
+            }
+          />
+        );
+      })}
+    </Section>
+  );
+}
+
 /** "Which program is not working?" instead of "which change on which day?". */
-export const TurnedOffList: React.FC<Props> = ({ entries: all, busy, onRecover, onKeep, selectedActions, onToggleAction }) => {
+export const ClosedList: React.FC<{ entries: TurnedOff[]; busy: boolean; onRecover: (entry: TurnedOff) => void }> = ({ entries, busy, onRecover }) => {
   const [query, setQuery] = useState('');
-  useProgramIcons(all.map((e) => e.iconPath || ''));
-  const entries = all.filter((e) => !e.backOn);
-  const back = all.filter((e) => e.backOn);
-  const date = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
+  useProgramIcons(entries.map((e) => e.iconPath || ''));
   const needle = query.trim().toLowerCase();
   const shown = entries.filter((e) => e.name.toLowerCase().includes(needle));
   return (
-    <>
-      {back.length > 0 && (
-        <section className="tile">
-          <div>
-            <h2>关过又打开的</h2>
-            <p className="sm mut">可能是软件更新或它自己改回来的，也可能是在别处打开的。</p>
-          </div>
-          <ul className="list">
-            {back.map((e) => {
-              const action = startupToAction(e.backOn!);
-              return (
-                <li key={e.backOn!.id}>
-                  <ProgramIcon name={e.name} path={e.iconPath} />
-                  <span className="grow">
-                    <b className="block truncate">{e.name}</b>
-                    <span className="block truncate sm mut">{date(e.when)}关过，开机启动现在是开着的</span>
-                  </span>
-                  {!selectedActions.has(action.id) && (
-                    <button className="btn plain" onClick={() => onKeep(e)} aria-label={`让 ${e.name} 开着`}>
-                      让它开着
-                    </button>
-                  )}
-                  <QueueButton queued={selectedActions.has(action.id)} idle="再关掉" undo="取消" label={`再关掉 ${e.name} 的开机启动`} onClick={() => onToggleAction(action)} />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      <section className="tile">
-        <div>
-          <h2>已关闭的项目</h2>
-          <p className="sm mut">{entries.length > 0 ? `${entries.length} 项` : '现在没有由 iGuard 关闭的项目。'}</p>
-        </div>
-        {entries.length > 6 && (
+    <Section
+      title="已关闭的项目"
+      note={`${entries.length} 项`}
+      before={
+        entries.length > 6 && (
           <label className="field">
             <Search />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="输入软件名字" aria-label="按名字查找已关闭的软件" />
           </label>
-        )}
-        {entries.length > 0 && (
-          <ul className="list max-h-80 overflow-y-auto">
-            {shown.map((e) => (
-              <li key={e.name}>
-                <ProgramIcon name={e.name} path={e.iconPath} />
-                <span className="grow">
-                  <b className="block truncate">{e.name}</b>
-                  <span className="block truncate sm mut">
-                    {e.whats.join('，')} · {date(e.when)}
-                  </span>
-                </span>
-                <button className="btn" onClick={() => onRecover(e)} disabled={busy} aria-label={`恢复 ${e.name}`}>
-                  <Undo2 />
-                  恢复
-                </button>
-              </li>
-            ))}
-            {shown.length === 0 && <li className="mut">没找到。iGuard 没有关过这个软件。</li>}
-          </ul>
-        )}
-      </section>
-    </>
+        )
+      }
+    >
+      {shown.map((e) => (
+        <Row
+          key={e.name}
+          name={e.name}
+          icon={<ProgramIcon name={e.name} path={e.iconPath} />}
+          sub={`${e.whats.join('，')}，${date(e.when)}`}
+          control={
+            <button className="btn" onClick={() => onRecover(e)} disabled={busy} aria-label={`恢复 ${e.name}`}>
+              <Undo2 />
+              恢复
+            </button>
+          }
+        />
+      ))}
+      {shown.length === 0 && <Row name="没找到" sub="iGuard 没有关过这个软件" />}
+    </Section>
   );
 };

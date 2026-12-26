@@ -1,7 +1,8 @@
 import React from 'react';
 import { Download, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import type { UpdateState, UserConfig } from '../../electron/engine/types';
-import { Switch } from '../components/ui';
+import { Top } from '../components/Top';
+import { Cols, Row, Section, Switch } from '../components/ui';
 import { THEME_LABEL, THEME_ORDER, type ThemePref } from '../theme';
 
 interface Props {
@@ -19,24 +20,13 @@ function updateText(u: UpdateState, auto: boolean): string {
   if (u.status === 'unsupported') return '这是免安装版，不能自动更新。';
   if (u.status === 'checking') return '正在检查…';
   if (u.status === 'downloading') return `正在下载 ${u.version}，已完成 ${u.percent ?? 0}%`;
-  if (u.status === 'ready') return `${u.version} 已下载好。${auto ? '退出时自动安装。' : '点下面按钮才会安装。'}`;
+  if (u.status === 'ready') return `${u.version} 已下载好。${auto ? '退出时自动安装。' : '点按钮才会安装。'}`;
   if (u.status === 'latest') return '已经是最新版本。';
   if (u.status === 'error') return '这次没有检查成功，请确认能打开 GitHub。';
   return auto ? '启动时和之后每 6 小时检查一次。' : '自动更新已关闭，需要时手动检查。';
 }
 
 const THEME_ICON: Record<ThemePref, React.ReactNode> = { system: <Monitor />, light: <Sun />, dark: <Moon /> };
-
-/** One setting per line: what it is on the left, the control on the right, always in the same place. */
-const Row: React.FC<{ title: string; desc?: React.ReactNode; dim?: boolean; children: React.ReactNode }> = ({ title, desc, dim, children }) => (
-  <div className="setrow">
-    <div className={dim ? 'opacity-60' : undefined}>
-      <h3>{title}</h3>
-      {desc && <p className="sm mut">{desc}</p>}
-    </div>
-    {children}
-  </div>
-);
 
 export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme, update, onCheckUpdate, onInstallUpdate, onUnignore }) => {
   if (!config) return null;
@@ -51,68 +41,85 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
     { key: 'autoCleanWeekly', title: '每周自动清理', desc: '只删超过一天的临时文件、崩溃记录和错误报告。' }
   ];
 
+  const ready = update?.status === 'ready';
   return (
-    <div className="stack">
-      <section className="tile setrows !gap-0">
-        <h2>外观</h2>
-        <Row title="主题">
-          <div className="seg" role="radiogroup" aria-label="外观">
-            {THEME_ORDER.map((p) => (
-              <button key={p} role="radio" aria-checked={theme === p} onClick={() => onTheme(p)}>
-                {THEME_ICON[p]}
-                {THEME_LABEL[p]}
-              </button>
-            ))}
-          </div>
-        </Row>
-      </section>
-
-      <section className="tile setrows !gap-0">
-        <h2>后台和清理</h2>
-        {rows.map((r) => (
-          <Row key={r.key} title={r.title} desc={r.desc} dim={r.disabled}>
-            <Switch on={config[r.key] && !r.disabled} label={r.title} disabled={r.disabled} onClick={() => onChange({ [r.key]: !config[r.key] })} />
-          </Row>
-        ))}
-      </section>
-
-      <section className="tile setrows !gap-0">
-        <h2>版本与更新</h2>
-        {update && (
-          <Row title={`当前版本 ${update.current}`} desc={<span role="status">{updateText(update, config.autoUpdate)}</span>}>
-            {update.status === 'ready' ? (
-              <button className="btn pri" onClick={onInstallUpdate}>
-                <Download />
-                重启更新
-              </button>
-            ) : update.status !== 'unsupported' ? (
-              <button className="btn" onClick={onCheckUpdate} disabled={update.status === 'checking' || update.status === 'downloading'}>
+    <>
+      <Top
+        status
+        title={ready ? `新版本 ${update.version} 可以安装` : '设置'}
+        sub={update && `当前版本 ${update.current}。${updateText(update, config.autoUpdate)}`}
+        actions={
+          ready ? (
+            <button className="btn pri big" onClick={onInstallUpdate}>
+              <Download />
+              重启更新
+            </button>
+          ) : (
+            update &&
+            update.status !== 'unsupported' && (
+              <button className="btn big" onClick={onCheckUpdate} disabled={update.status === 'checking' || update.status === 'downloading'}>
                 <RefreshCw />
                 检查更新
               </button>
-            ) : (
-              <span />
-            )}
-          </Row>
-        )}
-        <Row title="自动更新" desc="从 GitHub 下载，退出时安装。">
-          <Switch on={config.autoUpdate} label="自动更新" disabled={update?.status === 'unsupported'} onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />
-        </Row>
-      </section>
-
-      {config.ignored.length > 0 && (
-      <section className="tile setrows !gap-0">
-        <h2>不再建议的程序</h2>
-        {config.ignored.map((i) => (
-          <div key={i.key} className="setrow">
-            <span className="truncate">{i.name}</span>
-            <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`重新建议 ${i.name}`}>
-              重新建议
-            </button>
-          </div>
-        ))}
-      </section>
-      )}
-    </div>
+            )
+          )
+        }
+      />
+      <Cols
+        left={[
+          <Section key="look" title="外观">
+            <Row
+              name="主题"
+              control={
+                <div className="seg" role="radiogroup" aria-label="外观">
+                  {THEME_ORDER.map((p) => (
+                    <button key={p} role="radio" aria-checked={theme === p} onClick={() => onTheme(p)}>
+                      {THEME_ICON[p]}
+                      {THEME_LABEL[p]}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+          </Section>,
+          <Section key="update" title="更新">
+            <Row
+              name="自动更新"
+              sub="从 GitHub 下载，退出时安装"
+              control={<Switch on={config.autoUpdate} label="自动更新" disabled={update?.status === 'unsupported'} onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />}
+            />
+          </Section>
+        ]}
+        right={[
+          <Section key="guard" title="后台和清理">
+            {rows.map((r) => (
+              <Row
+                key={r.key}
+                wrap
+                name={r.title}
+                off={r.disabled}
+                sub={r.desc.replace(/。$/, '')}
+                control={<Switch on={config[r.key] && !r.disabled} label={r.title} disabled={r.disabled} onClick={() => onChange({ [r.key]: !config[r.key] })} />}
+              />
+            ))}
+          </Section>,
+          config.ignored.length > 0 && (
+            <Section key="ignored" title="不再建议的程序">
+              {config.ignored.map((i) => (
+                <Row
+                  key={i.key}
+                  name={i.name}
+                  control={
+                    <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`重新建议 ${i.name}`}>
+                      重新建议
+                    </button>
+                  }
+                />
+              ))}
+            </Section>
+          )
+        ]}
+      />
+    </>
   );
 };

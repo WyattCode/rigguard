@@ -24,16 +24,12 @@ export function useProgramIcons(paths: string[]): Map<string, string> {
   return cache;
 }
 
-export const ProgramIcon: React.FC<{ name: string; path?: string; size?: number }> = ({ name, path, size = 24 }) => {
+export const ProgramIcon: React.FC<{ name: string; path?: string }> = ({ name, path }) => {
   const src = path ? cache.get(path) : '';
   return src ? (
-    <img src={src} alt="" width={size} height={size} className="shrink-0 rounded-[5px]" draggable={false} />
+    <img src={src} alt="" className="face" draggable={false} />
   ) : (
-    <span
-      aria-hidden="true"
-      className="shrink-0 rounded-[6px] bg-sel flex items-center justify-center font-bold"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.48) }}
-    >
+    <span aria-hidden="true" className="face letter">
       {name.trim().charAt(0).toUpperCase()}
     </span>
   );

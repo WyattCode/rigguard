@@ -6,6 +6,9 @@ export interface SeenProgram {
   key: string;
   name: string;
   mb: number;
+  /** Missing in records written before 1.15. */
+  iconPath?: string;
+  about?: string;
 }
 
 export interface LastSeen {
@@ -27,7 +30,7 @@ export function readLastSeen(): LastSeen | null {
 }
 
 export function saveLastSeen(programs: SeenProgram[], headline: string): LastSeen {
-  const seen = { headline, at: new Date().toISOString(), programs: programs.map(({ key, name, mb }) => ({ key, name, mb })) };
+  const seen = { headline, at: new Date().toISOString(), programs: programs.map(({ key, name, mb, iconPath, about }) => ({ key, name, mb, iconPath, about })) };
   try {
     window.localStorage.setItem(KEY, JSON.stringify(seen));
   } catch {

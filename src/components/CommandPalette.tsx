@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, Sparkles, RefreshCw, ShieldCheck, Trash2, SlidersHorizontal, RotateCcw, FolderOpen, Power, CornerDownLeft, SunMoon, Home, LayoutGrid, Settings, LogOut } from 'lucide-react';
-import { Empty } from './ui';
+import { Search, Activity, Sparkles, RefreshCw, Trash2, SlidersHorizontal, RotateCcw, FolderOpen, Power, SunMoon, Home, Settings, LogOut } from 'lucide-react';
 
 export interface CommandEntry {
   id: string;
@@ -8,7 +7,7 @@ export interface CommandEntry {
   hint?: string;
   keywords: string;
   category: '快捷操作' | '页面跳转' | '系统';
-  icon: 'clean' | 'scan' | 'home' | 'grid' | 'shield' | 'power' | 'trash' | 'sliders' | 'rollback' | 'gear' | 'folder' | 'quit' | 'theme';
+  icon: 'clean' | 'scan' | 'home' | 'activity' | 'power' | 'trash' | 'sliders' | 'rollback' | 'gear' | 'folder' | 'quit' | 'theme';
   run: () => void;
 }
 
@@ -18,20 +17,28 @@ interface Props {
   onClose: () => void;
 }
 
+/** A name that contains the words comes before one that is only related to them; 0 means no match. */
+function rank(c: CommandEntry, q: string): number {
+  if (c.label.toLowerCase().includes(q)) return 4;
+  const words = c.keywords.toLowerCase();
+  if (words.split(' ').includes(q)) return 3;
+  if (words.includes(q)) return 2;
+  return (c.hint ?? '').toLowerCase().includes(q) ? 1 : 0;
+}
+
 export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => {
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const filtered = commands.filter((c) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      c.label.toLowerCase().includes(q) ||
-      (c.hint ?? '').toLowerCase().includes(q) ||
-      c.keywords.toLowerCase().includes(q)
-    );
-  });
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? commands
+        .map((c) => ({ c, score: rank(c, q) }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || Number(b.c.category === '页面跳转') - Number(a.c.category === '页面跳转'))
+        .map((x) => x.c)
+    : commands;
 
   useEffect(() => {
     if (open) {
@@ -57,10 +64,9 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
   const ICONS: Record<CommandEntry['icon'], React.ReactNode> = {
     clean: <Sparkles />,
     scan: <RefreshCw />,
-    shield: <ShieldCheck />,
+    activity: <Activity />,
     trash: <Trash2 />,
     home: <Home />,
-    grid: <LayoutGrid />,
     power: <Power />,
     gear: <Settings />,
     sliders: <SlidersHorizontal />,
@@ -93,31 +99,25 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
           <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索，例如：清理、撤销、深色" aria-label="搜索功能" />
           <span className="tag">Esc</span>
         </label>
-        <div className="body">
-          {filtered.length === 0 ? (
-            <Empty icon={<Search />} title="没找到相关功能" />
-          ) : (
-            filtered.map((cmd, idx) => (
-              <button
-                key={cmd.id}
-                ref={idx === activeIdx ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
-                onMouseEnter={() => setActiveIdx(idx)}
-                onClick={() => {
-                  onClose();
-                  cmd.run();
-                }}
-                className={`cmd${idx === activeIdx ? " first" : ""}`}
-              >
-                <span className={idx === activeIdx ? "acct" : "mut"}>{ICONS[cmd.icon]}</span>
-                <span className="grow">
-                  <b className="block truncate">{cmd.label}</b>
-                  {cmd.hint && <span className="block sm mut truncate">{cmd.hint}</span>}
-                </span>
-                <span className="sm mut">{cmd.category}</span>
-                {idx === activeIdx && <CornerDownLeft className="acct" />}
-              </button>
-            ))
-          )}
+        <div className="cmds">
+          {filtered.length === 0 && <p className="none">没找到相关功能</p>}
+          {filtered.map((cmd, idx) => (
+            <button
+              key={cmd.id}
+              ref={idx === activeIdx ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+              onMouseEnter={() => setActiveIdx(idx)}
+              onClick={() => {
+                onClose();
+                cmd.run();
+              }}
+              className={`cmd${idx === activeIdx ? ' first' : ''}`}
+            >
+              {ICONS[cmd.icon]}
+              <b>{cmd.label}</b>
+              <span className="cut">{cmd.hint}</span>
+              <em>{idx === activeIdx ? '回车打开' : cmd.category}</em>
+            </button>
+          ))}
         </div>
       </div>
     </div>
