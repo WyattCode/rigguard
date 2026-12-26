@@ -4,10 +4,11 @@ import type { BootEffect, ExecStep, MemoryRow, SnapshotRecord, SystemScanReport 
 import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, wantedOn, type Advice, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
 import type { LastSeen, SeenProgram } from '../lib/lastSeen';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
-import { ifItStops } from '../lib/text';
+import { aboutWhen, ifItStops, type Stop } from '../lib/text';
 import { turnedOff } from '../lib/turnedOff';
+import { toTune } from './TuningPage';
 import { Head, Reading, uptimeText, useQuickFacts } from '../components/Head';
-import { Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
+import { Row, Section, SMALL_MB, StateIcon, Tick, fmtMb, memBar } from '../components/ui';
 
 /** What was done, kept so the result screen can compare and undo. */
 export interface Run {
@@ -79,10 +80,12 @@ const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: strin
   const holding = programs.filter((p) => p.mb >= 1);
   // No room for even two rows: something else on the page matters more.
   if (max < 2) return null;
-  const shown = holding.slice(0, max);
+  const shown = holding.filter((p) => p.mb >= SMALL_MB).slice(0, max);
   const small = holding.length - shown.length;
+  // On a small window the list is cut short, and what is left out need not be small.
+  const low = holding.filter((p) => p.mb >= SMALL_MB).length === shown.length ? '占用较低' : '';
   const still = programs.length - holding.length;
-  const rest = [small > 0 && `另有 ${small} 个占用较低`, still > 0 && `${small > 0 ? '' : '另有 '}${still} 个${seen ? '当时' : ''}未占用内存`].filter(Boolean).join('，');
+  const rest = [small > 0 && `${shown.length > 0 ? '另有 ' : ''}${small} 个${low}`, still > 0 && `${small > 0 || shown.length === 0 ? '' : '另有 '}${still} 个${seen ? '当时' : ''}未占用内存`].filter(Boolean).join('，');
   const foot = [rest && `${rest}。`, note].filter(Boolean).join('');
   return (
     <Section
@@ -96,7 +99,7 @@ const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: strin
       after={foot && <p className="foot">{foot}</p>}
     >
       {shown.map((p) => (
-        <Row key={p.key} name={p.name} sub={p.about && ifItStops(p.about)} bar={p.mb / shown[0].mb} value={fmtMb(p.mb)} />
+        <Row key={p.key} name={p.name} sub={p.about && ifItStops(p.about, '关闭自启后')} bar={memBar(p.mb, shown[0].mb)} value={fmtMb(p.mb)} />
       ))}
     </Section>
   );
@@ -126,7 +129,7 @@ const Holding: React.FC<{ rows: MemoryRow[]; max: number }> = ({ rows, max }) =>
   return (
     <Section title="内存占用最高的程序">
       {list.map((r) => (
-        <Row key={r.name} name={r.label} bar={r.memMb / list[0].memMb} value={fmtMb(r.memMb)} />
+        <Row key={r.name} name={r.label} bar={memBar(r.memMb, list[0].memMb)} value={fmtMb(r.memMb)} />
       ))}
     </Section>
   );
@@ -210,6 +213,7 @@ const memLabel = (p: PlanProgram) => (p.memMb >= 1 ? fmtMb(p.memMb) : p.running 
 const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick: Props['onTick']; onIgnore: Props['onIgnore'] }> = ({ group, max, choices, onTick, onIgnore }) => {
   const ticked = group.programs.filter((p) => isTicked(p, choices));
   const { title, note } = GROUP_TEXT[group.kind];
+  const stop: Stop = group.kind === 'startup' ? '关闭自启后' : '禁用后';
   // The group box never ticks an optional program: those are chosen one by one, by name.
   const sure = group.programs.filter((p) => !p.optional);
   return (
@@ -236,12 +240,12 @@ const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick:
             name={p.name}
             off={!on}
             tick={<Tick state={on} label={`勾选 ${p.name}`} onClick={() => onTick([p], !on)} />}
-            sub={reason ?? (p.about ? ifItStops(p.about) : p.note)}
+            sub={reason ?? (p.about ? ifItStops(p.about, stop) : p.note)}
             warn={Boolean(p.heavy) || group.kind === 'runaway'}
-            bar={p.memMb / max}
+            bar={memBar(p.memMb, max)}
             value={memLabel(p)}
           >
-            <p>{p.about ?? UNKNOWN_PROGRAM}</p>
+            <p>{p.about ? aboutWhen(p.about, stop) : UNKNOWN_PROGRAM}</p>
             {p.actions[0] && <p>{p.actions[0].impactNote}</p>}
             <button className="btn" onClick={() => onIgnore(p)} aria-label={`不再建议 ${p.name}`}>
               不再建议
@@ -301,20 +305,19 @@ function noteRows(d: Diagnosis, report: SystemScanReport, { snapshots, prefs, on
 }
 
 /** The check reads these settings too, so what it found is said here and not only on their own page. */
-const tuneRow = (report: SystemScanReport, onOpen: Props['onOpen']) => {
-  const open = report.tunings.filter((t) => !t.isOptimized).length;
+const Tunable: React.FC<{ report: SystemScanReport; onOpen: Props['onOpen'] }> = ({ report, onOpen }) => {
+  const open = toTune(report.tunings);
+  if (open.length === 0) return null;
   return (
-    open > 0 && (
-      <Row
-        key="tuning"
-        name={`${open} 项性能设置可优化`}
-        control={
-          <button className="btn" onClick={() => onOpen('tuning')}>
-            查看
-          </button>
-        }
-      />
-    )
+    <Section
+      title="性能设置"
+      note={`${open.length} 项建议调整：${open.map((t) => t.name).join('、')}`}
+      right={
+        <button className="btn" onClick={() => onOpen('tuning')} aria-label="查看性能设置">
+          查看
+        </button>
+      }
+    />
   );
 };
 
@@ -333,6 +336,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const boot = bootPrograms(report);
   const any = plan.actions.length > 0;
   const max = Math.max(1, ...listed.map((p) => p.memMb));
+  const tunable = d.cause !== 'disk' && <Tunable report={report} onOpen={onOpen} />;
   const fewer = plan.startAfter < d.startCount ? `处理后开机启动 ${d.startCount} → ${plan.startAfter} 个。` : '';
 
   return (
@@ -368,7 +372,8 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
       {d.groups.map((g) => (
         <Group key={g.kind} group={g} max={max} choices={choices} onTick={onTick} onIgnore={onIgnore} />
       ))}
-      {notes([...noteRows(d, report, props), d.cause !== 'disk' && tuneRow(report, onOpen)].filter(Boolean))}
+      {notes(noteRows(d, report, props))}
+      {tunable}
     </>
   );
 };
@@ -380,7 +385,7 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const d = diagnose(report, prefs);
   const boot = bootPrograms(report);
   const extra = noteRows(d, report, props);
-  const ignored = d.hiddenRunaway > 0 ? `有 ${d.hiddenRunaway} 个占用异常的程序已忽略。` : undefined;
+  const ignored = d.hiddenRunaway > 0 ? `${d.hiddenRunaway} 个占用过高的程序已设为“不再建议”。` : undefined;
   const room = useRoom();
   return (
     <>
@@ -394,19 +399,17 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
           </button>
         }
       />
+      <Tunable report={report} onOpen={onOpen} />
       {boot.length > 0 && <BootList max={room} programs={boot} note={ignored} onOpen={onOpen} />}
-      <Section title="进一步排查">
-        <Row
-          name="查看当前资源占用"
-          sub="按内存、处理器和磁盘占用排序"
-          control={
-            <button className="btn" onClick={() => onOpen('services')}>
-              占用排行
-            </button>
-          }
-        />
-        {tuneRow(report, onOpen)}
-      </Section>
+      <Section
+        title="占用排行"
+        note="按内存、处理器和磁盘占用排序"
+        right={
+          <button className="btn" onClick={() => onOpen('services')} aria-label="查看占用排行">
+            查看
+          </button>
+        }
+      />
       {notes(extra)}
     </>
   );
@@ -532,7 +535,7 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
       {done.length > 0 && (
         <Section title={`处理成功 ${done.length} 项`} note="右侧为处理前的内存占用" right={undo}>
           {done.map(({ program: p, what }) => (
-            <Row key={p.id} name={p.name} sub={what} icon={<span className="ico done"><Check aria-hidden="true" /></span>} bar={p.memMb / max} value={memLabel(p)} />
+            <Row key={p.id} name={p.name} sub={what} icon={<span className="ico done"><Check aria-hidden="true" /></span>} bar={memBar(p.memMb, max)} value={memLabel(p)} />
           ))}
         </Section>
       )}

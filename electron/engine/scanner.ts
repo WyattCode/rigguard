@@ -612,34 +612,35 @@ Write-Output "===JSON_END==="
     {
       id: 'pcie_aspm',
       name: 'PCIe 省电 (ASPM)',
-      description: '关闭后，显卡、固态硬盘和网卡空闲时不降速，减少唤醒延迟',
+      description: '关闭后减少显卡、固态硬盘和网卡的唤醒延迟，待机功耗增加约 2–5 W',
       currentValueLabel:
         hardware.pcieAspmAc === 0 ? '已关闭' : hardware.pcieAspmAc === 1 ? '中等省电' : '最大省电',
       isOptimized: hardware.pcieAspmAc === 0,
       locked: false,
-      sideEffect: '待机功耗增加约 2–5 W。',
+      sideEffect: '空闲时不降速，待机功耗增加约 2–5 W。',
       rollbackHint: '可在“更改记录”中恢复为中等省电。',
       targetValue: 0
     },
     {
       id: 'usb_suspend',
       name: 'USB 选择性暂停',
-      description: '关闭后，USB 设备空闲时不断电，减少无线鼠标、耳机和麦克风的唤醒延迟',
+      description: '关闭后减少无线鼠标、耳机和麦克风的唤醒延迟，功耗基本不变',
       currentValueLabel: hardware.usbSuspendAc === 0 ? '已关闭' : '已开启',
       isOptimized: hardware.usbSuspendAc === 0,
       locked: false,
-      sideEffect: '功耗基本不变。',
+      sideEffect: 'USB 设备空闲时不断电，功耗基本不变。',
       rollbackHint: '可在“更改记录”中恢复为开启。',
       targetValue: 0
     },
     {
       id: 'fast_startup',
       name: 'Windows 快速启动',
-      description: '关闭后，每次关机均为完整关机，开机时重新加载系统和驱动',
+      description: '关闭后每次关机均为完整关机，开机时间增加约 1–2 秒',
       currentValueLabel: hardware.fastStartup === 0 ? '已关闭' : '已开启',
       isOptimized: hardware.fastStartup === 0,
+      optional: true,
       locked: false,
-      sideEffect: '开机时间增加约 1–2 秒，不影响睡眠和休眠。',
+      sideEffect: '开机时重新加载系统和驱动，时间增加约 1–2 秒，不影响睡眠和休眠。',
       rollbackHint: '可在“更改记录”中恢复为开启。',
       targetValue: 0
     },

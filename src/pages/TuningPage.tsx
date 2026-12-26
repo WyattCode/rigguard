@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { ActionItem, SystemScanReport, TuningItem } from '../../electron/engine/types';
 import { Head } from '../components/Head';
 import { QueueButton, Row, Section } from '../components/ui';
@@ -22,6 +22,9 @@ function actionFor(t: TuningItem): ActionItem {
   };
 }
 
+/** Recommended and not done yet; the home page counts them the same way. */
+export const toTune = (list: TuningItem[]) => list.filter((t) => !t.isOptimized && !t.optional);
+
 /** Settings some speed-up tools change. iGuard leaves them alone, and says why. */
 const UNTOUCHED: [string, string][] = [
   ['SysMain', 'Windows 预加载服务，关闭后常用程序启动变慢'],
@@ -31,49 +34,57 @@ const UNTOUCHED: [string, string][] = [
 ];
 
 export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleAction }) => {
+  const [showUntouched, setShowUntouched] = useState(false);
   if (!report) return null;
-  const list = report.tunings;
-  const open = list.filter((t) => !t.isOptimized).length;
+  const open = toTune(report.tunings);
+  const others = report.tunings.filter((t) => !open.includes(t));
+
+  const row = (t: TuningItem) => {
+    const action = actionFor(t);
+    const queued = selectedActions.has(action.id);
+    // The Windows feature is what is named, so the button says what happens to it; a switch read as "off" while it was on.
+    const verb = t.isOptimized ? '恢复' : t.id === 'x3d_balanced_lock' ? '切换到平衡' : '关闭';
+    return (
+      <Row
+        key={t.id}
+        name={t.name}
+        sub={queued ? `将${verb}，待应用` : t.description}
+        warn={queued}
+        value={t.isOptimized ? <small>{t.currentValueLabel}</small> : t.currentValueLabel}
+        control={
+          t.locked ? (
+            <span className="lk">无需调整</span>
+          ) : (
+            <QueueButton queued={queued} idle={verb} undo="取消" label={`${queued ? '取消' : ''}${verb} ${t.name}`} onClick={() => onToggleAction(action)} />
+          )
+        }
+      >
+        {!t.locked && (
+          <>
+            <p>影响：{t.sideEffect}</p>
+            <p>撤销：{t.rollbackHint}</p>
+          </>
+        )}
+      </Row>
+    );
+  };
 
   return (
     <>
-      <Head
-        title="性能优化"
-        sub={open > 0 ? `${open} 项建议调整。` : '所有项目均已优化。'}
-      />
-          <Section title="省电和休眠">
-            {list.map((t) => {
-              const action = actionFor(t);
-              const queued = selectedActions.has(action.id);
-              // The Windows feature is what is named, so the button says what happens to it; a switch read as "off" while it was on.
-              const verb = t.isOptimized ? '恢复' : t.id === 'x3d_balanced_lock' ? '切换到平衡' : '关闭';
-              return (
-                <Row
-                  key={t.id}
-                  name={t.name}
-                  sub={queued ? `将${verb}，待应用` : t.description}
-                  warn={queued}
-                  value={t.isOptimized ? <small>{t.currentValueLabel}</small> : t.currentValueLabel}
-                  control={
-                    t.locked ? (
-                      <span className="lk">受保护</span>
-                    ) : (
-                      <QueueButton queued={queued} idle={verb} undo="取消" label={`${queued ? '取消' : ''}${verb} ${t.name}`} onClick={() => onToggleAction(action)} />
-                    )
-                  }
-                >
-                  <p>{t.description}。</p>
-                  {!t.locked && <p>影响：{t.sideEffect}</p>}
-                  {!t.locked && <p>撤销：{t.rollbackHint}</p>}
-                </Row>
-              );
-            })}
-          </Section>
-          <Section title="不会更改的设置" note="部分优化工具会关闭这些项目">
-            {UNTOUCHED.map(([n, why]) => (
-              <Row key={n} wrap name={n} sub={why} />
-            ))}
-          </Section>
+      <Head title="性能优化" sub={open.length > 0 ? `${open.length} 项建议调整。` : '没有建议调整的项目。'} />
+      {open.length > 0 && <Section title="建议调整的设置">{open.map(row)}</Section>}
+      {others.length > 0 && <Section title={open.length > 0 ? '其他设置' : '电源和启动设置'}>{others.map(row)}</Section>}
+      <Section
+        title="不会更改的设置"
+        note={`${UNTOUCHED.length} 项，部分优化工具会关闭这些项目`}
+        right={
+          <button className="btn" onClick={() => setShowUntouched((v) => !v)} aria-expanded={showUntouched}>
+            {showUntouched ? '收起' : '展开'}
+          </button>
+        }
+      >
+        {showUntouched ? UNTOUCHED.map(([n, why]) => <Row key={n} wrap name={n} sub={why} />) : undefined}
+      </Section>
     </>
   );
 };

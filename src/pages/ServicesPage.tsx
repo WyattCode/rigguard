@@ -4,11 +4,11 @@ import type { ActionItem, AnomalyItem, BackgroundApp, FocusState, SealedTargetSt
 import { anomalyToAction, blockToAction } from '../lib/actions';
 import { ownerOf } from '../lib/diagnose';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
-import { leftAlone, shouldKeep, type Prefs } from '../lib/diagnose';
-import { ifItStops } from '../lib/text';
+import { ignoredKeys, leftAlone, shouldKeep, type Prefs } from '../lib/diagnose';
+import { aboutWhen, ifItStops } from '../lib/text';
 import { ProcessRanking } from '../components/ProcessRanking';
 import { Head } from '../components/Head';
-import { QueueButton, Row, Section, fmtMb } from '../components/ui';
+import { QueueButton, Row, Section, fmtMb, memBar } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -16,6 +16,8 @@ interface Props {
   prefs: Prefs;
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
+  /** Suggest a program again; it may be on the list under several keys. */
+  onUnignore: (keys: string[], name: string) => void;
   onUpdateWhitelist: (nextList: string[]) => void;
   focus: FocusState;
   onFocusStart: () => void;
@@ -23,7 +25,7 @@ interface Props {
   onUpdateFocusList: (nextList: string[]) => void;
 }
 
-export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedActions, onToggleAction, onUpdateWhitelist, focus, onFocusStart, onFocusStop, onUpdateFocusList }) => {
+export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedActions, onToggleAction, onUnignore, onUpdateWhitelist, focus, onFocusStart, onFocusStop, onUpdateFocusList }) => {
   const [newWhite, setNewWhite] = useState('');
   const [showClean, setShowClean] = useState(false);
   const [showIdle, setShowIdle] = useState(false);
@@ -67,20 +69,25 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
       <Row
         key={a.key}
         name={a.label}
-        sub={queued ? '将禁用，待应用' : isApp ? a.caution || (about ? ifItStops(about) : a.publisher !== a.label && a.publisher) : (a.brief ?? a.sideEffect.replace(/。$/, ''))}
+        sub={queued ? '将禁用，待应用' : isApp ? a.caution || (about ? ifItStops(about, '禁用后') : a.publisher !== a.label && a.publisher) : (a.brief ?? a.sideEffect.replace(/。$/, ''))}
         warn={queued || Boolean(isApp && a.caution)}
         queued={queued}
-        bar={a.memMb / biggest}
+        bar={memBar(a.memMb, biggest)}
         value={a.memMb >= 1 ? fmtMb(a.memMb) : <small>{a.runningCount ? '< 1 MB' : '未运行'}</small>}
         control={queueButton(action, '禁用', a.label)}
       >
-        <p>{isApp ? about || UNKNOWN_PROGRAM : a.sideEffect}</p>
+        <p>{isApp ? (about ? aboutWhen(about, '禁用后') : UNKNOWN_PROGRAM) : a.sideEffect}</p>
         {isApp && a.caution && <p className="warnt">{a.caution}</p>}
         {isApp && a.publisher && a.publisher !== a.label && <p className="mut">发布者：{a.publisher}</p>}
         <p className="mut">
           {a.runningCount ? `正在运行 ${a.runningCount} 个进程` : '当前未运行'}
           {ways ? `，通过 ${ways}启动` : ''}。
         </p>
+        {asked(a) && (
+          <button className="btn" onClick={() => onUnignore(ignoredKeys(report, prefs, keyFor(a)), a.label)} aria-label={`恢复对 ${a.label} 的建议`}>
+            恢复建议
+          </button>
+        )}
       </Row>
     );
   };
@@ -135,7 +142,8 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
   // Same rule as the startup page and the home page's suggestions.
   const stay = (a: BackgroundApp) => Boolean(a.caution) || shouldKeep(a.label, a.publisher, a.folder, ...a.processNames, ...a.serviceNames);
   const alone = leftAlone(report, prefs);
-  const asked = (a: BackgroundApp | SealedTargetStatus) => alone.has('folder' in a ? a.folder.toLowerCase() : `builtin:${a.key}`);
+  const keyFor = (a: BackgroundApp | SealedTargetStatus) => ('folder' in a ? a.folder.toLowerCase() : `builtin:${a.key}`);
+  const asked = (a: BackgroundApp | SealedTargetStatus) => alone.has(keyFor(a));
   const offered = [...openTargets, ...report.apps.filter((a) => !stay(a))].sort((a, b) => b.memMb - a.memMb);
   const candidates = offered.filter((a) => !asked(a));
   // "Don't suggest this again" holds here too.
@@ -146,7 +154,14 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
   const idle = candidates.filter((a) => !a.runningCount && !selectedActions.has(blockToAction(a).id));
   // One scale for the whole page, or 36 MB in one card is drawn as long as 900 MB in the next.
   const biggest = Math.max(1, ...[...candidates, ...mine, ...betterShown, ...(live?.processes ?? report.processes)].map((a) => a.memMb));
+  // With nothing of it running, that card is one line and the ranking comes first. What is on the to-do list does
+  // not count, or a click would move the page.
+  const active = candidates.some((a) => a.runningCount > 0);
   const shown = showIdle ? candidates : candidates.filter((a) => !idle.includes(a));
+
+  const ranking = (
+    <ProcessRanking processes={report.processes} biggest={biggest} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />
+  );
 
   return (
     <>
@@ -178,21 +193,22 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
               })}
             </Section>
           )}
+      {!active && ranking}
       <Section
             title="可禁用的程序"
-            note="禁用后不再自动运行"
+            note={active ? '禁用后不再自动运行' : candidates.length > 0 ? `${candidates.length} 个，均未运行` : '当前没有可禁用的程序'}
             right={
               idle.length > 0 && (
                 <button className="btn" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
-                  {showIdle ? '收起' : `显示 ${idle.length} 个未运行`}
+                  {showIdle ? '收起' : active ? `显示 ${idle.length} 个未运行` : '展开'}
                 </button>
               )
             }
           >
-            {shown.length > 0 ? shown.map(candidate) : <Row name={candidates.length > 0 ? '当前没有程序在后台运行' : '没有可禁用的程序'} />}
+            {shown.length > 0 ? shown.map(candidate) : undefined}
           </Section>
       {mine.length > 0 && (
-        <Section title="已保留的程序" note={`${mine.length} 个，体检不再建议禁用`}>
+        <Section title="不再建议的程序" note={`${mine.length} 个，体检时不提示`}>
           {mine.map(candidate)}
         </Section>
       )}
@@ -209,7 +225,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
           {betterShown.length > 0 ? betterShown.map(candidate) : undefined}
         </Section>
       )}
-      <ProcessRanking processes={report.processes} biggest={biggest} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />
+      {active && ranking}
       {blocked.length > 0 && (
             <Section
               title="已禁用的程序"

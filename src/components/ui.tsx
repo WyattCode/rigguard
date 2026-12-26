@@ -7,6 +7,10 @@ import { Check, ChevronDown, CircleCheck, CircleDashed, LoaderCircle, Minus } fr
 /** From 1000 on in GB: four figures of MB are harder to read, and do not fit the memory bar. */
 export const fmtMb = (mb: number) => (mb >= 999.5 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 
+/** Less than this has no bar, which would only be a dot; the home page leaves it out of its list. */
+export const SMALL_MB = 10;
+export const memBar = (mb: number, max: number) => (mb < SMALL_MB ? 0 : mb / max);
+
 /** True from the moment queued changes are made until the new check is in: what is on screen is still the old check. */
 export const Settling = createContext(false);
 

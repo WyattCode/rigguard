@@ -416,17 +416,19 @@ export default function App() {
       const next = await window.iguard.keepPrograms([keyOf(entry.backOn)], true);
       setConfig(next);
       setPrefs(prefsOf(next));
-      showToast('success', `已保留“${entry.name}”的开机启动，不再提示`);
+      showToast('success', `“${entry.name}”将保持开机启动，不再提示`);
     } catch (e) {
       showToast('error', `保存失败：${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
-  const ignore = async (key: string, name: string, on: boolean) => {
+  const ignore = async (keys: string[], name: string, on: boolean) => {
     try {
-      const next = await window.iguard.ignoreProgram(key, name, on);
-      setConfig(next);
-      setPrefs((prev) => ({ ...prev, ignored: new Set(next.ignored.map((i) => i.key)) }));
+      for (const key of keys) {
+        const next = await window.iguard.ignoreProgram(key, name, on);
+        setConfig(next);
+        setPrefs((prev) => ({ ...prev, ignored: new Set(next.ignored.map((i) => i.key)) }));
+      }
       showToast('success', on ? `体检将不再建议“${name}”，可在设置中恢复` : `已恢复对“${name}”的建议`);
     } catch (e) {
       showToast('error', `保存失败：${e instanceof Error ? e.message : String(e)}`);
@@ -580,6 +582,8 @@ export default function App() {
   const resident = Boolean(config?.guardEnabled) || focus.active;
   // The full bar is the home page's; elsewhere one line leaves the room to the list.
   const slim = page !== 'overview';
+  // Pages that have nothing to do with memory go without it.
+  const barred = page === 'overview' || page === 'startup' || page === 'services';
   const showQueue = (inTools || page === 'rollback') && actionList.length > 0;
 
   // What the memory bar marks as going or possible depends on what this page lets the person choose.
@@ -643,7 +647,7 @@ export default function App() {
             </button>
           </div>
         </div>
-        {page === 'clean' ? <JunkStrip /> : <Strip title="内存" slim={slim} note={facts ? `${slim ? slimNote : ''}共 ${Math.round(facts.totalRamGb)} GB` : ''} slices={slices} />}
+        {page === 'clean' ? <JunkStrip /> : barred && <Strip title="内存" slim={slim} note={facts ? `${slim ? slimNote : ''}共 ${Math.round(facts.totalRamGb)} GB` : ''} slices={slices} />}
       </header>
 
       <Settling.Provider value={settling}>
@@ -664,7 +668,7 @@ export default function App() {
             choices={choices}
             prefs={prefs}
             onTick={tick}
-            onIgnore={(p) => ignore(p.programKey, p.name, true)}
+            onIgnore={(p) => ignore([p.programKey], p.name, true)}
             onCheck={startCheck}
             onCancel={finishRun}
             onExecute={executePlan}
@@ -674,7 +678,7 @@ export default function App() {
             onOpen={setPage}
           />
         )}
-        {page === 'startup' && <StartupPage report={report} prefs={prefs} selectedActions={selectedActions} onToggleAction={handleToggleAction} onOpen={setPage} />}
+        {page === 'startup' && <StartupPage report={report} prefs={prefs} selectedActions={selectedActions} onToggleAction={handleToggleAction} onUnignore={(keys, name) => ignore(keys, name, false)} onOpen={setPage} />}
         {page === 'settings' && (
           <SettingsPage
             config={config}
@@ -684,7 +688,7 @@ export default function App() {
             update={update}
             onCheckUpdate={() => window.iguard.updateCheck()}
             onInstallUpdate={installUpdate}
-            onUnignore={(key, name) => ignore(key, name, false)}
+            onUnignore={(key, name) => ignore([key], name, false)}
           />
         )}
         {page === 'services' && (
@@ -692,6 +696,7 @@ export default function App() {
             report={report}
             config={config}
             prefs={prefs}
+            onUnignore={(keys, name) => ignore(keys, name, false)}
             selectedActions={selectedActions}
             onToggleAction={handleToggleAction}
             onUpdateWhitelist={handleUpdateWhitelist}

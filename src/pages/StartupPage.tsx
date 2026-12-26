@@ -3,17 +3,19 @@ import { Search } from 'lucide-react';
 import type { ActionItem, StartupItem, SystemScanReport } from '../../electron/engine/types';
 import { startupToAction, STARTUP_SOURCE_LABEL } from '../lib/actions';
 import { UNKNOWN_PROGRAM, type PageId } from '../lib/labels';
-import { bootPrograms, leftAlone, type Prefs } from '../lib/diagnose';
+import { bootPrograms, ignoredKeys, leftAlone, type Prefs } from '../lib/diagnose';
 import { isFixed, startSections, type StartRow } from '../lib/startupGroups';
-import { ifItStops } from '../lib/text';
+import { aboutWhen, ifItStops } from '../lib/text';
 import { Head } from '../components/Head';
-import { Row, Section, Settling, Switch, fmtMb } from '../components/ui';
+import { Row, Section, Settling, Switch, memBar, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
   prefs: Prefs;
   selectedActions: Map<string, ActionItem>;
   onToggleAction: (action: ActionItem) => void;
+  /** Suggest a program again; it may be on the list under several keys. */
+  onUnignore: (keys: string[], name: string) => void;
   onOpen: (page: PageId) => void;
 }
 
@@ -21,7 +23,7 @@ interface Props {
 const programPath = (cmd: string) => (cmd.match(/^"([^"]+)"/)?.[1] ?? cmd.match(/^.*?\.exe\b/i)?.[0] ?? cmd).replace(/(?<!^)\\{2,}/g, '\\');
 const entryName = (i: StartupItem) => i.name.slice(i.name.lastIndexOf('\\') + 1) || i.label;
 
-export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, onToggleAction, onOpen }) => {
+export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, onToggleAction, onUnignore, onOpen }) => {
   const [query, setQuery] = useState('');
   const [showServices, setShowServices] = useState(false);
   if (!report) return null;
@@ -32,9 +34,9 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
   const settling = useContext(Settling);
   const q = query.trim().toLowerCase();
   const hit = (r: StartRow) => !q || [r.name, r.publisher, ...r.items.flatMap((i) => [i.label, i.name, i.command])].join(' ').toLowerCase().includes(q);
-  const [can, mine, keep, services, off] = [sections.can, sections.mine, sections.keep, sections.services, sections.off].map((l) => l.filter(hit));
+  const [can, mine, keep, fixed, services, off] = [sections.can, sections.mine, sections.keep, sections.fixed, sections.services, sections.off].map((l) => l.filter(hit));
   // What no longer starts by itself has no bar: open now or not, it says nothing about startup, and it would shrink the others.
-  const biggest = Math.max(1, ...can.concat(mine, keep, showServices || q ? services : []).map((r) => r.mb));
+  const biggest = Math.max(1, ...can.concat(mine, keep, fixed, showServices || q ? services : []).map((r) => r.mb));
   const serviceMb = services.reduce((a, r) => a + r.mb, 0);
 
   // Counted the same way as the home page: programs, with services left out.
@@ -61,13 +63,13 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
         name={r.name}
         off={!r.locked && !on}
         queued={pending > 0}
-        sub={change || (r.leftover ? listed ? '已关闭，但仍在后台运行，展开可处理' : '已关闭，但仍在后台运行' : r.about ? ifItStops(r.about) : r.locked ? '' : r.caution || r.publisher)}
+        sub={change || (r.leftover ? listed ? '已关闭，但仍在后台运行，展开可处理' : '已关闭，但仍在后台运行' : r.about ? ifItStops(r.about, '关闭自启后') : r.locked ? '' : r.caution || r.publisher)}
         warn={warn}
-        bar={sections.off.includes(r) ? 0 : r.mb / biggest}
+        bar={sections.off.includes(r) ? 0 : memBar(r.mb, biggest)}
         value={r.mb >= 1 ? fmtMb(r.mb) : r.running || r.runningUnknown ? '' : <small>未运行</small>}
         control={r.locked ? <span className="lk">受保护</span> : <Switch on={on} disabled={settling} label={`${r.name} 开机启动`} onClick={() => flip(r, !on)} />}
       >
-        <p>{r.about ?? UNKNOWN_PROGRAM}</p>
+        <p>{r.about ? aboutWhen(r.about, '关闭自启后') : UNKNOWN_PROGRAM}</p>
         {r.caution && !r.about && <p className="warnt">{r.caution}</p>}
         <ul>
           {r.items.map((i) => (
@@ -98,6 +100,11 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
             在后台程序中处理
           </button>
         )}
+        {sections.mine.includes(r) && (
+          <button className="btn" onClick={() => onUnignore(ignoredKeys(report, prefs, r.key), r.name)} aria-label={`恢复对 ${r.name} 的建议`}>
+            恢复建议
+          </button>
+        )}
       </Row>
     );
   };
@@ -124,7 +131,7 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
     );
 
   const servicesOpen = showServices || Boolean(q);
-  const found = can.length + mine.length + keep.length + services.length + off.length;
+  const found = can.length + mine.length + keep.length + fixed.length + services.length + off.length;
   return (
     <>
       <Head
@@ -145,8 +152,9 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
       />
       {q && found === 0 && <p className="none">未找到“{query}”</p>}
       {section('可关闭的程序', `${can.length} 个，关闭后可手动打开`, can)}
-      {section('已保留的程序', `${mine.length} 个，体检不再建议关闭`, mine)}
+      {section('不再建议的程序', `${mine.length} 个，体检时不提示`, mine)}
       {section('建议保留的程序', `${keep.length} 个，关闭可能影响使用`, keep)}
+      {section('受保护的程序', `${fixed.length} 个，不可关闭`, fixed)}
       {section('已关闭的程序', `${off.length} 个，包括在其他位置关闭的`, off)}
       {services.length > 0 && (
         <Section

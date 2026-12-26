@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import type { ActionItem, LiveSample, ProcessRow } from '../../electron/engine/types';
 import { liveVerdict } from '../lib/liveVerdict';
 import { killToAction } from '../lib/actions';
-import { QueueButton, Row, Section, fmtMb } from './ui';
+import { QueueButton, Row, Section, fmtMb, memBar } from './ui';
 
 interface Props {
   processes: ProcessRow[];
@@ -99,7 +99,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
             sub={queued ? '将结束，待应用' : [`${p.count} 个进程`, inFocus && '专注时暂停'].filter(Boolean).join('，')}
             warn={queued}
             queued={queued}
-            bar={p[by] / max}
+            bar={by === 'memMb' ? memBar(p.memMb, max) : p[by] / max}
             value={show(p, by)}
             control={
               fixed ? (

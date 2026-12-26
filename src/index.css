@@ -341,12 +341,18 @@ svg.lucide {
   justify-content: space-between;
   flex-basis: 0;
   min-width: 108px;
+  /* Wide enough for its whole name, unless that is a very long one. */
+  min-width: calc-size(max-content, min(max(size, var(--sgmin)), var(--sgmax)));
   padding: 11px 13px 9px;
   border-radius: 10px;
   background: var(--other);
   color: var(--onuse);
   overflow: hidden;
   transition: flex-grow 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.strip {
+  --sgmin: 108px;
+  --sgmax: 180px;
 }
 .sg b {
   font-size: 13.5px;
@@ -371,6 +377,11 @@ svg.lucide {
 .sg.free {
   background: var(--card);
   color: var(--onfree);
+}
+
+/* Without the bar, what scrolls by would touch the logo. */
+.top:not(:has(.strip)) {
+  padding-bottom: 12px;
 }
 
 /* In the title bar, above everything that changes height, so the tabs stay where they are on every page. */
@@ -410,6 +421,9 @@ svg.lucide {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+.top:not(:has(.strip)) + .view {
+  padding-top: 12px;
 }
 .head {
   display: flex;
@@ -562,7 +576,17 @@ svg.lucide {
 }
 /* What does not fit beside the name goes under it instead of being cut short. */
 .r.b .nm {
-  flex: 0 0 min(42%, 440px);
+  flex: 0 0 calc(min(38cqw, 440px) - var(--lead, 0px));
+}
+/* Measured from the card, less what stands in front of the name: the bars start at one place on every page. */
+.s > ul {
+  container-type: inline-size;
+}
+.r:has(> .tick) {
+  --lead: 34px;
+}
+.r:has(> .ico) {
+  --lead: 38px;
 }
 /* Nothing to draw: the text may use the bar's room. */
 .r.b.nobar .nm {
@@ -1181,7 +1205,8 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
     display: none;
   }
   .strip:not(.slim) .sg {
-    min-width: 96px;
+    --sgmin: 96px;
+    --sgmax: 140px;
     padding: 8px 11px 6px;
   }
   .sg span {

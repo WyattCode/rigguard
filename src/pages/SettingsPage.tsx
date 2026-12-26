@@ -113,8 +113,8 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
                   key={i.key}
                   name={i.name}
                   control={
-                    <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`移除 ${i.name}`}>
-                      移除
+                    <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`恢复对 ${i.name} 的建议`}>
+                      恢复建议
                     </button>
                   }
                 />

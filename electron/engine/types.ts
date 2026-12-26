@@ -103,6 +103,8 @@ export interface TuningItem {
   description: string;
   currentValueLabel: string;
   isOptimized: boolean;
+  /** Has a cost the user would notice, so it is offered but not recommended. */
+  optional?: boolean;
   locked: boolean;
   sideEffect: string;
   rollbackHint: string;

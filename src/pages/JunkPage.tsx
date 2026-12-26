@@ -106,8 +106,9 @@ export function junkChanged() {
 const ordered = (items: JunkItem[]) => [...items].sort((a, b) => b.sizeMb - a.sizeMb || Number(a.unknown ?? false) - Number(b.unknown ?? false));
 
 const total = (items: { sizeMb: number }[]) => items.reduce((a, i) => a + i.sizeMb, 0);
-const figure = (mb: number) => (mb < 1 ? '不到 1 MB' : fmtMb(mb));
-const size = (i: JunkItem) => (i.unknown ? '大小未知' : `${i.partial ? '至少 ' : ''}${figure(i.sizeMb)}`);
+const figure = (mb: number) => (mb < 1 ? '< 1 MB' : fmtMb(mb));
+// Only partly measured and next to nothing so far: there is no figure to give.
+const size = (i: JunkItem) => (i.unknown || (i.partial && i.sizeMb < 1) ? '大小未知' : `${i.partial ? '至少 ' : ''}${figure(i.sizeMb)}`);
 const day = (iso: string) => {
   const d = new Date(iso);
   return `${d.getMonth() + 1}月${d.getDate()}日`;
@@ -182,7 +183,7 @@ const Steps: React.FC<{ run: Run }> = ({ run }) => {
           key={i.id}
           name={i.name}
           icon={<StateIcon state={nothing ? 'nothing' : st === 'done' ? 'done' : st === 'running' ? 'doing' : 'todo'} />}
-          sub={st === 'done' && !!step?.skipped && `${step.skipped.toLocaleString()} 个被占用`}
+          sub={st === 'done' && !!step?.skipped && `${step.skipped.toLocaleString()} 个文件未删除`}
           bar={nothing ? 0 : freed / max}
           value={st === 'waiting' ? <small>{size(i)}</small> : nothing ? <small>未清理</small> : st === 'done' && step?.files === 0 ? <small>没有文件</small> : figure(freed)}
         />
@@ -219,7 +220,7 @@ export const JunkStrip: React.FC = () => {
   let slices: Slice[];
   let title = '可清理项目';
   // Nothing big enough to draw is not the same as nothing to clean.
-  const tiny = (items: JunkItem[], none: string) => (items.some((i) => i.unknown) ? '大小未知' : items.some((i) => i.fileCount > 0) ? '不到 1 MB' : none);
+  const tiny = (items: JunkItem[], none: string) => (items.some((i) => i.unknown) ? '大小未知' : items.some((i) => i.fileCount > 0) ? '< 1 MB' : none);
   let nothing = '';
   if (run) {
     const step = (i: JunkItem) => run.steps.find((x) => x.id === i.id);
@@ -228,7 +229,7 @@ export const JunkStrip: React.FC = () => {
       return x && (run.result || x.state === 'done') ? [{ ...part(i, 'free'), mb: x.freedMb }] : [];
     });
     title = run.result ? '已清理' : '正在清理';
-    nothing = !run.result ? '正在清理' : run.result.deletedFiles > 0 ? '不到 1 MB' : '未释放空间';
+    nothing = !run.result ? '正在清理' : run.result.deletedFiles > 0 ? '< 1 MB' : '未释放空间';
     const waiting = run.result ? [] : run.items.filter((i) => step(i)?.state !== 'done').map((i) => part(i, 'save'));
     slices = run.result ? parts(freed, PARTS) : [...parts(freed, 3), ...parts(waiting, 3)];
   } else if (s.scanning || !report) {

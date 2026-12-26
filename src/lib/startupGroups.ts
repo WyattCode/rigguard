@@ -28,6 +28,8 @@ export interface StartSections {
   /** Could go, but the user asked not to be told so again. */
   mine: StartRow[];
   keep: StartRow[];
+  /** Protected: cannot be switched off at all. */
+  fixed: StartRow[];
   services: StartRow[];
   off: StartRow[];
 }
@@ -91,14 +93,14 @@ export function startSections(startup: StartupItem[], alone: ReadonlySet<string>
     add(programs.has(key) ? key : (f && (homeOf.get(f) ?? `family:${f}`)) || key, i);
   }
 
-  const out: StartSections = { can: [], mine: [], keep: [], services: [], off: [] };
+  const out: StartSections = { can: [], mine: [], keep: [], fixed: [], services: [], off: [] };
   for (const [key, items] of programs) {
     const apps = items.filter((i) => i.source !== 'service');
     const on = apps.filter((i) => i.enabled);
     if (on.length > 0) {
       const row = toRow(key, items, on);
-      const stay = row.locked || row.caution || on.some((i) => shouldKeep(i.label, i.name, i.publisher, i.command));
-      (stay ? out.keep : alone.has(key) ? out.mine : out.can).push(row);
+      const stay = row.caution || on.some((i) => shouldKeep(i.label, i.name, i.publisher, i.command));
+      (row.locked ? out.fixed : stay ? out.keep : alone.has(key) ? out.mine : out.can).push(row);
       continue;
     }
     // The program itself is off; its services may still start, and are listed as what they are.
@@ -113,6 +115,7 @@ export function startSections(startup: StartupItem[], alone: ReadonlySet<string>
   out.can.sort(bySize);
   out.mine.sort(bySize);
   out.keep.sort(bySize);
+  out.fixed.sort(bySize);
   out.services.sort(bySize);
   out.off.sort((a, b) => Number(b.leftover) - Number(a.leftover) || (a.leftover ? b.mb - a.mb : 0) || a.name.localeCompare(b.name, 'zh-CN'));
   return out;

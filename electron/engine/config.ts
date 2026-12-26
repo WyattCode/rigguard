@@ -207,7 +207,7 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceMode: 'Manual',
     taskFilters: ['\\ASUS\\ArmourySocketServer', '\\ASUS\\AcPowerNotification', '\\ASUS\\P508PowerAgent_sdk'],
     sideEffect: '禁用后不再控制内存和主板灯效，风扇温控不受影响。',
-    brief: '内存和主板灯效失效，不影响风扇',
+    brief: '禁用后内存和主板灯效失效，不影响风扇',
     rollbackHint: '可在“更改记录”中恢复。'
   },
   {
@@ -219,7 +219,7 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceMode: 'Disabled',
     taskFilters: ['\\ASUS\\AsusDriverHub'],
     sideEffect: 'DriverHub 不再后台运行和推送驱动更新，风扇和已安装的驱动不受影响。',
-    brief: '不再推送驱动更新，不影响已安装的驱动',
+    brief: '禁用后不再推送驱动更新，不影响已安装的驱动',
     rollbackHint: '可在“更改记录”中恢复。'
   },
   {
@@ -232,7 +232,7 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     taskFilters: ['OneDrive*'],
     startupRunNames: ['OneDrive'],
     sideEffect: 'OneDrive 不再开机启动和后台同步，本地文件不受影响。',
-    brief: '不再后台同步，不影响本地文件',
+    brief: '禁用后不再后台同步，不影响本地文件',
     rollbackHint: '可在“更改记录”中恢复。'
   },
   {
@@ -244,7 +244,7 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceMode: 'Disabled',
     taskFilters: ['\\Piriform\\*'],
     sideEffect: '仅关闭后台监控及其自动重启任务，不影响软件使用。',
-    brief: '仅关闭后台监控',
+    brief: '禁用后不影响软件使用',
     rollbackHint: '可在“更改记录”中恢复。'
   },
   {
@@ -256,7 +256,7 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceMode: 'Manual',
     taskFilters: [],
     sideEffect: '关闭开机运行的服务，不影响手动打开爱奇艺。',
-    brief: '不影响手动打开爱奇艺',
+    brief: '禁用后不影响手动打开爱奇艺',
     rollbackHint: '可在“更改记录”中恢复。'
   },
   {
@@ -268,7 +268,7 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceMode: 'Disabled',
     taskFilters: [],
     sideEffect: '禁用该无效服务，系统日志不再记录相关错误。',
-    brief: '系统日志不再记录相关错误',
+    brief: '禁用后系统日志不再记录相关错误',
     rollbackHint: '可在“更改记录”中恢复。'
   },
   {

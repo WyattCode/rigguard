@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FolderOpen, LoaderCircle, Undo2 } from 'lucide-react';
+import { LoaderCircle, Undo2 } from 'lucide-react';
 import type { ActionItem, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
 import type { TurnedOff } from '../lib/turnedOff';
 import { backOnSection, ClosedList } from '../components/TurnedOffList';
@@ -30,9 +30,10 @@ function undoNote(snap: SnapshotRecord, report: SystemScanReport | null): string
   const back = snap.items.filter((i) => onAgain(i, report)).length;
   const can = snap.items.filter((i) => i.reversible && !i.restored && !i.failed).length - back;
   const cannot = snap.items.filter((i) => !i.reversible && !i.failed).length;
-  if (failed === snap.items.length) return ''; // the title already says so
+  // The title already says it failed; a block that failed half way still has something to undo.
+  if (failed === snap.items.length) return snap.items.some((i) => canUndo(i, report)) ? '可撤销' : '';
   if (back === snap.items.length) return '已重新开启';
-  if (can === snap.items.length) return ''; // the button says so
+  if (can === snap.items.length) return '可撤销';
   if (cannot === snap.items.length) return '不可撤销';
   return [can > 0 && `${can} 项可撤销`, back > 0 && `${back} 项已重新开启`, restored > 0 && `${restored} 项已恢复`, failed > 0 && `${failed} 项处理失败`, cannot > 0 && `${cannot} 项不可撤销`].filter(Boolean).join('，');
 }
@@ -54,18 +55,7 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
         name={title}
         label={title}
         sub={`${time(snap.timestamp)}${note ? `，${note}` : ''}`}
-        control={
-          snap.restored ? (
-            <span className="tag ok">已撤销</span>
-          ) : (
-            reversible.length > 0 && (
-              <button className="btn" onClick={() => onRollback(snap.id)} disabled={rollingBackId !== null} aria-label={`撤销 ${title}`}>
-                {busy ? <LoaderCircle className="spin" /> : <Undo2 />}
-                {busy ? '撤销中…' : '撤销'}
-              </button>
-            )
-          )
-        }
+        control={snap.restored ? <span className="tag ok">已撤销</span> : busy && <span className="mut">撤销中…</span>}
       >
         <ul>
           {snap.items.map((it) => (
@@ -82,7 +72,7 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
                 <span className="tag warn">已重新开启</span>
               ) : canUndo(it, report) ? (
                 <button className="btn" onClick={() => onRollback(snap.id, [it.actionId])} disabled={rollingBackId !== null}>
-                  撤销此项
+                  {snap.items.length > 1 ? '撤销此项' : '撤销'}
                 </button>
               ) : (
                 !it.failed && <span className="tag">不可撤销</span>
@@ -90,6 +80,13 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
             </li>
           ))}
         </ul>
+        {/* Undoing one program is what the list above is for; this takes back everything done at that time. */}
+        {snap.items.length > 1 && reversible.length > 1 && (
+          <button className="btn" onClick={() => onRollback(snap.id)} disabled={rollingBackId !== null} aria-label={`全部撤销：${title}`}>
+            {busy ? <LoaderCircle className="spin" /> : <Undo2 />}
+            全部撤销
+          </button>
+        )}
       </Row>
     );
   };
@@ -99,18 +96,17 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
       <Head
         title="更改记录"
         sub={closed.length > 0 ? '如软件出现异常，可在此恢复。' : 'iGuard 关闭或禁用的程序会显示在此处，可随时恢复。'}
-        actions={
-          <button className="btn big" onClick={() => window.iguard.openSnapshotsDir()}>
-            <FolderOpen />
-            打开备份文件夹
-          </button>
-        }
       />
       {backOnSection({ entries: turnedOff, onKeep, selectedActions, onToggleAction })}
       {closed.length > 0 && <ClosedList entries={closed} busy={rollingBackId !== null} onRecover={onRecover} />}
           <Section
             title="历史记录"
             note={snapshots.length > 0 ? `${snapshots.length} 次` : ''}
+            right={
+              <button className="btn" onClick={() => window.iguard.openSnapshotsDir()}>
+                打开备份文件夹
+              </button>
+            }
             after={
               snapshots.length > 10 && (
                 <div className="foot">

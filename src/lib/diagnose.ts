@@ -4,13 +4,14 @@
  */
 import type { ActionItem, AnomalyItem, BackgroundApp, SealedTargetStatus, StartupItem, SystemAlert, SystemScanReport } from '../../electron/engine/types';
 import { anomalyToAction, blockToAction, startupToAction } from './actions';
+import { breaksSomething, ifItStops } from './text';
 
 /**
  * Things people expect to be running even though they never open them. Switching one off "works" and
  * then something quietly breaks (no sync, no remote access, no database), so they are never suggested.
  */
 const KEEP_RE =
-  /输入法|wetype|sogou|搜狗|pinyin|onedrive|dropbox|坚果云|nutstore|icloud|google ?drive|百度网盘|阿里云盘|syncthing|resilio|clash|v2ray|sing-box|shadowsocks|vpn|tailscale|zerotier|wireguard|forticlient|dingtalk|钉钉|企业微信|wxwork|feishu|飞书|\blark\b|teams|todesk|sunlogin|向日葵|teamviewer|anydesk|rustdesk|gameviewer|uu远程|vnc|1password|bitwarden|keepass|lastpass|snipaste|pixpin|ditto|powertoys|everything|translucenttb|utools|quicker|autohotkey|listary|docker|postgres|mysql|mariadb|mongo|redis|sql ?server|vmware|virtualbox|nginx|apache|tomcat|ollama/i;
+  /输入法|wetype|sogou|搜狗|pinyin|onedrive|dropbox|坚果云|nutstore|icloud|google ?drive|百度网盘|阿里云盘|syncthing|resilio|clash|v2ray|sing-box|shadowsocks|vpn|tailscale|zerotier|wireguard|forticlient|dingtalk|钉钉|企业微信|wxwork|feishu|飞书|\blark\b|teams|todesk|sunlogin|向日葵|teamviewer|anydesk|rustdesk|parsec|gameviewer|uu远程|vnc|1password|bitwarden|keepass|lastpass|snipaste|pixpin|ditto|powertoys|everything|translucenttb|utools|quicker|autohotkey|listary|docker|postgres|mysql|mariadb|mongo|redis|sql ?server|vmware|virtualbox|nginx|apache|tomcat|ollama/i;
 
 /** Chat and meeting apps sit in the tray waiting for messages; stopping one means missing them. */
 const CHAT_RE = /微信|wechat|weixin|腾讯会议|wemeet|voov|telegram|discord|slack|whatsapp|skype|[\\/](qq|tim)\.exe/i;
@@ -133,9 +134,9 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       running: true,
       hasWindow: false,
       programKey: a.folder.toLowerCase(),
-      note: trayNote(a.tray) || a.publisher || a.folder,
+      note: breaksSomething(a.about) ? ifItStops(a.about!, '禁用后') : trayNote(a.tray) || a.publisher || a.folder,
       about: a.about,
-      optional: a.tray !== false,
+      optional: a.tray !== false || breaksSomething(a.about),
       actions: [blockToAction(a)]
     }));
   for (const t of report.sealedTargets) {
@@ -150,8 +151,8 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       running: t.runningCount > 0,
       hasWindow: t.hasWindow,
       programKey: `builtin:${t.key}`,
-      note: back ? (t.hasWindow ? '已禁用，当前有打开的窗口' : '已禁用，但再次运行') : trayNote(t.tray),
-      optional: back ? t.hasWindow : t.tray !== false,
+      note: back ? (t.hasWindow ? '已禁用，当前有打开的窗口' : '已禁用，但再次运行') : breaksSomething(t.brief) ? t.brief : trayNote(t.tray),
+      optional: back ? t.hasWindow : t.tray !== false || breaksSomething(t.brief),
       actions: [back ? anomalyToAction(back) : blockToAction(t)]
     });
   }
@@ -207,6 +208,12 @@ export function leftAlone(report: SystemScanReport, prefs: Prefs): ReadonlySet<s
   return new Set([...prefs.ignored].flatMap((k) => [k, ...(aliases.get(k) ?? [])]));
 }
 
+/** What to take back so that the program under this key is suggested again: it may be on the list under another of its keys. */
+export function ignoredKeys(report: SystemScanReport, prefs: Prefs, key: string): string[] {
+  const aliases = aliasesOf(report);
+  return [...prefs.ignored].filter((k) => k === key || aliases.get(k)?.has(key));
+}
+
 const honour = (list: PlanProgram[], prefs: Prefs, aliases: Map<string, Set<string>>): PlanProgram[] =>
   list
     .map((p) => ({ ...p, keys: [p.programKey, ...(aliases.get(p.programKey) ?? [])] }))
@@ -249,6 +256,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     if (blockedKeys.has(key)) continue;
     if (vetoed(items)) continue;
     const first = leadOf(items);
+    const about = items.find((i) => i.about)?.about;
     startup.push({
       id: `boot:${key}`,
       name: first.label,
@@ -257,8 +265,9 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
       runningUnknown: items.every((i) => i.runningUnknown),
       hasWindow: items.some((i) => i.hasWindow),
       programKey: key,
-      note: first.publisher || undefined,
-      about: items.find((i) => i.about)?.about,
+      note: breaksSomething(about) ? ifItStops(about!, '关闭自启后') : first.publisher || undefined,
+      about,
+      optional: breaksSomething(about),
       actions: items.map(startupToAction)
     });
   }
@@ -370,11 +379,11 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     sub = '不卸载软件，需要时可手动打开。';
   } else if (shownBackground.length > 0) {
     cause = 'background';
-    headline = `${shownBackground.length} 个程序正在后台运行`;
+    headline = `${shownBackground.length} 个程序可禁止后台运行`;
     sub = '默认未勾选，请按需选择。';
   } else if (shownStartup.length > 0) {
     cause = 'fewStartup';
-    headline = `${shownStartup.length} 个程序开机启动`;
+    headline = `${shownStartup.length} 个程序可关闭开机启动`;
     sub = '默认未勾选，请按需选择。';
   } else {
     cause = 'none';
