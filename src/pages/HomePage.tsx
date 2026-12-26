@@ -82,15 +82,15 @@ const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: strin
   const shown = holding.slice(0, max);
   const small = holding.length - shown.length;
   const still = programs.length - holding.length;
-  const rest = [small > 0 && `另外 ${small} 个占得更少`, still > 0 && `${small > 0 ? '' : '另外 '}${still} 个${seen ? '当时' : '现在'}没占内存`].filter(Boolean).join('，');
+  const rest = [small > 0 && `另有 ${small} 个占用较低`, still > 0 && `${small > 0 ? '' : '另有 '}${still} 个${seen ? '当时' : ''}未占用内存`].filter(Boolean).join('，');
   const foot = [rest && `${rest}。`, note].filter(Boolean).join('');
   return (
     <Section
-      title={`开机启动的 ${programs.length} 个程序`}
-      note={holding.length > 0 ? `${seen ? '上次体检时' : '现在'}一共占 ${fmtMb(totalMb(holding))} 内存` : ''}
+      title="开机启动程序"
+      note={`${programs.length} 个${holding.length > 0 ? `，${seen ? '上次体检时' : '当前'}共占用 ${fmtMb(totalMb(holding))} 内存` : ''}`}
       right={
         <button className="btn" onClick={() => onOpen('startup')}>
-          自己挑要关的
+          管理启动项
         </button>
       }
       after={foot && <p className="foot">{foot}</p>}
@@ -105,17 +105,17 @@ const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: strin
 /** What the last changes came to, a row for each figure that was measured, and what did not hold. */
 function effectRows(effect: BootEffect | 'soon' | null): React.ReactNode[] {
   if (!effect) return [];
-  if (effect === 'soon') return [<Row key="soon" name="开机满 2 分钟再统计" icon={<StateIcon state="doing" />} />];
+  if (effect === 'soon') return [<Row key="soon" name="开机 2 分钟后开始统计" icon={<StateIcon state="doing" />} />];
   const saved = effect.beforeMb - effect.nowMb;
   // A few MB either way is how memory always moves, not something that was saved.
   const real = saved >= Math.max(10, effect.beforeMb * 0.1);
   const same = !real && effect.beforeMb >= 1 && effect.nowMb >= 1;
   if (effect.startupOff === 0 && !real && effect.back.length === 0) return [];
   return [
-    effect.startupOff > 0 && <Row key="off" name="开机启动少了" value={`${effect.startupOff} 个`} />,
-    real && <Row key="mem" name="内存占用少了" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，${effect.nowMb >= 1 ? `现在占 ${fmtMb(effect.nowMb)}` : '现在不占内存'}`} value={fmtMb(saved)} />,
-    same && <Row key="mem" name="内存占用差不多" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，现在占 ${fmtMb(effect.nowMb)}`} />,
-    effect.back.length > 0 && <Row key="back" wrap name={`${effect.back.join('、')} 又自己打开了`} warn sub="在更改记录里再关一次" />
+    effect.startupOff > 0 && <Row key="off" name="开机启动程序减少" value={`${effect.startupOff} 个`} />,
+    real && <Row key="mem" name="内存占用减少" sub={`已关闭的程序处理前占用 ${fmtMb(effect.beforeMb)}，${effect.nowMb >= 1 ? `当前占用 ${fmtMb(effect.nowMb)}` : '当前未占用内存'}`} value={fmtMb(saved)} />,
+    same && <Row key="mem" name="内存占用无明显变化" sub={`已关闭的程序处理前占用 ${fmtMb(effect.beforeMb)}，当前占用 ${fmtMb(effect.nowMb)}`} />,
+    effect.back.length > 0 && <Row key="back" wrap name={`${effect.back.join('、')} 已重新自动运行`} warn sub="可在更改记录中再次关闭" />
   ].filter(Boolean);
 }
 
@@ -124,7 +124,7 @@ const Holding: React.FC<{ rows: MemoryRow[]; max: number }> = ({ rows, max }) =>
   const list = rows.filter((r) => !r.isSystem && r.memMb >= 1).sort((a, b) => b.memMb - a.memMb).slice(0, max);
   if (max < 2 || list.length < 2) return null;
   return (
-    <Section title="现在占内存最多的程序">
+    <Section title="内存占用最高的程序">
       {list.map((r) => (
         <Row key={r.name} name={r.label} bar={r.memMb / list[0].memMb} value={fmtMb(r.memMb)} />
       ))}
@@ -145,8 +145,8 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, o
   return (
     <>
       <Head
-        title={lastSeen?.headline ? `上次体检：${lastSeen.headline}` : lastSeen ? `上次体检：${day(lastSeen.at)}` : last ? '没有体检记录' : '还没有体检'}
-        sub={`${lastSeen?.headline ? `${day(lastSeen.at)}查的。` : '体检只检查不改动，大约 10 秒。'}${uptimeText(facts)}`}
+        title={lastSeen?.headline ? `上次体检：${lastSeen.headline}` : lastSeen ? `上次体检：${day(lastSeen.at)}` : last ? '没有体检记录' : '尚未体检'}
+        sub={`${lastSeen?.headline ? `体检时间：${day(lastSeen.at)}。` : '体检仅读取系统状态，不做更改，约需 10 秒。'}${uptimeText(facts)}`}
         actions={
           <button className="btn pri big" onClick={onCheck}>
             <ScanSearch />
@@ -156,7 +156,7 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, o
       />
       {told.length > 0 && (
         <Section
-          title="重启后的效果"
+          title="处理效果"
           right={
             effect !== 'soon' && (
               <button className="btn" onClick={() => onOpen('rollback')}>
@@ -179,13 +179,13 @@ const Failed: React.FC<Props> = ({ busy, lastSeen, onCheck, onCancel, onOpen }) 
     <>
       <Head
         bad
-        title="体检没做完"
-        sub="什么都没有改动。再试一次；还不行就重启电脑后再试。"
+        title="体检未完成"
+        sub="系统未做任何更改。请重试，若仍失败，请重启电脑后再试。"
         actions={
           <>
             <button className="btn pri big" onClick={onCheck} disabled={busy}>
               <RefreshCw />
-              再试一次
+              重试
             </button>
             <button className="btn big" onClick={onCancel}>
               返回首页
@@ -200,12 +200,12 @@ const Failed: React.FC<Props> = ({ busy, lastSeen, onCheck, onCancel, onOpen }) 
 
 // 2. The verdict ----------------------------------------------------------------
 const GROUP_TEXT: Record<PlanKind, { title: string; note: string }> = {
-  runaway: { title: '结束占用过高的程序', note: '没保存的内容会丢失' },
-  background: { title: '拦住后台程序', note: '软件不卸载，可以撤销' },
-  startup: { title: '关掉开机启动', note: '软件不卸载，可以撤销' }
+  runaway: { title: '结束占用过高的程序', note: '未保存的内容会丢失' },
+  background: { title: '禁止后台运行', note: '不卸载软件，可撤销' },
+  startup: { title: '关闭开机启动', note: '不卸载软件，可撤销' }
 };
 
-const memLabel = (p: PlanProgram) => (p.memMb >= 1 ? fmtMb(p.memMb) : p.running ? '很小' : p.runningUnknown ? '' : <small>没在运行</small>);
+const memLabel = (p: PlanProgram) => (p.memMb >= 1 ? fmtMb(p.memMb) : p.running ? '< 1 MB' : p.runningUnknown ? '' : <small>未运行</small>);
 
 const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick: Props['onTick']; onIgnore: Props['onIgnore'] }> = ({ group, max, choices, onTick, onIgnore }) => {
   const ticked = group.programs.filter((p) => isTicked(p, choices));
@@ -224,7 +224,7 @@ const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick:
           disabled={ticked.length === 0 && sure.length === 0}
         />
       }
-      right={group.kind === 'runaway' && <span className="tag bad">不能撤销</span>}
+      right={group.kind === 'runaway' && <span className="tag bad">不可撤销</span>}
     >
       {group.programs.map((p) => {
         const on = isTicked(p, choices);
@@ -243,8 +243,8 @@ const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick:
           >
             <p>{p.about ?? UNKNOWN_PROGRAM}</p>
             {p.actions[0] && <p>{p.actions[0].impactNote}</p>}
-            <button className="btn" onClick={() => onIgnore(p)} aria-label={`以后别再建议 ${p.name}`}>
-              别再建议
+            <button className="btn" onClick={() => onIgnore(p)} aria-label={`不再建议 ${p.name}`}>
+              不再建议
             </button>
           </Row>
         );
@@ -267,11 +267,11 @@ function noteRows(d: Diagnosis, report: SystemScanReport, { snapshots, prefs, on
         key="back"
         wrap
         name={names.length > 2 ? `${names.slice(0, 2).join('、')} 等 ${names.length} 个程序` : names.join('、')}
-        sub={`你关过${names.length > 1 ? '它们' : '它'}的开机启动，现在又是开着的`}
+        sub="此前已关闭开机启动，现已重新开启"
         icon={<span className="ico warnt"><RotateCcw /></span>}
         control={
           <button className="btn" onClick={() => onOpen('rollback')}>
-            去看看
+            查看
           </button>
         }
       />
@@ -307,10 +307,10 @@ const tuneRow = (report: SystemScanReport, onOpen: Props['onOpen']) => {
     open > 0 && (
       <Row
         key="tuning"
-        name={`${open} 项性能设置可以调整`}
+        name={`${open} 项性能设置可优化`}
         control={
           <button className="btn" onClick={() => onOpen('tuning')}>
-            去看看
+            查看
           </button>
         }
       />
@@ -320,7 +320,7 @@ const tuneRow = (report: SystemScanReport, onOpen: Props['onOpen']) => {
 
 const notes = (rows: React.ReactNode[]) =>
   rows.length > 0 && (
-    <Section key="notes" title="另外">
+    <Section key="notes" title="其他提示">
       {rows}
     </Section>
   );
@@ -346,14 +346,14 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
             {listed.length > 0 ? (
               <button className="btn pri big" onClick={onExecute} disabled={!any}>
                 <Zap />
-                {any ? `处理勾选的 ${plan.count} 个` : '先勾选要处理的'}
+                {any ? `处理已选 ${plan.count} 项` : '请先选择程序'}
               </button>
             ) : (
               // Nothing to tick: a failing drive needs no button here, full memory leads to who holds it.
               d.cause === 'memory' && (
                 <button className="btn pri big" onClick={() => onOpen('services')}>
                   <Activity />
-                  看看谁占得多
+                  查看内存占用
                 </button>
               )
             )}
@@ -390,15 +390,15 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
         actions={
           <button className="btn big" onClick={onCheck}>
             <RefreshCw />
-            再体检一次
+            重新体检
           </button>
         }
       />
       {boot.length > 0 && <BootList max={room} programs={boot} note={ignored} onOpen={onOpen} />}
-      <Section title="还是觉得慢">
+      <Section title="进一步排查">
         <Row
-          name="看看现在谁占得多"
-          sub="按内存、处理器和磁盘排行"
+          name="查看当前资源占用"
+          sub="按内存、处理器和磁盘占用排序"
           control={
             <button className="btn" onClick={() => onOpen('services')}>
               占用排行
@@ -418,7 +418,7 @@ const describe = (run: Run, admin: boolean): string => {
   for (const g of run.groups) {
     const n = g.programs.filter((p) => p.actions.some((a) => a.requiresAdmin === admin)).length;
     if (n === 0) continue;
-    parts.push(g.kind === 'startup' ? `关掉 ${n} 个开机启动` : g.kind === 'background' ? `拦住 ${n} 个后台程序` : `结束 ${n} 个程序`);
+    parts.push(g.kind === 'startup' ? `关闭 ${n} 个程序的开机启动` : g.kind === 'background' ? `禁止 ${n} 个程序后台运行` : `结束 ${n} 个程序`);
   }
   return parts.join('，');
 };
@@ -427,10 +427,10 @@ const Working: React.FC<{ run: Run }> = ({ run }) => {
   const userText = describe(run, false);
   const adminText = describe(run, true);
   const steps: { id: ExecStep; title: string }[] = [
-    { id: 'backup', title: '备份现在的设置' },
+    { id: 'backup', title: '备份当前设置' },
     ...(userText ? [{ id: 'user' as ExecStep, title: userText }] : []),
     // Both halves can read the same, so say which one asks for permission.
-    ...(adminText ? [{ id: 'admin' as ExecStep, title: userText ? `${adminText}（需要管理员确认）` : adminText }] : [])
+    ...(adminText ? [{ id: 'admin' as ExecStep, title: userText ? `${adminText}（需要管理员权限）` : adminText }] : [])
   ];
   // With nothing to do unprompted, the "user" stage passes straight to the prompt.
   // "approved" is still the administrator step, only no longer waiting for an answer.
@@ -441,11 +441,11 @@ const Working: React.FC<{ run: Run }> = ({ run }) => {
   return (
     <>
       <Head
-        title={run.step === 'done' ? '正在确认结果' : '正在处理，请别关窗口'}
-        sub={`已完成 ${at} / ${steps.length} 步。处理完会再检查一次，大约半分钟。`}
+        title={run.step === 'done' ? '正在核对结果' : '正在处理，请勿关闭窗口'}
+        sub={`已完成 ${at} / ${steps.length} 步，完成后自动复查，约需 30 秒。`}
         busy={at / steps.length}
       />
-      <Section title={`正在做这 ${steps.length} 步`} status>
+      <Section title="处理进度" status>
         {steps.map((s, i) => {
           const state = i < at ? 'done' : i === at ? 'doing' : 'todo';
           const waiting = asking && state === 'doing';
@@ -455,8 +455,8 @@ const Working: React.FC<{ run: Run }> = ({ run }) => {
               wrap
               name={s.title}
               icon={<StateIcon state={state} />}
-              sub={waiting && '请在 Windows 弹窗里点「是」。程序名是 Windows PowerShell，点「否」会跳过这一步。'}
-              control={<span className="mut">{state === 'done' ? '完成' : waiting ? '等你确认' : state === 'doing' ? '进行中' : '等待'}</span>}
+              sub={waiting && '请在 Windows 用户账户控制窗口中选择“是”。程序名称为 Windows PowerShell，选择“否”将跳过此步骤。'}
+              control={<span className="mut">{state === 'done' ? '已完成' : waiting ? '等待确认' : state === 'doing' ? '进行中' : '等待中'}</span>}
             />
           );
         })}
@@ -480,13 +480,13 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
   const saved = totalMb(bootPrograms(run.before).filter((p) => off.has(p.key) && !p.open));
 
   // Never "done" when nothing was: the title follows what the computer shows.
-  const title = !changed ? '没有改成' : error || missed.length > 0 ? '处理了一部分' : '处理好了';
-  const fewer = before.startCount === after.startCount ? '开机启动的改动' : `开机启动 ${before.startCount} → ${after.startCount} 个，`;
-  const note = !changed ? '电脑没有变化，见下方。' : switchedOff.length > 0 ? `${fewer}重启后生效。${saved >= 1 ? `重启后约少占 ${fmtMb(saved)} 内存。` : ''}` : '改动已经生效。';
+  const title = !changed ? '处理失败' : error || missed.length > 0 ? '部分处理成功' : '处理完成';
+  const fewer = before.startCount === after.startCount ? '开机启动的更改' : `开机启动程序由 ${before.startCount} 个变为 ${after.startCount} 个，`;
+  const note = !changed ? '系统设置未发生变化，原因见下方。' : switchedOff.length > 0 ? `${fewer}重启后生效。${saved >= 1 ? `预计释放 ${fmtMb(saved)} 内存。` : ''}` : '更改已生效。';
   const max = Math.max(1, ...done.map((d) => d.program.memMb));
   const undo = snapshot && changed && (
     <button className="btn" onClick={() => onOpen('rollback')}>
-      单独恢复某一项
+      恢复单个项目
     </button>
   );
 
@@ -510,27 +510,27 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
             {switchedOff.length > 0 && (
               <button className="btn big" onClick={onRestart}>
                 <Power />
-                现在重启
+                立即重启
               </button>
             )}
             {snapshot && changed && (
               <button className="btn big" onClick={() => onUndo(snapshot)} disabled={undoing}>
                 <Undo2 />
-                {undoing ? '撤销中…' : '撤销这次处理'}
+                {undoing ? '撤销中…' : '撤销本次处理'}
               </button>
             )}
           </>
         }
       />
       {missed.length > 0 && (
-        <Section title={`没改成 ${missed.length} 项`}>
+        <Section title={`处理失败 ${missed.length} 项`}>
           {missed.map(({ program: p, why }) => (
             <Row key={p.id} wrap name={p.name} sub={why} warn icon={<span className="ico warnt"><X aria-hidden="true" /></span>} />
           ))}
         </Section>
       )}
       {done.length > 0 && (
-        <Section title={`改好了 ${done.length} 项`} note="右边是处理前占的内存" right={undo}>
+        <Section title={`处理成功 ${done.length} 项`} note="右侧为处理前的内存占用" right={undo}>
           {done.map(({ program: p, what }) => (
             <Row key={p.id} name={p.name} sub={what} icon={<span className="ico done"><Check aria-hidden="true" /></span>} bar={p.memMb / max} value={memLabel(p)} />
           ))}

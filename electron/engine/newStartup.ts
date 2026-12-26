@@ -74,8 +74,8 @@ export const shownName = (name: string) => productName([name]) ?? friendly(name)
 export function newStartupText(fresh: RunEntry[]): { title: string; body: string } {
   const names = [...new Set(fresh.map((e) => shownName(e.name)))];
   return names.length === 1
-    ? { title: `${names[0]} 加进了开机启动`, body: '以后开机它会自己运行。点这里查看或关掉。' }
-    : { title: `${names.length} 个程序加进了开机启动`, body: `${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}。点这里查看或关掉。` };
+    ? { title: `${names[0]} 已添加到开机启动`, body: '下次开机时将自动运行。点击查看或关闭。' }
+    : { title: `${names.length} 个程序已添加到开机启动`, body: `${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}。点击查看或关闭。` };
 }
 
 const file = () => path.join(getRuntimeDir(), 'startup-seen.json');

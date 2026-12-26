@@ -95,7 +95,7 @@ function partOf(programs: PlanProgram[], report: SystemScanReport, taken: string
 export function splitByTicks(report: SystemScanReport, prefs: Prefs, choices: Choices): Split {
   const all = diagnose(report, prefs).groups.flatMap((g) => g.programs);
   const cut = partOf(all.filter((p) => isTicked(p, choices)), report);
-  return { save: partOf(all.filter((p) => !isTicked(p, choices)), report, cut.names), cut, cutName: '将省下' };
+  return { save: partOf(all.filter((p) => !isTicked(p, choices)), report, cut.names), cut, cutName: '将释放' };
 }
 
 /** On the other pages: what is on the to-do list goes, the rest of what a check would suggest could. */
@@ -105,7 +105,7 @@ export function splitByQueue(report: SystemScanReport, prefs: Prefs, actions: Ac
   const left = diagnose(report, prefs)
     .groups.flatMap((g) => g.programs)
     .filter((p) => !p.actions.some((a) => queued.has(a.id)));
-  return { save: partOf(left, report, cut.names), cut, cutName: '将省下' };
+  return { save: partOf(left, report, cut.names), cut, cutName: '将释放' };
 }
 
 /** After a run: programs whose startup was switched off hold their memory until the restart. */
@@ -114,7 +114,7 @@ export function splitAfterRun(report: SystemScanReport, prefs: Prefs, off: Reado
   for (const s of report.startup) if (!s.enabled && s.source !== 'service' && !s.hasWindow && off.has(keyOf(s)) && s.memMb >= 1) still.set(keyOf(s), Math.max(still.get(keyOf(s)) ?? 0, s.memMb));
   const cut = { mb: [...still.values()].reduce((a, b) => a + b, 0), names: [...still.keys()].flatMap((k) => inFolder(report, k)) };
   const all = diagnose(report, prefs).groups.flatMap((g) => g.programs);
-  return { save: partOf(all, report, cut.names), cut, cutName: '重启后省下' };
+  return { save: partOf(all, report, cut.names), cut, cutName: '重启后释放' };
 }
 
 /** Before any check: what the last check suggested, by the memory it holds now. */
@@ -142,7 +142,7 @@ export function memorySlices(facts: QuickFacts | null, rows: MemoryRow[], split:
   const list: Slice[] = [
     { key: 'other', name: top ? '系统和其他程序' : '已用', mb: other, kind: 'other' },
     { key: 'prog', name: top?.label ?? '', mb: top?.memMb ?? 0, kind: 'prog' },
-    { key: 'save', name: '能省', mb: save.mb, kind: 'save' },
+    { key: 'save', name: '可释放', mb: save.mb, kind: 'save' },
     { key: 'cut', name: split?.cutName ?? '', mb: cut.mb, kind: 'cut' },
     { key: 'free', name: '可用', mb: free, kind: 'free' }
   ];

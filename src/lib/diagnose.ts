@@ -119,7 +119,7 @@ export function bootPrograms(report: SystemScanReport): BootProgram[] {
 }
 
 const trayNote = (tray: boolean | undefined) =>
-  tray === false ? undefined : tray ? '有托盘图标，可能在用' : '不确定你是否在用';
+  tray === false ? undefined : tray ? '有托盘图标，可能正在使用' : '无法确定是否正在使用';
 
 /** The programs the check would block: running unseen, coming back by themselves, safe to stop. */
 function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
@@ -150,7 +150,7 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       running: t.runningCount > 0,
       hasWindow: t.hasWindow,
       programKey: `builtin:${t.key}`,
-      note: back ? (t.hasWindow ? '拦住过，现在开着窗口' : '拦住过，现在又在运行') : trayNote(t.tray),
+      note: back ? (t.hasWindow ? '已禁用，当前有打开的窗口' : '已禁用，但再次运行') : trayNote(t.tray),
       optional: back ? t.hasWindow : t.tray !== false,
       actions: [back ? anomalyToAction(back) : blockToAction(t)]
     });
@@ -211,7 +211,7 @@ const honour = (list: PlanProgram[], prefs: Prefs, aliases: Map<string, Set<stri
   list
     .map((p) => ({ ...p, keys: [p.programKey, ...(aliases.get(p.programKey) ?? [])] }))
     .filter((p) => !p.keys.some((k) => prefs.ignored.has(k)))
-    .map((p) => (p.keys.some((k) => prefs.kept.has(k)) ? { ...p, optional: true, note: '你上次保留了它' } : p));
+    .map((p) => (p.keys.some((k) => prefs.kept.has(k)) ? { ...p, optional: true, note: '此前已选择保留' } : p));
 
 /** One protected, driver or must-keep entry vetoes the whole program. */
 const vetoed = (items: StartupItem[]) => items.some((i) => i.locked || i.caution || shouldKeep(i.label, i.name, i.publisher, i.command));
@@ -344,59 +344,59 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   let sub: string;
   if (disk) {
     cause = 'disk';
-    headline = '硬盘出问题了，先备份重要文件';
+    headline = '硬盘状态异常，请先备份重要文件';
     sub = disk.description;
   } else if (heavy.length > 0) {
     cause = 'runaway';
-    headline = heavy.length === 1 ? `${heavy[0].name} 占用偏高` : `有 ${heavy.length} 个程序占用偏高`;
-    sub = shownRunaway.length > 0 ? '结束会丢掉没保存的内容，默认没有勾选。' : '可以拦住它，软件不卸载。默认没有勾选。';
+    headline = heavy.length === 1 ? `${heavy[0].name} 占用过高` : `${heavy.length} 个程序占用过高`;
+    sub = shownRunaway.length > 0 ? '默认未勾选，结束会丢失未保存的内容。' : '可禁止其后台运行，不卸载软件。默认未勾选。';
   } else if (total > 0 && free / total < 0.15) {
     cause = 'memory';
-    headline = '内存快用满了';
-    sub = `${Math.round(hw.totalRamGb)} GB 内存只剩 ${gb(free)} 可用。`;
+    headline = '可用内存不足';
+    sub = `共 ${Math.round(hw.totalRamGb)} GB 内存，剩余 ${gb(free)}。`;
   } else if (suggestions >= 3 && startCount >= 3) {
     cause = 'startup';
     // Only claim they are a burden when the memory they hold says so.
     const held = [...sureStartup, ...sure].reduce((a, p) => a + p.memMb, 0);
-    headline = sure.length > 0 ? `有 ${suggestions} 个程序不必一直开着` : `有 ${suggestions} 个程序不必开机启动`;
-    sub = held >= 500 ? `它们现在占 ${held >= 999.5 ? gb(held) : `${Math.round(held)} MB`} 内存。` : `开机时一共有 ${startCount} 个程序自动启动。`;
+    headline = sure.length > 0 ? `发现 ${suggestions} 个可优化的程序` : `${suggestions} 个程序可关闭开机启动`;
+    sub = held >= 500 ? `当前共占用 ${held >= 999.5 ? gb(held) : `${Math.round(held)} MB`} 内存。` : `当前共有 ${startCount} 个程序开机启动。`;
   } else if (sure.length > 0) {
     cause = 'background';
-    headline = `有 ${sure.length} 个程序一直在后台运行`;
-    sub = '它们没有打开窗口，一直占着内存。';
+    headline = `${sure.length} 个程序持续在后台运行`;
+    sub = '未打开窗口，持续占用内存。';
   } else if (sureStartup.length > 0) {
     cause = 'fewStartup';
-    headline = `有 ${sureStartup.length} 个程序不必开机就启动`;
-    sub = '软件不卸载，要用时手动打开。';
+    headline = `${sureStartup.length} 个程序可关闭开机启动`;
+    sub = '不卸载软件，需要时可手动打开。';
   } else if (shownBackground.length > 0) {
     cause = 'background';
-    headline = `有 ${shownBackground.length} 个程序在后台运行`;
-    sub = '默认没有勾选。';
+    headline = `${shownBackground.length} 个程序正在后台运行`;
+    sub = '默认未勾选，请按需选择。';
   } else if (shownStartup.length > 0) {
     cause = 'fewStartup';
-    headline = `有 ${shownStartup.length} 个开机启动项`;
-    sub = '默认没有勾选。';
+    headline = `${shownStartup.length} 个程序开机启动`;
+    sub = '默认未勾选，请按需选择。';
   } else {
     cause = 'none';
     // Saying nothing was found would be untrue while some are being left out on request.
-    headline = hidden > 0 ? '没有要处理的程序' : '没有发现拖慢电脑的东西';
-    sub = hidden > 0 ? `你选了「别再建议」的 ${hidden} 个程序没有算在里面。` : '';
+    headline = hidden > 0 ? '没有需要处理的程序' : '未发现影响性能的程序';
+    sub = hidden > 0 ? `不包括已设为“不再建议”的 ${hidden} 个程序。` : '';
   }
 
   const advice: Advice[] = [];
   // The home page is about speed; a nearly full drive gets one line that leads to the cleaning page.
-  if (lowSpace) advice.push({ id: 'space', text: 'C 盘快满了，会影响系统更新和运行速度。', button: '去垃圾清理' });
+  if (lowSpace) advice.push({ id: 'space', text: 'C 盘可用空间不足，会影响系统更新和运行速度。', button: '前往清理' });
   if (hw.totalRamGb <= 8.5 && total > 0 && free / total < 0.35) {
-    advice.push({ id: 'ram', text: `这台电脑只有 ${Math.round(hw.totalRamGb)} GB 内存，网页开多了会吃紧，加内存最管用。` });
+    advice.push({ id: 'ram', text: `内存容量为 ${Math.round(hw.totalRamGb)} GB，同时打开较多网页时可能不足，建议增加内存。` });
   }
   if (report.disks.some((d) => d.system && d.mediaType === 'HDD')) {
-    advice.push({ id: 'ssd', text: 'Windows 装在机械硬盘上，换固态硬盘提速最明显。' });
+    advice.push({ id: 'ssd', text: 'Windows 安装在机械硬盘上，更换为固态硬盘可明显提升速度。' });
   }
   if (hw.powerSchemeGuid === POWER_SAVER) {
-    advice.push({ id: 'power', text: '电脑现在是节能模式。', button: '打开电源设置' });
+    advice.push({ id: 'power', text: '当前电源计划为节能。', button: '打开电源设置' });
   }
   if (hw.totalRamGb <= 8.5 && hw.animationsOn) {
-    advice.push({ id: 'animations', text: '关掉 Windows 动画效果，老电脑操作会快一些。', button: '打开动画设置' });
+    advice.push({ id: 'animations', text: '关闭 Windows 动画效果可提升低配置电脑的响应速度。', button: '打开动画设置' });
   }
 
   return {
@@ -463,10 +463,10 @@ export function outcomeOf(groups: PlanGroup[], before: SystemScanReport, after: 
         const left = program.actions.filter((a) => stillOn.has(String(a.payload.startupId)));
         out.failed.push(...left.map((a) => a.id));
         const count = program.actions.length - left.length;
-        if (count === 0) missed('关掉后再检查，它仍然是开机启动。可以在这个软件自己的设置里关。');
-        else if (count < program.actions.length) done('只关掉了一部分开机启动');
+        if (count === 0) missed('关闭后复查，开机启动仍处于开启状态。请在该软件的设置中关闭。');
+        else if (count < program.actions.length) done('部分开机启动已关闭');
         else {
-          done('关掉开机启动');
+          done('已关闭开机启动');
           out.off.add(program.programKey);
         }
       } else if (kind === 'background') {
@@ -479,17 +479,17 @@ export function outcomeOf(groups: PlanGroup[], before: SystemScanReport, after: 
         // Blocking it again only counts if it actually stopped.
         const again = before.sealedTargets.some((t) => t.key === key && t.blocked);
         if (!target?.blocked || (again && !target.isClean)) {
-          missed(again ? '还在运行' : '没有改成');
+          missed(again ? '仍在运行' : '禁用失败');
           out.failed.push(...program.actions.map((a) => a.id));
         } else {
-          done(left.length > 0 ? '拦住了后台运行，开机启动没有全部关掉' : target.isClean ? '拦住后台运行' : '已经拦住，但现在还有进程在运行');
+          done(left.length > 0 ? '已禁止后台运行，部分开机启动未关闭' : target.isClean ? '已禁止后台运行' : '已禁止后台运行，但仍有进程在运行');
           // With a startup entry still on, only the block itself counts.
           for (const k of left.length > 0 ? [program.programKey] : startKeysOf(program)) out.off.add(k);
         }
       } else if (running.has(String(program.actions[0]?.payload.processName).toLowerCase())) {
-        missed('还在运行');
+        missed('仍在运行');
         out.failed.push(...program.actions.map((a) => a.id));
-      } else done('已经结束');
+      } else done('已结束');
     }
   }
   return out;

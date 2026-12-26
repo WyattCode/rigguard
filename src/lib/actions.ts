@@ -9,7 +9,7 @@ export function anomalyToAction(an: AnomalyItem): ActionItem {
     return {
       id: an.id,
       kind: 'seal_target',
-      title: `重新禁止后台运行：${an.title.replace('已拦住的程序又在运行：', '')}`,
+      title: `重新禁止后台运行：${an.label}`,
       impactNote: an.sideEffect,
       rollbackNote: an.rollbackHint,
       requiresAdmin: true,
@@ -45,9 +45,9 @@ export function startupToAction(item: StartupItem): ActionItem {
     kind: 'set_startup',
     title: `${enable ? '开启' : '关闭'}开机启动：${item.label}`,
     impactNote: enable
-      ? '下次开机时它会重新自动启动。'
-      : `下次开机不再自动启动，软件不卸载。${item.caution ? `注意：${item.caution}。` : ''}`,
-    rollbackNote: '可在「更改记录」恢复。',
+      ? '下次开机时自动启动。'
+      : `下次开机不再自动启动，不卸载软件。${item.caution ? `注意：${item.caution}。` : ''}`,
+    rollbackNote: '可在“更改记录”中恢复。',
     requiresAdmin: item.requiresAdmin,
     payload: { startupId: item.id, enable }
   };
@@ -58,8 +58,8 @@ export function killToAction(p: ProcessRow): ActionItem {
     id: `proc_${p.name}`,
     kind: 'kill_process',
     title: `结束程序：${p.label}`,
-    impactNote: `结束 ${p.count} 个 ${p.name} 进程，没保存的内容会丢失。`,
-    rollbackNote: '重新打开软件即可。',
+    impactNote: `结束 ${p.count} 个 ${p.name} 进程，未保存的内容会丢失。`,
+    rollbackNote: '重新打开该程序即可。',
     requiresAdmin: false,
     payload: { processName: p.name }
   };
@@ -73,9 +73,9 @@ export function blockToAction(target: BackgroundApp | SealedTargetStatus): Actio
     kind: 'seal_target',
     title: `禁止后台运行：${target.label}`,
     impactNote: isApp
-      ? `结束它的后台进程，关掉它的开机启动、服务和计划任务；软件不卸载。${target.caution ? `注意：${target.caution}。` : ''}`
+      ? `结束后台进程，并关闭其开机启动、服务和计划任务，不卸载软件。${target.caution ? `注意：${target.caution}。` : ''}`
       : target.sideEffect,
-    rollbackNote: isApp ? '可在「更改记录」恢复。' : target.rollbackHint,
+    rollbackNote: isApp ? '可在“更改记录”中恢复。' : target.rollbackHint,
     requiresAdmin: true,
     payload: { targetKey: target.key }
   };

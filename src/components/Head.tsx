@@ -94,16 +94,16 @@ export const Reading: React.FC<{ title: string; actions?: React.ReactNode }> = (
         title={title}
         sub={
           <>
-            {secs < 20 ? '只检查不改动，大约 10 秒。' : '比平时慢，请稍等。'}
+            {secs < 20 ? '仅读取，不做更改，约需 10 秒。' : '耗时较长，请稍候。'}
             <span aria-hidden="true">已用 {secs} 秒。</span>
           </>
         }
         busy={done.length / PARTS.length}
         actions={actions}
       />
-      <Section title="正在查这四项" status>
+      <Section title="检查进度" status>
         {PARTS.map(([id, label]) => (
-          <Row key={id} name={label} icon={<StateIcon state={done.includes(id) ? 'done' : 'doing'} />} control={<span className="mut">{done.includes(id) ? '查完了' : '正在查'}</span>} />
+          <Row key={id} name={label} icon={<StateIcon state={done.includes(id) ? 'done' : 'doing'} />} control={<span className="mut">{done.includes(id) ? '已完成' : '检查中'}</span>} />
         ))}
       </Section>
     </>
@@ -114,12 +114,12 @@ export const Reading: React.FC<{ title: string; actions?: React.ReactNode }> = (
 export const NotRead: React.FC<{ onRetry: () => void }> = ({ onRetry }) => (
   <Head
     bad
-    title="没能读到电脑的状态"
-    sub="什么都没有改动。再试一次；还不行就重启电脑后再试。"
+    title="读取系统状态失败"
+    sub="系统未做任何更改。请重试，若仍失败，请重启电脑后再试。"
     actions={
       <button className="btn pri big" onClick={onRetry}>
         <RefreshCw />
-        再试一次
+        重试
       </button>
     }
   />

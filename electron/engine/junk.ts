@@ -113,7 +113,7 @@ export function junkRules(d: JunkDirs = junkDirs()): JunkRule[] {
     group: 'leftover',
     name,
     description,
-    consequence: '删掉没有影响。',
+    consequence: '删除后无影响。',
     unattended: true,
     minAgeHours: 0,
     roots,
@@ -131,17 +131,17 @@ export function junkRules(d: JunkDirs = junkDirs()): JunkRule[] {
     ...more
   });
   const browser = (id: string, name: string, roots: string[]) =>
-    cache(id, name, '网页图片和脚本。Cookie、密码和历史记录不动。', '网页第一次打开会慢一点。', roots);
-  const dev = (id: string, name: string, roots: string[]) => cache(id, name, '开发工具下载过的包。', '下次用到要重新下载。', roots);
+    cache(id, name, '网页图片和脚本，不包括 Cookie、密码和历史记录。', '首次打开网页时加载较慢。', roots);
+  const dev = (id: string, name: string, roots: string[]) => cache(id, name, '开发工具下载的依赖包。', '下次使用时需重新下载。', roots);
 
   const rules: JunkRule[] = [
-    leftover('user_temp', '临时文件', '安装和运行程序时留下的文件，一天内的会保留。', [d.temp], { minAgeHours: 24, guarded: true }),
-    leftover('crash_dumps', '程序崩溃记录', '程序崩溃时写下的内存记录。', [local('CrashDumps')]),
+    leftover('user_temp', '临时文件', '安装和运行程序时产生的文件，保留最近 24 小时内的。', [d.temp], { minAgeHours: 24, guarded: true }),
+    leftover('crash_dumps', '程序崩溃记录', '程序崩溃时生成的内存转储文件。', [local('CrashDumps')]),
     leftover('user_wer', 'Windows 错误报告', '等待发送或已发送的错误记录。', [local('Microsoft', 'Windows', 'WER')]),
     browser('chrome', 'Chrome 缓存', chromiumCaches(local('Google', 'Chrome', 'User Data'))),
     browser('edge', 'Edge 缓存', chromiumCaches(local('Microsoft', 'Edge', 'User Data'))),
     browser('firefox', 'Firefox 缓存', subfolders(local('Mozilla', 'Firefox', 'Profiles')).map((p) => path.join(p, 'cache2'))),
-    cache('shaders', '显卡着色器缓存', '显卡为游戏和软件编译好的文件。', '游戏第一次进去会卡一阵。', [
+    cache('shaders', '显卡着色器缓存', '显卡为游戏和软件编译的着色器。', '首次进入游戏时可能短暂卡顿。', [
       local('NVIDIA', 'DXCache'),
       local('NVIDIA', 'GLCache'),
       local('AMD', 'DxCache'),
@@ -149,7 +149,7 @@ export function junkRules(d: JunkDirs = junkDirs()): JunkRule[] {
       local('AMD', 'GLCache'),
       local('D3DSCache')
     ]),
-    cache('thumbnails', '缩略图缓存', '文件夹里的图片和视频预览。', '打开图片多的文件夹会慢一点。', [local('Microsoft', 'Windows', 'Explorer')], {
+    cache('thumbnails', '缩略图缓存', '文件夹中图片和视频的预览图。', '首次打开图片较多的文件夹时加载较慢。', [local('Microsoft', 'Windows', 'Explorer')], {
       only: /^(thumbcache|iconcache)_.*\.db$/i
     }),
     dev('npm', 'npm 缓存', [local('npm-cache', '_cacache')]),
@@ -166,8 +166,8 @@ export function junkRules(d: JunkDirs = junkDirs()): JunkRule[] {
       id: 'recycle_bin',
       group: 'recycle',
       name: '回收站',
-      description: '你删掉的文件，全部磁盘。',
-      consequence: '清空后不能再还原。',
+      description: '所有磁盘上已删除的文件。',
+      consequence: '清空后无法还原。',
       unattended: false,
       minAgeHours: 0,
       roots: d.recycleRoots
@@ -480,6 +480,6 @@ export async function runSafeDailyClean(): Promise<DailyCleanResult> {
     success: true,
     deletedFiles: res.deletedFiles,
     freedMb: res.freedMb,
-    message: res.deletedFiles > 0 ? `清理了 ${res.deletedFiles} 个文件，释放 ${res.freedMb} MB` : '没有可清理的残留文件'
+    message: res.deletedFiles > 0 ? `已清理 ${res.deletedFiles} 个文件，释放 ${res.freedMb} MB` : '没有可清理的文件'
   };
 }

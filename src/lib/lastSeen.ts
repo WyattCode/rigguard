@@ -21,11 +21,31 @@ export interface LastSeen {
 
 const KEY = 'iguard.lastSeen';
 
+/** Saved by an earlier version, in words that are no longer used. */
+const HEADLINES: [RegExp, string][] = [
+  [/^(没有别的需要处理的|除了你保留的，没有要处理的|没有要处理的|没有要处理的程序)$/, '没有需要处理的程序'],
+  [/^没有发现拖慢电脑的东西$/, '未发现影响性能的程序'],
+  [/^硬盘出问题了，先备份重要文件$/, '硬盘状态异常，请先备份重要文件'],
+  [/^内存快用满了$/, '可用内存不足'],
+  [/^有 (\d+) 个程序不必一直开着$/, '发现 $1 个可优化的程序'],
+  [/^有 (\d+) 个程序不必开机就?启动$/, '$1 个程序可关闭开机启动'],
+  [/^有 (\d+) 个程序一直在后台运行$/, '$1 个程序持续在后台运行'],
+  [/^有 (\d+) 个程序在后台运行$/, '$1 个程序正在后台运行'],
+  [/^有 (\d+) 个开机启动项$/, '$1 个程序开机启动'],
+  [/^有 (\d+) 个程序占用偏高$/, '$1 个程序占用过高'],
+  [/ 占用偏高$/, ' 占用过高']
+];
+const ABOUT: [RegExp, string][] = [
+  [/不自动(启动|运行)时/g, '关闭自启后'],
+  [/不(在开机时)?运行时?/g, '禁用后']
+];
+const inTodaysWords = (text: string, words: [RegExp, string][]) => words.reduce((t, [was, is]) => t.replace(was, is), text);
+
 export function readLastSeen(): LastSeen | null {
   try {
     const v = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as LastSeen | null;
-    // Saved by an earlier version, in words that are no longer used.
-    if (v && ['没有别的需要处理的', '除了你保留的，没有要处理的', '没有要处理的'].includes(v.headline ?? '')) v.headline = '没有要处理的程序';
+    if (v?.headline) v.headline = inTodaysWords(v.headline, HEADLINES);
+    if (Array.isArray(v?.programs)) for (const p of v.programs) p.about = p.about && inTodaysWords(p.about, ABOUT);
     return v && Array.isArray(v.programs) ? v : null;
   } catch {
     return null;

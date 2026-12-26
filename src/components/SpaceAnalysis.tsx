@@ -55,26 +55,26 @@ export const SpaceAnalysis: React.FC = () => {
     <>
       <Section
         title="C 盘空间占用"
-        note="只查看，不删除"
+        note="仅查看，不删除文件"
         wide
         right={
           <button className="btn" onClick={run} disabled={busy}>
             {busy ? <LoaderCircle className="spin" /> : <Search />}
-            {busy ? '正在统计…' : result ? '重新统计' : '开始分析'}
+            {busy ? '正在分析…' : result ? '重新分析' : '开始分析'}
           </button>
         }
         after={
           <>
-            {result?.partial && <p className="foot">文件太多，标“至少”的文件夹只统计了一部分。</p>}
+            {result?.partial && <p className="foot">文件数量较多，标有“至少”的文件夹仅统计了部分内容。</p>}
             {error && <p className="foot warnt">分析失败：{error}</p>}
           </>
         }
       >
-        {result ? rows(result.folders) : <Row name="哪些文件夹和大文件占得多" sub={busy ? '正在计算各个文件夹的大小，大约半分钟' : '大约半分钟'} />}
+        {result ? rows(result.folders) : <Row name="分析占用空间较大的文件夹和文件" sub={busy ? '正在计算文件夹大小，约需 30 秒' : '约需 30 秒'} />}
       </Section>
       {result && (
         <Section title="超过 200 MB 的大文件" note={`${result.files.length} 个`} wide>
-          {result.files.length > 0 ? rows(result.files) : <Row name="没有这么大的文件" />}
+          {result.files.length > 0 ? rows(result.files) : <Row name="没有超过 200 MB 的文件" />}
         </Section>
       )}
     </>

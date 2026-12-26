@@ -96,11 +96,11 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
       <div className="dlg" role="dialog" aria-modal="true" aria-label="搜索功能" onKeyDown={handleKeyDown}>
         <label className="field">
           <Search />
-          <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索，例如：清理、撤销、深色" aria-label="搜索功能" />
+          <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索功能或设置" aria-label="搜索功能" />
           <span className="tag">Esc</span>
         </label>
         <div className="cmds">
-          {filtered.length === 0 && <p className="none">没找到相关功能</p>}
+          {filtered.length === 0 && <p className="none">未找到相关功能</p>}
           {filtered.map((cmd, idx) => (
             <button
               key={cmd.id}
@@ -115,7 +115,7 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
               {ICONS[cmd.icon]}
               <b>{cmd.label}</b>
               <span className="cut">{cmd.hint}</span>
-              <em>{idx === activeIdx ? '回车打开' : cmd.category}</em>
+              <em>{idx === activeIdx ? '按 Enter 打开' : cmd.category}</em>
             </button>
           ))}
         </div>

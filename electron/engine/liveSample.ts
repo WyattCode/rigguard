@@ -44,7 +44,7 @@ foreach ($g in ($list | Group-Object ProcessName)) {
 Write-Output 'L-END'
 `, 30000);
   const lines = res.stdout.split(/\r?\n/);
-  if (!lines.includes('L-END')) throw new Error(`没有读到程序占用: ${res.stderr || res.stdout.slice(0, 200)}`);
+  if (!lines.includes('L-END')) throw new Error(`读取资源占用失败：${res.stderr || res.stdout.slice(0, 200)}`);
 
   return lines
     .filter((l) => l.startsWith('L\t'))

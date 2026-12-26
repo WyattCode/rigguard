@@ -71,7 +71,7 @@ foreach ($p in Get-Process) {
   );
   const lines = res.stdout.split(/\r?\n/).filter((l) => l.startsWith('R|'));
   // Windows always has processes: an empty list is a failed look, not a program that quit.
-  if (lines.length === 0) throw new Error('没能读到正在运行的程序。');
+  if (lines.length === 0) throw new Error('读取正在运行的程序失败。');
   return lines
     .map((l) => {
       const [, id, started, mb, window, name, exe] = l.split('|');

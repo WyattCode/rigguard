@@ -23,7 +23,7 @@ const METRIC: Record<By, string> = { memMb: '内存', cpuPct: '处理器', ioMbp
 const show = (p: ProcessRow, by: By) => (by === 'memMb' ? fmtMb(p.memMb) : by === 'cpuPct' ? `${p.cpuPct}%` : `${p.ioMbps.toFixed(1)} MB/s`);
 
 /** What not starting by itself means belongs on the startup page, not next to a button that ends the program. */
-const aboutRunning = (about: string) => about.replace(/不自动(启动|运行)时[^。]*。/g, '');
+const aboutRunning = (about: string) => about.replace(/关闭自启后[^。]*。/g, '');
 
 /** "What is using my computer": the busiest programs right now, by memory, CPU or file traffic. */
 export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList, selectedActions, onToggleAction, onToggleFocus, live, onLive }) => {
@@ -46,7 +46,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
       setLooking(false);
     }
   };
-  const when = live ? '刚才' : '体检时';
+  const when = live ? '当前' : '体检时';
   const at = live && new Date(live.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   // A program using none of it has no place in the ranking.
   const sorted = (live?.processes ?? processes).filter((p) => p[by] >= (by === 'memMb' ? 1 : 0.1)).sort((a, b) => b[by] - a[by] || b.memMb - a.memMb);
@@ -56,13 +56,13 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
   return (
     <Section
       title="占用排行"
-      note={at ? `${at} 查的` : '体检时的数字'}
+      note={at ? `更新于 ${at}` : '体检时的数据'}
       wide={by === 'ioMbps'}
       right={
         <>
           <button className="btn" onClick={lookNow} disabled={looking}>
             <RefreshCw className={looking ? 'spin' : undefined} />
-            {looking ? '正在查' : live ? '再查一次' : '查现在的'}
+            {looking ? '正在刷新' : '刷新'}
           </button>
           <div className="seg" role="group" aria-label="排序方式">
             {(Object.keys(METRIC) as By[]).map((k) => (
@@ -77,14 +77,14 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
         sorted.length > 8 && (
           <div className="foot">
             <button className="btn" onClick={() => setAll((v) => !v)} aria-expanded={all}>
-              {all ? '只看前 8 个' : `查看前 ${Math.min(30, sorted.length)} 个`}
+              {all ? '仅显示前 8 个' : `查看前 ${Math.min(30, sorted.length)} 个`}
             </button>
           </div>
         )
       }
     >
-      {(failed || live) && <Row wrap name={failed || !live ? '没有查到，再试一次' : liveVerdict(live).text} />}
-      {sorted.length === 0 && <Row name={`${when}没有程序在用${METRIC[by]}`} />}
+      {(failed || live) && <Row wrap name={failed || !live ? '读取失败，请重试' : liveVerdict(live).text} />}
+      {sorted.length === 0 && <Row name={`${when}没有程序占用${METRIC[by]}`} />}
       {rows.map((p) => {
         const action = killToAction(p);
         const queued = selectedActions.has(action.id);
@@ -96,7 +96,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
           <Row
             key={p.name}
             name={p.label}
-            sub={queued ? '将结束，确认后才会做' : [`${p.count} 个进程`, inFocus && '专注时暂停'].filter(Boolean).join('，')}
+            sub={queued ? '将结束，待应用' : [`${p.count} 个进程`, inFocus && '专注时暂停'].filter(Boolean).join('，')}
             warn={queued}
             queued={queued}
             bar={p[by] / max}
@@ -115,9 +115,9 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
               {others.length > 0 && `，${others.join('，')}`}
             </p>
             {fixed ? (
-              <p className="mut">{p.isProtected ? '受保护，iGuard 不会结束或暂停它。' : '系统进程，不能结束。'}</p>
+              <p className="mut">{p.isProtected ? '受保护，iGuard 不会结束或暂停该进程。' : '系统进程，无法结束。'}</p>
             ) : (
-              <QueueButton queued={inFocus} idle="专注时暂停" undo="专注时不暂停" label={`${inFocus ? '专注时不暂停' : '专注时暂停'} ${p.label}`} onClick={() => onToggleFocus(p.name)} />
+              <QueueButton queued={inFocus} idle="专注时暂停" undo="取消专注时暂停" label={`${inFocus ? '取消专注时暂停' : '专注时暂停'} ${p.label}`} onClick={() => onToggleFocus(p.name)} />
             )}
           </Row>
         );

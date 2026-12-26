@@ -20,7 +20,7 @@ export function backOnSection({ entries, onKeep, selectedActions, onToggleAction
   const back = entries.filter((e) => e.backOn);
   if (back.length === 0) return null;
   return (
-    <Section key="back" title="关过又打开的" note="软件更新后自己改回来的，或在别处打开的">
+    <Section key="back" title="已重新开启的程序" note="由软件更新或在其他位置重新开启">
       {back.map((e) => {
         const action = startupToAction(e.backOn!);
         const queued = selectedActions.has(action.id);
@@ -28,16 +28,16 @@ export function backOnSection({ entries, onKeep, selectedActions, onToggleAction
           <Row
             key={e.backOn!.id}
             name={e.name}
-            sub={queued ? '将关闭，确认后才会改' : `${date(e.when)}关过，现在开着`}
+            sub={queued ? '将关闭，待应用' : `${date(e.when)}关闭，现已重新开启`}
             warn
             control={
               <>
                 {!queued && (
-                  <button className="btn" onClick={() => onKeep(e)} aria-label={`让 ${e.name} 开着`}>
-                    让它开着
+                  <button className="btn" onClick={() => onKeep(e)} aria-label={`保持 ${e.name} 开启`}>
+                    保持开启
                   </button>
                 )}
-                <QueueButton queued={queued} idle="再关掉" undo="取消" label={`再关掉 ${e.name} 的开机启动`} onClick={() => onToggleAction(action)} />
+                <QueueButton queued={queued} idle="重新关闭" undo="取消" label={`重新关闭 ${e.name} 的开机启动`} onClick={() => onToggleAction(action)} />
               </>
             }
           />
@@ -54,13 +54,13 @@ export const ClosedList: React.FC<{ entries: TurnedOff[]; busy: boolean; onRecov
   const shown = entries.filter((e) => e.name.toLowerCase().includes(needle));
   return (
     <Section
-      title="iGuard 关掉的"
-      note={`${entries.length} 项`}
+      title="可恢复的项目"
+      note={`${entries.length} 项，由 iGuard 更改`}
       before={
         entries.length > 6 && (
           <label className="field">
             <Search />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="输入软件名字" aria-label="按名字查找关掉的软件" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索程序" aria-label="按名称搜索可恢复的项目" />
           </label>
         )
       }
@@ -78,7 +78,7 @@ export const ClosedList: React.FC<{ entries: TurnedOff[]; busy: boolean; onRecov
           }
         />
       ))}
-      {shown.length === 0 && <Row name="没找到" sub="iGuard 没有关过这个软件" />}
+      {shown.length === 0 && <Row name="未找到" sub="没有该程序的可恢复记录" />}
     </Section>
   );
 };

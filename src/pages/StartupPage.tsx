@@ -52,7 +52,7 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
     const on = r.main.some(willBeOn);
     const pending = r.main.filter(queued).length;
     // With several entries, changing one of them need not change the program as a whole.
-    const change = pending === 0 ? '' : `${on === r.main.some((i) => i.enabled) ? `改 ${pending} 项` : on ? '将开启' : '将关闭'}，确认后才会改`;
+    const change = pending === 0 ? '' : `${on === r.main.some((i) => i.enabled) ? `将更改 ${pending} 项` : on ? '将开启' : '将关闭'}，待应用`;
     const listed = r.leftover && (report.apps.some((a) => `${r.key}\\`.startsWith(`${a.folder.toLowerCase()}\\`)) || report.sealedTargets.some((t) => t.startupEntries?.some((e) => r.items.some((i) => i.id === e.id))));
     const warn = Boolean(change || r.leftover || (r.caution && !r.about && !r.locked));
     return (
@@ -61,10 +61,10 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
         name={r.name}
         off={!r.locked && !on}
         queued={pending > 0}
-        sub={change || (r.leftover ? listed ? '关了但还在后台运行，点开处理' : '关了但还在后台运行' : r.about ? ifItStops(r.about) : r.locked ? '' : r.caution || r.publisher)}
+        sub={change || (r.leftover ? listed ? '已关闭，但仍在后台运行，展开可处理' : '已关闭，但仍在后台运行' : r.about ? ifItStops(r.about) : r.locked ? '' : r.caution || r.publisher)}
         warn={warn}
         bar={sections.off.includes(r) ? 0 : r.mb / biggest}
-        value={r.mb >= 1 ? fmtMb(r.mb) : r.running || r.runningUnknown ? '' : <small>没在运行</small>}
+        value={r.mb >= 1 ? fmtMb(r.mb) : r.running || r.runningUnknown ? '' : <small>未运行</small>}
         control={r.locked ? <span className="lk">受保护</span> : <Switch on={on} disabled={settling} label={`${r.name} 开机启动`} onClick={() => flip(r, !on)} />}
       >
         <p>{r.about ?? UNKNOWN_PROGRAM}</p>
@@ -77,8 +77,8 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
                   {entryName(i)}
                   <span className="mut">
                     ，{STARTUP_SOURCE_LABEL[i.source]}
-                    {i.requiresAdmin ? '，改它需要管理员确认' : ''}
-                    {i.enabled ? '' : '，已关掉'}
+                    {i.requiresAdmin ? '，更改需要管理员权限' : ''}
+                    {i.enabled ? '' : '，已关闭'}
                     {queued(i) && r.items.length > 1 ? (i.enabled ? '，将关闭' : '，将开启') : ''}
                   </span>
                 </p>
@@ -94,8 +94,8 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
           ))}
         </ul>
         {listed && (
-          <button className="btn" onClick={() => onOpen('services')} aria-label={`去后台程序处理 ${r.name}`}>
-            去后台程序处理
+          <button className="btn" onClick={() => onOpen('services')} aria-label={`在后台程序中处理 ${r.name}`}>
+            在后台程序中处理
           </button>
         )}
       </Row>
@@ -113,11 +113,11 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
     return (
       <Head
         bad
-        title="这次没有读到开机启动项"
-        sub="请回首页重新体检。"
+        title="未读取到开机启动项"
+        sub="请返回首页重新体检。"
         actions={
           <button className="btn pri big" onClick={() => onOpen('overview')}>
-            回首页
+            返回首页
           </button>
         }
       />
@@ -132,26 +132,26 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
         sub={
           changed
             ? settling
-              ? '处理完了，正在重新体检。'
-              : `处理后 ${next.length} 个程序，现在 ${boot.length} 个。确认后才会改。`
-            : `${boot.length} 个程序，现在占 ${fmtMb(sum(boot))} 内存${sections.can.length > 0 ? `，其中 ${sections.can.length} 个可以关` : ''}。`
+              ? '处理完成，正在重新体检。'
+              : `应用后 ${next.length} 个程序开机启动，当前 ${boot.length} 个。`
+            : `${boot.length} 个程序，当前占用 ${fmtMb(sum(boot))} 内存${sections.can.length > 0 ? `，其中 ${sections.can.length} 个可关闭` : ''}。`
         }
         actions={
           <label className="field">
             <Search />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜程序或公司名" aria-label="搜索开机启动程序" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索程序或发布者" aria-label="搜索开机启动程序" />
           </label>
         }
       />
-      {q && found === 0 && <p className="none">没找到“{query}”</p>}
-      {section('可以关的', `${can.length} 个，要用时手动打开`, can)}
-      {section('你选择保留的', `${mine.length} 个，体检不再建议关`, mine)}
-      {section('建议保留的', `${keep.length} 个，关掉可能影响使用`, keep)}
-      {section('已经关掉的', `${off.length} 个，在别处关的也算`, off)}
+      {q && found === 0 && <p className="none">未找到“{query}”</p>}
+      {section('可关闭的程序', `${can.length} 个，关闭后可手动打开`, can)}
+      {section('已保留的程序', `${mine.length} 个，体检不再建议关闭`, mine)}
+      {section('建议保留的程序', `${keep.length} 个，关闭可能影响使用`, keep)}
+      {section('已关闭的程序', `${off.length} 个，包括在其他位置关闭的`, off)}
       {services.length > 0 && (
         <Section
           title="后台服务"
-          note={`${services.length} 个，占 ${fmtMb(serviceMb)}，一般不用动`}
+          note={`${services.length} 个，占用 ${fmtMb(serviceMb)} 内存，建议保持默认`}
           right={
             !q && (
               <button className="btn" onClick={() => setShowServices((v) => !v)} aria-expanded={servicesOpen}>

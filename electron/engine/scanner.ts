@@ -348,7 +348,7 @@ Write-Output "===JSON_END==="
   const [res, inventory] = await Promise.all([runPsReadOnly(psScript, 45000, onLine), runInventory(managedServices, onLine)]);
   const match = res.stdout.match(/===JSON_BEGIN===\s*([\s\S]*?)\s*===JSON_END===/);
   if (!match) {
-    throw new Error(`体检没有读到数据: ${res.stderr || res.stdout.slice(0, 300)}`);
+    throw new Error(`未读取到体检数据：${res.stderr || res.stdout.slice(0, 300)}`);
   }
 
   const raw = JSON.parse(match[1]) as RawScanJson;
@@ -478,10 +478,10 @@ Write-Output "===JSON_END==="
         severity: 'high',
         metricText:
           st.runningCount > 0
-            ? `有 ${st.runningCount} 个进程又在运行`
-            : `服务在运行: ${st.activeServices.join(', ')}`,
-        title: `已拦住的程序又在运行：${st.label}`,
-        description: `${st.runningCount > 0 ? '' : `服务 ${st.activeServices.join(', ')} 在运行。`}可能是系统更新或计划任务启动的，也可能是你打开过、关窗后它没退出。`,
+            ? `有 ${st.runningCount} 个进程正在运行`
+            : `服务正在运行：${st.activeServices.join(', ')}`,
+        title: `已禁用的程序再次运行：${st.label}`,
+        description: `${st.runningCount > 0 ? '' : `服务 ${st.activeServices.join(', ')} 正在运行。`}可能由系统更新或计划任务启动，也可能是手动打开后未完全退出。`,
         sideEffect: st.sideEffect,
         rollbackHint: st.rollbackHint,
         requiresAdmin: true,
@@ -505,11 +505,11 @@ Write-Output "===JSON_END==="
         label,
         reason: 'handle_leak',
         severity: 'high',
-        metricText: `占着 ${pm.handles.toLocaleString()} 个系统资源`,
-        title: `${label} 占着太多系统资源`,
-        description: `它打开了 ${pm.handles.toLocaleString()} 个系统资源（句柄）没有关，一般不会超过 ${cfg.handleLeakThreshold.toLocaleString()} 个。时间长了电脑会变慢。`,
-        sideEffect: '只结束这一次，它可能还会自己启动。',
-        rollbackHint: '重新打开软件即可。',
+        metricText: `${pm.handles.toLocaleString()} 个句柄`,
+        title: `${label} 句柄占用过高`,
+        description: `已打开 ${pm.handles.toLocaleString()} 个句柄（系统资源）且未释放，正常情况下不超过 ${cfg.handleLeakThreshold.toLocaleString()} 个。长时间运行会影响系统性能。`,
+        sideEffect: '仅结束本次运行，该程序可能再次自动启动。',
+        rollbackHint: '重新打开该程序即可。',
         requiresAdmin: false,
         actionKind: 'kill_process',
         targetKey: pm.name
@@ -523,13 +523,13 @@ Write-Output "===JSON_END==="
         reason: 'cpu_spike',
         severity: 'medium',
         metricText: `单核 ${pm.confirmPct}%`,
-        title: `${label} 一直占着处理器`,
-        description: `连续两次检查都偏高（单核\u00a0${pm.cpuDeltaPct}%\u00a0→\u00a0${pm.confirmPct}%，内存\u00a0${pm.wsMb}\u00a0MB）。`,
+        title: `${label} 处理器占用持续过高`,
+        description: `连续两次检测占用过高（单核\u00a0${pm.cpuDeltaPct}%\u00a0→\u00a0${pm.confirmPct}%，内存\u00a0${pm.wsMb}\u00a0MB）。`,
         sideEffect:
           lower === 'wetype_update'
-            ? '只结束微信输入法的更新进程，打字不受影响。可以在输入法设置里关掉自动更新。'
-            : '如果你正在用它，先保存里面的内容。',
-        rollbackHint: '需要时重新打开即可。',
+            ? '仅结束微信输入法的更新进程，不影响输入。可在输入法设置中关闭自动更新。'
+            : '如正在使用，请先保存内容。',
+        rollbackHint: '重新打开该程序即可。',
         requiresAdmin: false,
         actionKind: 'kill_process',
         targetKey: pm.name
@@ -570,7 +570,7 @@ Write-Output "===JSON_END==="
       kind: 'process',
       isRunning: getProcCount('GameViewer') > 0 || getSvcRunning('GameViewerService'),
       runningCount: getProcCount('GameViewer'),
-      reason: '你要求保留，用于远程连接这台电脑',
+      reason: '用于远程连接本机',
       lockedSystem: false
     },
     {
@@ -581,7 +581,7 @@ Write-Output "===JSON_END==="
       isRunning: getProcCount('NVIDIA Broadcast') > 0,
       runningCount: getProcCount('NVIDIA Broadcast'),
       reason: hardware.hasNvidiaVirtualAudio
-        ? '声音正在从它输出，关掉会没有声音'
+        ? '当前音频输出设备，关闭后没有声音'
         : '降噪和音频输出',
       lockedSystem: hardware.hasNvidiaVirtualAudio
     },
@@ -592,7 +592,7 @@ Write-Output "===JSON_END==="
       kind: 'process',
       isRunning: getProcCount('RazerAppEngine') > 0,
       runningCount: getProcCount('RazerAppEngine'),
-      reason: '鼠标灵敏度和按键设置需要它',
+      reason: '用于鼠标灵敏度和按键设置',
       lockedSystem: false
     },
     {
@@ -602,7 +602,7 @@ Write-Output "===JSON_END==="
       kind: 'process',
       isRunning: getProcCount('wetype_server') > 0,
       runningCount: getProcCount('wetype_server'),
-      reason: '输入法本身，不会清理',
+      reason: '输入法核心进程，关闭后无法输入',
       lockedSystem: false
     }
   ];
@@ -612,48 +612,48 @@ Write-Output "===JSON_END==="
     {
       id: 'pcie_aspm',
       name: 'PCIe 省电 (ASPM)',
-      description: '关掉后，显卡、固态硬盘和网卡空闲时不降速，减少唤醒时的卡顿',
+      description: '关闭后，显卡、固态硬盘和网卡空闲时不降速，减少唤醒延迟',
       currentValueLabel:
-        hardware.pcieAspmAc === 0 ? '已关掉' : hardware.pcieAspmAc === 1 ? '中等省电' : '最大省电',
+        hardware.pcieAspmAc === 0 ? '已关闭' : hardware.pcieAspmAc === 1 ? '中等省电' : '最大省电',
       isOptimized: hardware.pcieAspmAc === 0,
       locked: false,
-      sideEffect: '待机多耗约 2–5W。',
-      rollbackHint: '可在「更改记录」改回“中等省电”。',
+      sideEffect: '待机功耗增加约 2–5 W。',
+      rollbackHint: '可在“更改记录”中恢复为中等省电。',
       targetValue: 0
     },
     {
       id: 'usb_suspend',
       name: 'USB 选择性暂停',
-      description: '关掉后，空闲时不给 USB 断电，减少无线鼠标、耳机和麦克风唤醒时的卡顿',
-      currentValueLabel: hardware.usbSuspendAc === 0 ? '已关掉' : '开着',
+      description: '关闭后，USB 设备空闲时不断电，减少无线鼠标、耳机和麦克风的唤醒延迟',
+      currentValueLabel: hardware.usbSuspendAc === 0 ? '已关闭' : '已开启',
       isOptimized: hardware.usbSuspendAc === 0,
       locked: false,
-      sideEffect: '功耗几乎不变。',
-      rollbackHint: '可在「更改记录」改回开启。',
+      sideEffect: '功耗基本不变。',
+      rollbackHint: '可在“更改记录”中恢复为开启。',
       targetValue: 0
     },
     {
       id: 'fast_startup',
       name: 'Windows 快速启动',
-      description: '关掉后，每次关机都是完整关机，系统和驱动从头启动',
-      currentValueLabel: hardware.fastStartup === 0 ? '已关掉' : '开着',
+      description: '关闭后，每次关机均为完整关机，开机时重新加载系统和驱动',
+      currentValueLabel: hardware.fastStartup === 0 ? '已关闭' : '已开启',
       isOptimized: hardware.fastStartup === 0,
       locked: false,
-      sideEffect: '开机慢 1–2 秒左右，睡眠和休眠不受影响。',
-      rollbackHint: '可在「更改记录」改回开启。',
+      sideEffect: '开机时间增加约 1–2 秒，不影响睡眠和休眠。',
+      rollbackHint: '可在“更改记录”中恢复为开启。',
       targetValue: 0
     },
     {
       id: 'x3d_balanced_lock',
       name: hardware.isX3DCpu ? 'X3D 平衡电源计划' : 'Windows 平衡电源计划',
       description: hardware.isX3DCpu
-        ? 'X3D 处理器要用“平衡”电源计划，不要切到“卓越性能”'
-        : '需要时全速，空闲时降频',
+        ? 'X3D 处理器需使用“平衡”电源计划，不建议使用“卓越性能”'
+        : '高负载时全速运行，空闲时降低频率',
       currentValueLabel: hardware.powerSchemeName,
       isOptimized: hardware.isBalancedPlan,
       locked: hardware.isBalancedPlan,
-      sideEffect: '保持平衡计划。',
-      rollbackHint: '系统原生默认方案。',
+      sideEffect: '使用平衡电源计划。',
+      rollbackHint: '系统默认电源计划。',
       targetValue: 0
     }
   ];
@@ -674,7 +674,7 @@ Write-Output "===JSON_END==="
   const chosen = (name: string) => whitelistSet.has(name) && !stock.has(name);
   for (const item of inventory.startup) {
     const exe = exeFromCommand(item.command).split('\\').pop()!.replace(/\.exe$/i, '').toLowerCase();
-    if (chosen(exe) || chosen(item.name.toLowerCase())) item.caution = '你把它加进了白名单';
+    if (chosen(exe) || chosen(item.name.toLowerCase())) item.caution = '已加入白名单';
   }
 
   const alerts: SystemAlert[] = [];
@@ -684,7 +684,7 @@ Write-Output "===JSON_END==="
         id: `disk_${d.name}`,
         severity: 'high',
         title: `硬盘状态异常：${d.name}`,
-        description: `Windows 报告它的健康状态是 ${d.health}。先备份重要文件，再考虑换硬盘。`
+        description: `Windows 报告的健康状态为 ${d.health}。请先备份重要文件，并考虑更换硬盘。`
       });
     }
   }
@@ -692,8 +692,8 @@ Write-Output "===JSON_END==="
     alerts.push({
       id: 'low_space',
       severity: 'medium',
-      title: `C 盘只剩 ${hardware.cFreeGb} GB`,
-      description: '空间太少会影响系统更新。可以在「垃圾清理」里看哪些文件最占地方。'
+      title: `C 盘剩余 ${hardware.cFreeGb} GB`,
+      description: '可用空间不足会影响系统更新。可在“垃圾清理”中查看占用空间较大的文件。'
     });
   }
 

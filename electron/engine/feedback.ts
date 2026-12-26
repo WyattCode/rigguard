@@ -14,14 +14,14 @@ export function feedbackText(version: string, windowsBuild: string, snapshots: S
     const day = new Date(last.timestamp).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
     lines.push('', `最近一次处理（${day}${last.restored ? '，已全部撤销' : ''}）：`);
     for (const item of last.items.slice(0, 20)) {
-      const state = item.failed ? '没有生效' : item.restored ? '已撤销' : '已生效';
+      const state = item.failed ? '未生效' : item.restored ? '已撤销' : '已生效';
       lines.push(`- ${clean(item.title)}：${state}`);
     }
-    if (last.items.length > 20) lines.push(`- 另外 ${last.items.length - 20} 项`);
+    if (last.items.length > 20) lines.push(`- 其他 ${last.items.length - 20} 项`);
   } else {
-    lines.push('', '还没有处理记录。');
+    lines.push('', '暂无处理记录。');
   }
-  lines.push('', '遇到的问题：', '');
+  lines.push('', '问题描述：', '');
   return lines.join('\n');
 }
 

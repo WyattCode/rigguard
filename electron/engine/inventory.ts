@@ -80,7 +80,7 @@ const LOCKED_SERVICES = new Set(['amd3dvcachesvc', 'asusfancontrolservice']);
 const INPUT_RE = /wetype|输入法|sogou.*(pinyin|input|ime|cloud)|sgtool|baidupinyin|iflyime|qqpinyin|qqwubi/i;
 
 export const cautionFor = (text: string): string | undefined =>
-  INPUT_RE.test(text) ? '这是输入法，关掉后可能打不了中文' : HARDWARE_RE.test(text) || CONTROL_RE.test(text) ? '和硬件驱动有关，关掉后对应功能可能失效' : undefined;
+  INPUT_RE.test(text) ? '输入法组件，关闭后可能无法输入中文' : HARDWARE_RE.test(text) || CONTROL_RE.test(text) ? '与硬件驱动相关，关闭后对应功能可能失效' : undefined;
 export const isSecurity = (text: string) => SECURITY_RE.test(text);
 
 // Browsers and a few others register under names nobody would recognise.

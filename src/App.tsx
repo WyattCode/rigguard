@@ -259,8 +259,8 @@ export default function App() {
       const userLevel = list.some((a) => !a.requiresAdmin);
       const changed = res.success || (Boolean(res.snapshotId) && (!res.uacCancelled || userLevel));
       if (!res.success) {
-        const rest = res.uacCancelled && userLevel ? '其余不需要管理员权限的项目已经处理好。' : '';
-        showToast('error', `${res.error || '没有处理完'}${rest}`);
+        const rest = res.uacCancelled && userLevel ? '其余不需要管理员权限的项目已处理完成。' : '';
+        showToast('error', `${res.error || '处理未完成。'}${rest}`);
       }
       if (changed) {
         setSettling(true);
@@ -271,12 +271,12 @@ export default function App() {
         const after = await runScan();
         // Without a new check the page would go on showing the old state as current.
         if (!after) setReport(null);
-        if (res.success) showToast('success', `改好了 ${list.length} 项，可在「${PAGE_LABEL.rollback}」撤销。`);
+        if (res.success) showToast('success', `已应用 ${list.length} 项更改，可在“${PAGE_LABEL.rollback}”中撤销。`);
         setSelectedActions(new Map());
       }
     } catch (e) {
       setDiffModalOpen(false);
-      showToast('error', `处理时出错：${e instanceof Error ? e.message : String(e)}`);
+      showToast('error', `处理出错：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setSettling(false);
       setExecuting(false);
@@ -289,7 +289,7 @@ export default function App() {
     try {
       const res = await window.iguard.rollback(snapshotId, actionIds);
       if (res.success) showToast('success', '已撤销所选更改，正在重新体检…');
-      else showToast('error', res.error || '没有撤销成功');
+      else showToast('error', res.error || '撤销失败');
       // Per-user switches are restored before the administrator prompt, so refresh either way.
       await runScan();
       return res.success;
@@ -310,10 +310,10 @@ export default function App() {
       try {
         const res = await window.iguard.rollback(ref.snapshotId, ref.actionIds);
         if (!res.success) {
-          showToast('error', res.error || `「${entry.name}」没有恢复成功`);
+          showToast('error', res.error || `“${entry.name}”恢复失败`);
           break;
         }
-        if (ref === entry.refs[entry.refs.length - 1]) showToast('success', `已恢复「${entry.name}」。现在要用的话，手动打开一次。`);
+        if (ref === entry.refs[entry.refs.length - 1]) showToast('success', `已恢复“${entry.name}”。如需立即使用，请手动打开。`);
       } catch (e) {
         showToast('error', `恢复失败：${e instanceof Error ? e.message : String(e)}`);
         break;
@@ -354,11 +354,11 @@ export default function App() {
         error: res.success
           ? undefined
           : res.uacCancelled
-            ? '你在 Windows 的确认框里点了「否」，需要管理员权限的部分没有处理。可以重新体检后再试。'
-            : res.error || '有一部分没有处理成功。'
+            ? '未获得管理员授权，需要管理员权限的项目未处理。请重新体检后再试。'
+            : res.error || '部分项目处理失败。'
       };
     } catch (e) {
-      result = { error: `处理时出错：${e instanceof Error ? e.message : String(e)}` };
+      result = { error: `处理出错：${e instanceof Error ? e.message : String(e)}` };
     } finally {
       off();
     }
@@ -370,7 +370,7 @@ export default function App() {
       // Without a second check there is nothing honest to compare.
       setRun(null);
       setChecked(false);
-      showToast('error', '处理已经执行，但没能重新体检。请到「更改记录」核对。');
+      showToast('error', '更改已应用，但重新体检失败。请在“更改记录”中核对。');
       return;
     }
     // Write down what did not take, so it is not later counted as done.
@@ -416,9 +416,9 @@ export default function App() {
       const next = await window.iguard.keepPrograms([keyOf(entry.backOn)], true);
       setConfig(next);
       setPrefs(prefsOf(next));
-      showToast('success', `「${entry.name}」会一直开着，不再提示`);
+      showToast('success', `已保留“${entry.name}”的开机启动，不再提示`);
     } catch (e) {
-      showToast('error', `没有保存：${e instanceof Error ? e.message : String(e)}`);
+      showToast('error', `保存失败：${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -427,14 +427,14 @@ export default function App() {
       const next = await window.iguard.ignoreProgram(key, name, on);
       setConfig(next);
       setPrefs((prev) => ({ ...prev, ignored: new Set(next.ignored.map((i) => i.key)) }));
-      showToast('success', on ? `以后不再建议「${name}」，可以在设置里改回来` : `以后会重新建议「${name}」`);
+      showToast('success', on ? `体检将不再建议“${name}”，可在设置中恢复` : `已恢复对“${name}”的建议`);
     } catch (e) {
-      showToast('error', `没有保存：${e instanceof Error ? e.message : String(e)}`);
+      showToast('error', `保存失败：${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
   const installUpdate = async () => {
-    if (!(await window.iguard.updateInstall())) showToast('error', '现在还不能安装，请等当前操作完成后再试');
+    if (!(await window.iguard.updateInstall())) showToast('error', '暂时无法安装，请等待当前操作完成后重试');
   };
 
   const saveSettings = async (patch: Partial<UserConfig>) => {
@@ -442,7 +442,7 @@ export default function App() {
     try {
       setConfig(await window.iguard.saveConfig({ ...config, ...patch }));
     } catch (e) {
-      showToast('error', `设置没有保存：${e instanceof Error ? e.message : String(e)}`);
+      showToast('error', `设置保存失败：${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -457,9 +457,9 @@ export default function App() {
     try {
       const state = await window.iguard.focusStart(config?.focusList ?? []);
       setFocus(state);
-      showToast(state.active ? 'success' : 'error', state.active ? `专注模式已开始，暂停了 ${state.paused.length} 个进程` : '名单里的程序现在没有在运行');
+      showToast(state.active ? 'success' : 'error', state.active ? `专注模式已开始，暂停了 ${state.paused.length} 个进程` : '专注名单中的程序均未运行');
     } catch (e) {
-      showToast('error', `专注模式没有启动：${e instanceof Error ? e.message : String(e)}`);
+      showToast('error', `专注模式启动失败：${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -473,7 +473,7 @@ export default function App() {
       {
         id: 'cmd_daily',
         label: '清理临时文件',
-        hint: '只删过期临时文件和崩溃记录',
+        hint: '不清理缓存和回收站',
         keywords: 'clean temp daily 清理 日清 临时 垃圾',
         category: '快捷操作',
         icon: 'clean',
@@ -482,7 +482,7 @@ export default function App() {
       {
         id: 'cmd_scan',
         label: '重新体检',
-        hint: '只检查，不改动',
+        hint: '仅检查，不做更改',
         keywords: 'scan refresh 体检 检查 刷新 扫描 句柄',
         category: '快捷操作',
         icon: 'scan',
@@ -566,7 +566,7 @@ export default function App() {
       {
         id: 'cmd_quit',
         label: '退出 iGuard',
-        hint: '后台守护也会一起关闭',
+        hint: '后台守护将同时停止',
         keywords: 'quit exit close 退出 关闭',
         category: '系统',
         icon: 'quit',
@@ -610,18 +610,18 @@ export default function App() {
             ))}
           </nav>
           {zoomPct !== 100 && (
-            <button onClick={() => window.iguard.setZoom(100)} className="tool num app-no-drag" title="点击或按 Ctrl+0 恢复 100% 缩放">
+            <button onClick={() => window.iguard.setZoom(100)} className="tool num app-no-drag" title="点击或按 Ctrl+0 恢复为 100%">
               {zoomPct}% ↺
             </button>
           )}
           {focus.active && (
-            <button className="tool pause app-no-drag" onClick={() => setPage('services')} aria-label="专注中" title="专注模式进行中，点开可以结束">
+            <button className="tool pause app-no-drag" onClick={() => setPage('services')} aria-label="专注中" title="专注模式已开启，点击查看">
               <Pause />
               <span>专注中</span>
             </button>
           )}
           {update?.status === 'ready' && (
-            <button className="tool upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null} title={`新版本 ${update.version} 已下载好`}>
+            <button className="tool upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null} title={`新版本 ${update.version} 已下载完成`}>
               <Download />
               <span>{config?.autoUpdate === false ? '安装更新' : '重启更新'}</span>
             </button>
@@ -638,7 +638,7 @@ export default function App() {
             <button className="winbtn" onClick={() => window.iguard.winToggleMaximize()} title={isMaximized ? '向下还原' : '最大化'} aria-label={isMaximized ? '向下还原' : '最大化'}>
               {isMaximized ? <Copy /> : <Square />}
             </button>
-            <button className="winbtn close" onClick={() => window.iguard.winClose()} title={resident ? '关闭窗口，iGuard 留在托盘' : '关闭并彻底退出'} aria-label="关闭">
+            <button className="winbtn close" onClick={() => window.iguard.winClose()} title={resident ? '关闭窗口，iGuard 继续在托盘运行' : '关闭并退出'} aria-label="关闭">
               <X />
             </button>
           </div>
@@ -648,7 +648,7 @@ export default function App() {
 
       <Settling.Provider value={settling}>
       <main key={page} className="view enter">
-        {inTools && !report && (scanFailed ? <NotRead onRetry={() => runScan()} /> : <Reading title="正在读取电脑状态" />)}
+        {inTools && !report && (scanFailed ? <NotRead onRetry={() => runScan()} /> : <Reading title="正在读取系统状态" />)}
         {page === 'overview' && (
           <HomePage
             report={checked ? report : null}
@@ -720,9 +720,9 @@ export default function App() {
       </Settling.Provider>
 
       {showQueue && (
-        <div className="pbar" role="region" aria-label="待处理的改动">
+        <div className="pbar" role="region" aria-label="待应用的更改">
           <div className="t">
-            <b>{settling ? '处理完了，正在重新体检…' : `${actionList.length} 项待处理，还没有改动`}</b>
+            <b>{settling ? '处理完成，正在重新体检…' : `${actionList.length} 项更改待应用`}</b>
             <p className="cut" title={actionList.map((a) => a.title).join('；')}>
               {!settling && `${actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE}。`}
               {actionList.map((a) => a.title).join('；')}
@@ -736,7 +736,7 @@ export default function App() {
                 取消
               </button>
               <button className="btn pri" onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)}>
-                去确认
+                应用更改
               </button>
             </>
           )}
@@ -757,7 +757,7 @@ export default function App() {
       {cleanAsked && (
         <ConfirmDialog
           title="清理临时文件和崩溃记录？"
-          text="删掉的文件不能找回。"
+          text="删除后无法恢复。"
           confirm="清理"
           onCancel={() => setCleanAsked(false)}
           onConfirm={() => {
@@ -767,7 +767,7 @@ export default function App() {
         />
       )}
       {restartAsked && (
-        <ConfirmDialog title="现在重启电脑？" text="请先保存正在编辑的文件。点「重启」后 5 秒开始重启。" confirm="重启" onCancel={() => setRestartAsked(false)} onConfirm={restart} />
+        <ConfirmDialog title="立即重启电脑？" text="请先保存正在编辑的文件。确认后将在 5 秒后重启。" confirm="重启" onCancel={() => setRestartAsked(false)} onConfirm={restart} />
       )}
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
     </div>

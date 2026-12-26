@@ -16,8 +16,8 @@ export async function restoreAllBeforeUninstall(): Promise<void> {
   const ask = await dialog.showMessageBox({
     type: 'question',
     title: 'iGuard',
-    message: `iGuard 改过 ${entries.length} 个项目，卸载前要恢复原样吗？`,
-    detail: `${list(names)}\n\n不恢复的话，它们在卸载后保持现在的样子。以后重新安装 iGuard，还能在“更改记录”里恢复。`,
+    message: `卸载前恢复 iGuard 更改过的 ${entries.length} 个项目？`,
+    detail: `${list(names)}\n\n如不恢复，这些项目将保持当前状态。重新安装 iGuard 后，仍可在“更改记录”中恢复。`,
     buttons: ['恢复', '不恢复'],
     defaultId: 0,
     cancelId: 1,
@@ -34,14 +34,14 @@ export async function restoreAllBeforeUninstall(): Promise<void> {
     const restored = entries.length - left.length;
     if (left.length === 0) {
       message = `已恢复 ${entries.length} 个项目。`;
-      detail = '要用的程序，手动打开一次或重启电脑后生效。';
+      detail = '手动打开相应程序或重启电脑后生效。';
     } else {
-      message = restored > 0 ? `已恢复 ${restored} 个，还有 ${left.length} 个没有恢复。` : `${left.length} 个项目没有恢复。`;
-      detail = `${res.uacCancelled ? '没有通过管理员确认：' : '没有恢复成功：'}${list(left)}\n\n重新安装 iGuard 后，可以在“更改记录”里恢复。`;
+      message = restored > 0 ? `已恢复 ${restored} 个项目，${left.length} 个恢复失败。` : `${left.length} 个项目恢复失败。`;
+      detail = `${res.uacCancelled ? '未获得管理员授权：' : '恢复失败的项目：'}${list(left)}\n\n重新安装 iGuard 后，可在“更改记录”中恢复。`;
     }
   } catch (e) {
-    message = '恢复时出错，没有恢复。';
+    message = '恢复出错，项目未恢复。';
     detail = e instanceof Error ? e.message : String(e);
   }
-  await dialog.showMessageBox({ type: 'info', title: 'iGuard', message, detail, buttons: ['知道了'], noLink: true });
+  await dialog.showMessageBox({ type: 'info', title: 'iGuard', message, detail, buttons: ['确定'], noLink: true });
 }

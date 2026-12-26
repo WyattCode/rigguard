@@ -117,7 +117,7 @@ function remindIfLowSpace(): void {
   if (!drive || !shouldRemind(drive.freeGb, drive.totalGb, lastReminded(), Date.now())) return;
   if (!Notification.isSupported()) return;
   saveReminded({ at: Date.now(), freeGb: drive.freeGb });
-  notify('low_space', `C 盘只剩 ${drive.freeGb} GB`, '空间太少会拖慢电脑、装不上系统更新。点这里去垃圾清理。', 'clean');
+  notify('low_space', `C 盘剩余 ${drive.freeGb} GB`, '可用空间不足，会影响系统更新和运行速度。点击打开垃圾清理。', 'clean');
 }
 
 export async function autoCleanIfDue(): Promise<void> {
@@ -133,7 +133,7 @@ export async function autoCleanIfDue(): Promise<void> {
 /** Said once each time a blocked program's window is closed and it stays behind. */
 function tellLeftover(def: SealedTargetDef, now: { count: number; mb: number }): void {
   if (now.count === 0) return;
-  notify(`left_${def.key}`, `${def.label} 关窗后还在后台`, `占 ${now.mb} MB 内存。点这里可以结束它。`, () => void askToEnd(def));
+  notify(`left_${def.key}`, `${def.label} 仍在后台运行`, `窗口已关闭，占用 ${now.mb} MB 内存。点击可结束进程。`, () => void askToEnd(def));
 }
 
 let asking = false;
@@ -153,25 +153,25 @@ async function showBox(options: Electron.MessageBoxOptions): Promise<number> {
 async function askToEnd(def: SealedTargetDef): Promise<void> {
   if (asking) return;
   asking = true;
-  const tell = (message: string, detail = '') => showBox({ type: 'info', message, detail, buttons: ['知道了'] });
+  const tell = (message: string, detail = '') => showBox({ type: 'info', message, detail, buttons: ['确定'] });
   try {
     const now = await lookAt(def);
-    if (now.count === 0) return void (await tell(`${def.label} 已经退出了。`));
-    if (now.window) return void (await tell(`${def.label} 又开着窗口，没有结束它。`));
+    if (now.count === 0) return void (await tell(`${def.label} 已退出。`));
+    if (now.window) return void (await tell(`${def.label} 有打开的窗口，未结束。`));
     const response = await showBox({
       type: 'question',
-      message: `结束 ${def.label} 吗？`,
-      detail: `它没有开着的窗口，占 ${now.mb} MB 内存。\n正在播放、下载或收消息的话会中断。`,
-      buttons: ['结束', '不结束'],
+      message: `结束 ${def.label}？`,
+      detail: `该程序没有打开的窗口，占用 ${now.mb} MB 内存。\n结束后，正在进行的播放、下载和消息接收会中断。`,
+      buttons: ['结束', '取消'],
       defaultId: 1,
       cancelId: 1
     });
     if (response !== 0) return;
     const res = await endLeftover(def);
-    if (res.window) await tell(`${def.label} 又开着窗口，没有结束它。`);
-    else if (res.left > 0) await tell(`${def.label} 还有 ${res.left} 个进程没有结束。`, '可能需要管理员权限。在 iGuard 的“后台程序”里可以再次拦住它。');
+    if (res.window) await tell(`${def.label} 有打开的窗口，未结束。`);
+    else if (res.left > 0) await tell(`${def.label} 仍有 ${res.left} 个进程未结束。`, '可能需要管理员权限。可在 iGuard 的“后台程序”中重新禁用。');
   } catch (e) {
-    await tell(`没有结束 ${def.label}。`, e instanceof Error ? e.message : String(e));
+    await tell(`结束 ${def.label} 失败。`, e instanceof Error ? e.message : String(e));
   } finally {
     asking = false;
   }
@@ -235,7 +235,7 @@ ${RUN_ENTRIES_PS}
       if (whitelist.has(name) || ['idle', 'powershell', 'wmiprvse', 'iguard'].includes(name)) continue;
       if (p.cpu >= cfg.cpuSpikeThresholdPct || p.handles >= cfg.handleLeakThreshold) {
         hot.add(name);
-        if (lastHot.has(name)) notify(`hot_${name}`, `${p.name} 持续占用过高`, '打开 iGuard 查看并处理');
+        if (lastHot.has(name)) notify(`hot_${name}`, `${p.name} 占用持续过高`, '点击打开 iGuard 处理。');
       }
     }
     lastHot = hot;
@@ -257,7 +257,7 @@ ${RUN_ENTRIES_PS}
       }
       const { state, say } = nextWatch(before, { running: mine.length > 0 || service, window });
       watch.set(def.key, state);
-      if (say === 'back') notify(`back_${def.key}`, '已拦住的程序又在运行', def.label, 'services');
+      if (say === 'back') notify(`back_${def.key}`, '已禁用的程序再次运行', def.label, 'services');
       if (say === 'left' && now) tellLeftover(def, now);
     }
     // Something without a window gets its second look sooner than the next regular pass.

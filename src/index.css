@@ -41,8 +41,6 @@
   --onsave: #ffffff;
   --can: #d6d6dc;
   --oncan: #18181a;
-  --free: transparent;
-  --freeline: #d6d6dc;
   --onfree: #606066;
   --bar: #606066;
   --use: #d6d6dc;
@@ -84,8 +82,6 @@
   --topctlh: #38383c;
   --other: #1c1c1e;
   --prog: #1c1c1e;
-  --free: transparent;
-  --freeline: #38383c;
   --bar: #a4a4ab;
   --use: #48484d;
   --ok: #f3f3f5;
@@ -209,9 +205,9 @@ svg.lucide {
 .titlebar > b {
   font-size: 20px;
 }
-/* A fifth lower than the marked tab, on the same middle line. */
+/* Somewhat lower than the marked tab, on the same middle line. */
 .tool {
-  --toolh: round(calc((var(--tabh) - 8px) * 0.8), 2px);
+  --toolh: round(calc((var(--tabh) - 8px) * 0.88), 2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -371,10 +367,10 @@ svg.lucide {
   background: var(--save);
   color: var(--onsave);
 }
+/* The same block as the ones in use; its grey words set it apart. */
 .sg.free {
-  background: var(--free);
+  background: var(--card);
   color: var(--onfree);
-  box-shadow: inset 0 0 0 1px var(--freeline);
 }
 
 /* In the title bar, above everything that changes height, so the tabs stay where they are on every page. */

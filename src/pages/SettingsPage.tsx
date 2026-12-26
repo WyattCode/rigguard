@@ -17,13 +17,13 @@ interface Props {
 }
 
 function updateText(u: UpdateState, auto: boolean): string {
-  if (u.status === 'unsupported') return '这是免安装版，不能自动更新。';
+  if (u.status === 'unsupported') return '免安装版不支持自动更新。';
   if (u.status === 'checking') return '正在检查…';
   if (u.status === 'downloading') return `正在下载 ${u.version}，已完成 ${u.percent ?? 0}%`;
-  if (u.status === 'ready') return `${u.version} 已下载好。${auto ? '退出时自动安装。' : '点按钮才会安装。'}`;
-  if (u.status === 'latest') return '已经是最新版本。';
-  if (u.status === 'error') return '这次没有检查成功，请确认能打开 GitHub。';
-  return auto ? '启动时和之后每 6 小时检查一次。' : '自动更新已关闭，需要时手动检查。';
+  if (u.status === 'ready') return `${u.version} 已下载完成。${auto ? '退出时自动安装。' : '点击按钮后安装。'}`;
+  if (u.status === 'latest') return '已是最新版本。';
+  if (u.status === 'error') return '检查更新失败，请确认可以访问 GitHub。';
+  return auto ? '启动时检查，之后每 6 小时检查一次。' : '自动更新已关闭，可手动检查。';
 }
 
 const THEME_ICON: Record<ThemePref, React.ReactNode> = { system: <Monitor />, light: <Sun />, dark: <Moon /> };
@@ -31,14 +31,14 @@ const THEME_ICON: Record<ThemePref, React.ReactNode> = { system: <Monitor />, li
 export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme, update, onCheckUpdate, onInstallUpdate, onUnignore }) => {
   if (!config) return null;
   const rows: { key: 'guardEnabled' | 'launchAtLogin' | 'autoCleanWeekly'; title: string; desc: string; disabled?: boolean }[] = [
-    { key: 'guardEnabled', title: '后台守护', desc: '留在托盘。占用过高、拦住的又运行、新增开机启动、C 盘快满时通知。' },
+    { key: 'guardEnabled', title: '后台守护', desc: '在托盘运行。占用过高、已禁用的程序再次运行、新增开机启动、C 盘空间不足时发送通知。' },
     {
       key: 'launchAtLogin',
-      title: '开机时自动守护',
-      desc: config.guardEnabled ? '开机后直接进托盘。' : '需要先打开后台守护。',
+      title: '开机时启动后台守护',
+      desc: config.guardEnabled ? '开机后在托盘运行，不显示窗口。' : '需要先开启后台守护。',
       disabled: !config.guardEnabled
     },
-    { key: 'autoCleanWeekly', title: '每周自动清理', desc: '只删超过一天的临时文件、崩溃记录和错误报告。' }
+    { key: 'autoCleanWeekly', title: '每周自动清理', desc: '仅删除崩溃记录、错误报告和 24 小时前的临时文件。' }
   ];
 
   const ready = update?.status === 'ready';
@@ -69,7 +69,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
             {update && (
               <Row
                 wrap
-                name={ready ? `新版本 ${update.version} 可以安装` : `当前版本 ${update.current}`}
+                name={ready ? `新版本 ${update.version} 可安装` : `当前版本 ${update.current}`}
                 sub={updateText(update, config.autoUpdate).replace(/。$/, '')}
                 control={
                   ready ? (
@@ -113,8 +113,8 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
                   key={i.key}
                   name={i.name}
                   control={
-                    <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`重新建议 ${i.name}`}>
-                      重新建议
+                    <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`移除 ${i.name}`}>
+                      移除
                     </button>
                   }
                 />
@@ -125,7 +125,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
             <Row
               wrap
               name="复制版本号和处理记录"
-              sub="不上传，由你自己发出去"
+              sub="不会自动上传"
               control={
                 <button className="btn" onClick={copy}>
                   {copied ? <Check /> : <Copy />}
@@ -134,8 +134,8 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
               }
             />
             <Row
-              name="到 GitHub 反馈"
-              sub="用浏览器打开，需要 GitHub 账号"
+              name="在 GitHub 上反馈"
+              sub="在浏览器中打开，需要 GitHub 账号"
               control={
                 <button className="btn" onClick={() => void window.iguard.openFeedback()}>
                   打开

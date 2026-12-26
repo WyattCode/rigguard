@@ -67,26 +67,26 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
       <Row
         key={a.key}
         name={a.label}
-        sub={queued ? '将拦住，确认后才会改' : isApp ? a.caution || (about ? ifItStops(about) : a.publisher !== a.label && a.publisher) : (a.brief ?? a.sideEffect.replace(/。$/, ''))}
+        sub={queued ? '将禁用，待应用' : isApp ? a.caution || (about ? ifItStops(about) : a.publisher !== a.label && a.publisher) : (a.brief ?? a.sideEffect.replace(/。$/, ''))}
         warn={queued || Boolean(isApp && a.caution)}
         queued={queued}
         bar={a.memMb / biggest}
-        value={a.memMb >= 1 ? fmtMb(a.memMb) : <small>{a.runningCount ? '很小' : '没在运行'}</small>}
-        control={queueButton(action, '拦住', a.label)}
+        value={a.memMb >= 1 ? fmtMb(a.memMb) : <small>{a.runningCount ? '< 1 MB' : '未运行'}</small>}
+        control={queueButton(action, '禁用', a.label)}
       >
         <p>{isApp ? about || UNKNOWN_PROGRAM : a.sideEffect}</p>
         {isApp && a.caution && <p className="warnt">{a.caution}</p>}
-        {isApp && a.publisher && a.publisher !== a.label && <p className="mut">公司：{a.publisher}</p>}
+        {isApp && a.publisher && a.publisher !== a.label && <p className="mut">发布者：{a.publisher}</p>}
         <p className="mut">
-          {a.runningCount ? `正在运行 ${a.runningCount} 个进程` : '现在没在运行'}
-          {ways ? `，靠 ${ways}启动` : ''}。
+          {a.runningCount ? `正在运行 ${a.runningCount} 个进程` : '当前未运行'}
+          {ways ? `，通过 ${ways}启动` : ''}。
         </p>
       </Row>
     );
   };
 
   const again = (t: SealedTargetStatus) =>
-    queueButton({ id: `seal_${t.key}`, kind: 'seal_target', title: `禁止后台运行：${t.label}`, impactNote: t.sideEffect, rollbackNote: t.rollbackHint, requiresAdmin: true, payload: { targetKey: t.key } }, '再次拦住', t.label);
+    queueButton({ id: `seal_${t.key}`, kind: 'seal_target', title: `禁止后台运行：${t.label}`, impactNote: t.sideEffect, rollbackNote: t.rollbackHint, requiresAdmin: true, payload: { targetKey: t.key } }, '重新禁用', t.label);
 
   /** What one alert says and what can be done about it, for the headline or for a row. */
   const alarm = (an: AnomalyItem, big: boolean) => {
@@ -102,18 +102,18 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
       onToggleAction(pick);
     };
     return {
-      note: fixed ? (row?.isProtected ? '受保护，iGuard 不会结束它。' : '系统进程，不能结束。重启电脑通常能恢复。') : block ? `拦住后不再自己启动。${block.impactNote}` : an.sideEffect,
+      note: fixed ? (row?.isProtected ? '受保护，iGuard 不会结束该进程。' : '系统进程，无法结束。重启电脑通常可恢复。') : block ? `禁用后不再自动运行。${block.impactNote}` : an.sideEffect,
       buttons: (
         <>
-          {block && <QueueButton big={big} main={big} icon={big && <Shield />} queued={selectedActions.has(block.id)} idle="拦住它" undo="取消拦住" label={`拦住 ${an.label}`} onClick={() => choose(block, end)} />}
+          {block && <QueueButton big={big} main={big} icon={big && <Shield />} queued={selectedActions.has(block.id)} idle="禁用" undo="取消禁用" label={`禁用 ${an.label}`} onClick={() => choose(block, end)} />}
           {!fixed && (
             <QueueButton
               big={big}
               main={big && !block}
               queued={selectedActions.has(end.id)}
-              idle={!kill ? '再次拦住' : block ? '只结束这一次' : '结束它'}
+              idle={!kill ? '重新禁用' : block ? '仅结束本次运行' : '结束进程'}
               undo={kill ? '取消结束' : '取消'}
-              label={`${kill ? '结束' : '再次拦住'} ${an.label}`}
+              label={`${kill ? '结束' : '重新禁用'} ${an.label}`}
               onClick={() => choose(end, block)}
             />
           )}
@@ -159,13 +159,13 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
               <span className="block">{lead.note}</span>
             </>
           ) : (
-            `没有异常。${busiest ? `占内存最多的是${/^[\x00-\x7f]/.test(busiest.label) ? ' ' : ''}${busiest.label}。` : ''}`
+            `没有异常。${busiest ? `${busiest.label}${/[\x21-\x7e]$/.test(busiest.label) ? ' ' : ''}内存占用最高。` : ''}`
           )
         }
         actions={lead?.buttons}
       />
       {others.length > 0 && (
-            <Section title={`另外 ${others.length} 个异常`}>
+            <Section title={`其他异常 ${others.length} 个`}>
               {others.map((an) => {
                 const a = alarm(an, false);
                 return (
@@ -179,27 +179,27 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
             </Section>
           )}
       <Section
-            title="可以拦住的"
-            note="拦住后不再自己启动"
+            title="可禁用的程序"
+            note="禁用后不再自动运行"
             right={
               idle.length > 0 && (
                 <button className="btn" onClick={() => setShowIdle((v) => !v)} aria-expanded={showIdle}>
-                  {showIdle ? '收起' : `另外 ${idle.length} 个没在运行`}
+                  {showIdle ? '收起' : `显示 ${idle.length} 个未运行`}
                 </button>
               )
             }
           >
-            {shown.length > 0 ? shown.map(candidate) : <Row name={candidates.length > 0 ? '现在没有在后台运行的' : '没有可拦的程序'} />}
+            {shown.length > 0 ? shown.map(candidate) : <Row name={candidates.length > 0 ? '当前没有程序在后台运行' : '没有可禁用的程序'} />}
           </Section>
       {mine.length > 0 && (
-        <Section title="你选择保留的" note={`${mine.length} 个，体检不再建议拦`}>
+        <Section title="已保留的程序" note={`${mine.length} 个，体检不再建议禁用`}>
           {mine.map(candidate)}
         </Section>
       )}
       {better.length > 0 && (
         <Section
-          title="建议保留的"
-          note={`${better.length} 个，拦住可能影响使用`}
+          title="建议保留的程序"
+          note={`${better.length} 个，禁用可能影响使用`}
           right={
             <button className="btn" onClick={() => setShowBetter((v) => !v)} aria-expanded={showBetter}>
               {showBetter ? '收起' : '展开'}
@@ -212,13 +212,13 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
       <ProcessRanking processes={report.processes} biggest={biggest} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />
       {blocked.length > 0 && (
             <Section
-              title="已经拦住的"
-              note="在更改记录里恢复"
+              title="已禁用的程序"
+              note="可在更改记录中恢复"
               right={
                 quiet.length > 0 &&
                 dirty.length > 0 && (
                   <button className="btn" onClick={() => setShowClean((v) => !v)} aria-expanded={showClean}>
-                    {showClean ? '收起' : `另外 ${quiet.length} 个`}
+                    {showClean ? '收起' : `显示其他 ${quiet.length} 个`}
                   </button>
                 )
               }
@@ -227,7 +227,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
                 <Row
                   key={t.key}
                   name={t.label}
-                  sub={t.hasWindow ? '你正开着它' : `又在运行，${t.runningCount} 个进程`}
+                  sub={t.hasWindow ? '有打开的窗口' : `仍在运行，${t.runningCount} 个进程`}
                   warn={!t.hasWindow}
                   control={!t.hasWindow && again(t)}
                 >
@@ -236,7 +236,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
               ))}
               {(showClean || dirty.length === 0) &&
                 quiet.map((t) => (
-                  <Row key={t.key} name={t.label} sub="没有在运行" control={<span className="tag ok">已拦住</span>}>
+                  <Row key={t.key} name={t.label} sub="未运行" control={<span className="tag ok">已禁用</span>}>
                     <p>{t.sideEffect}</p>
                   </Row>
                 ))}
@@ -244,7 +244,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
           )}
       <Section
             title="专注模式"
-            note={focus.active ? `已暂停 ${focus.paused.length} 个进程` : '暂停名单里的程序，结束后恢复'}
+            note={focus.active ? `已暂停 ${focus.paused.length} 个进程` : '暂停名单中的程序，结束后自动恢复'}
             right={
               focus.active ? (
                 <button className="btn pri" onClick={onFocusStop}>
@@ -259,7 +259,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
               )
             }
           >
-            {focusList.length === 0 && <Row name="名单是空的" sub="在占用排行里点开一个程序，选“专注时暂停”" />}
+            {focusList.length === 0 && <Row name="名单为空" sub="在占用排行中展开程序，选择“专注时暂停”" />}
             {focusList.map((n) => {
               const p = report.processes.find((x) => x.name === n);
               const name = p?.label ?? n;
@@ -267,17 +267,17 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
                 <Row
                   key={n}
                   name={name}
-                  sub={focus.active ? '结束专注后恢复' : '开始后没有响应，结束后恢复'}
+                  sub={focus.active ? '结束专注后恢复' : '开始后暂停运行，结束后恢复'}
                   control={
-                    <button className="btn" onClick={() => toggleFocus(n)} aria-label={`从专注名单移出 ${name}`}>
-                      移出
+                    <button className="btn" onClick={() => toggleFocus(n)} aria-label={`从专注名单移除 ${name}`}>
+                      移除
                     </button>
                   }
                 />
               );
             })}
           </Section>
-      <Section title="受保护的程序" note="不会被结束或关掉">
+      <Section title="受保护的程序" note="不会被结束或禁用">
             {report.protectedItems.map((p) => (
               <Row
                 key={p.id}
@@ -290,7 +290,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
       {config && (
             <Section
               title="白名单"
-              note="占用再高也不提醒"
+              note="占用过高时不提醒"
               after={
                 <>
                   <div className="chips">
@@ -302,7 +302,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
                         </button>
                       </span>
                     ))}
-                    {config.whitelistProcesses.length === 0 && <p className="mut">白名单是空的。</p>}
+                    {config.whitelistProcesses.length === 0 && <p className="mut">白名单为空。</p>}
                   </div>
                   <div className="addline">
                     <label className="field">
@@ -310,15 +310,15 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
                         value={newWhite}
                         onChange={(e) => setNewWhite(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && addWhitelist(newWhite)}
-                        placeholder="输入程序名"
+                        placeholder="输入进程名称"
                         aria-label="要加入白名单的程序名"
                       />
                     </label>
                     <button className="btn" onClick={() => addWhitelist(newWhite)} disabled={!newWhite.trim() || listed(newWhite)}>
-                      {listed(newWhite) ? '已在名单里' : '加入'}
+                      {listed(newWhite) ? '已添加' : '添加'}
                     </button>
                   </div>
-                  <p className="foot">你自己加的，体检也不会建议关它的开机启动。预先放的常见软件可以删。</p>
+                  <p className="foot">对手动添加的程序，体检不会建议关闭其开机启动。预置的常见软件可以移除。</p>
                 </>
               }
             />

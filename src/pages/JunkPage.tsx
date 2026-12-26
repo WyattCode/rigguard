@@ -149,7 +149,7 @@ const Scanning: React.FC<{ items: JunkItem[] }> = ({ items }) => {
   const max = Math.max(1, ...items.map((i) => i.sizeMb));
   return (
     // In the order they are looked at: sorting by size would shuffle the rows while they are read.
-    <Section title="正在扫描" note="只读取，不删除" wide>
+    <Section title="正在扫描" note="仅读取，不删除文件" wide>
       {items.map((i) => {
         const found = i.fileCount > 0;
         return (
@@ -158,7 +158,7 @@ const Scanning: React.FC<{ items: JunkItem[] }> = ({ items }) => {
             name={i.name}
             icon={<StateIcon state={i.measuring ? 'doing' : found || i.unknown ? 'done' : 'nothing'} />}
             bar={found ? i.sizeMb / max : 0}
-            value={found ? i.measuring ? figure(i.sizeMb) : size(i) : <small>{i.measuring ? '正在查' : i.unknown ? '读不到' : '无'}</small>}
+            value={found ? i.measuring ? figure(i.sizeMb) : size(i) : <small>{i.measuring ? '扫描中' : i.unknown ? '无法读取' : '无'}</small>}
           />
         );
       })}
@@ -182,9 +182,9 @@ const Steps: React.FC<{ run: Run }> = ({ run }) => {
           key={i.id}
           name={i.name}
           icon={<StateIcon state={nothing ? 'nothing' : st === 'done' ? 'done' : st === 'running' ? 'doing' : 'todo'} />}
-          sub={st === 'done' && !!step?.skipped && `${step.skipped.toLocaleString()} 个在使用`}
+          sub={st === 'done' && !!step?.skipped && `${step.skipped.toLocaleString()} 个被占用`}
           bar={nothing ? 0 : freed / max}
-          value={st === 'waiting' ? <small>{size(i)}</small> : nothing ? <small>没清掉</small> : st === 'done' && step?.files === 0 ? <small>没有文件</small> : figure(freed)}
+          value={st === 'waiting' ? <small>{size(i)}</small> : nothing ? <small>未清理</small> : st === 'done' && step?.files === 0 ? <small>没有文件</small> : figure(freed)}
         />
       );
     })}
@@ -206,7 +206,7 @@ function parts(items: { id: string; name: string; mb: number; kind: Slice['kind'
   const rest = list.slice(cutAt);
   return [
     ...list.slice(0, cutAt).map((i) => ({ key: i.id, name: i.name, mb: i.mb, kind: i.kind })),
-    ...(rest.length > 0 ? [{ key: `rest-${rest[0].kind}`, name: `另外 ${rest.length} 项`, mb: total(rest.map((r) => ({ sizeMb: r.mb }))), kind: rest[0].kind }] : [])
+    ...(rest.length > 0 ? [{ key: `rest-${rest[0].kind}`, name: `其他 ${rest.length} 项`, mb: total(rest.map((r) => ({ sizeMb: r.mb }))), kind: rest[0].kind }] : [])
   ];
 }
 
@@ -217,7 +217,7 @@ export const JunkStrip: React.FC = () => {
   const { run, report } = s;
   const part = (i: JunkItem, kind: Slice['kind']) => ({ id: i.id, name: i.name, mb: i.sizeMb, kind });
   let slices: Slice[];
-  let title = '可清理的内容';
+  let title = '可清理项目';
   // Nothing big enough to draw is not the same as nothing to clean.
   const tiny = (items: JunkItem[], none: string) => (items.some((i) => i.unknown) ? '大小未知' : items.some((i) => i.fileCount > 0) ? '不到 1 MB' : none);
   let nothing = '';
@@ -227,12 +227,12 @@ export const JunkStrip: React.FC = () => {
       const x = step(i);
       return x && (run.result || x.state === 'done') ? [{ ...part(i, 'free'), mb: x.freedMb }] : [];
     });
-    title = run.result ? '清掉的内容' : '正在清理';
-    nothing = !run.result ? '正在清理' : run.result.deletedFiles > 0 ? '不到 1 MB' : '没有释放空间';
+    title = run.result ? '已清理' : '正在清理';
+    nothing = !run.result ? '正在清理' : run.result.deletedFiles > 0 ? '不到 1 MB' : '未释放空间';
     const waiting = run.result ? [] : run.items.filter((i) => step(i)?.state !== 'done').map((i) => part(i, 'save'));
     slices = run.result ? parts(freed, PARTS) : [...parts(freed, 3), ...parts(waiting, 3)];
   } else if (s.scanning || !report) {
-    nothing = s.scanning || !s.error ? '正在扫描' : '没能统计';
+    nothing = s.scanning || !s.error ? '正在扫描' : '统计失败';
     slices = parts((s.live ?? []).map((i) => part(i, 'save')), PARTS);
   } else {
     const items = report.items.filter(shown);
@@ -243,8 +243,8 @@ export const JunkStrip: React.FC = () => {
     const rest = (x: Slice) => Number(x.key.startsWith('rest-'));
     slices = [
       // What stayed behind last time is drawn as plain use: it is ticked, but may stay again.
-      ...[...parts(goes.filter((i) => !i.stuck).map((i) => part(i, 'save')), PARTS - 2), ...parts(held.map((i) => part(i, 'prog')), 1).map((x) => ({ ...x, key: 'held', name: '不一定能清' }))].sort((a, b) => rest(a) - rest(b) || b.mb - a.mb),
-      ...parts(stays.map((i) => part(i, 'other')), 1).map((x) => ({ ...x, name: stays.length === 1 ? x.name : '没勾选的' }))
+      ...[...parts(goes.filter((i) => !i.stuck).map((i) => part(i, 'save')), PARTS - 2), ...parts(held.map((i) => part(i, 'prog')), 1).map((x) => ({ ...x, key: 'held', name: '可能被占用' }))].sort((a, b) => rest(a) - rest(b) || b.mb - a.mb),
+      ...parts(stays.map((i) => part(i, 'other')), 1).map((x) => ({ ...x, name: stays.length === 1 ? x.name : '未选择' }))
     ];
   }
   if (slices.length === 0) slices = [{ key: 'none', name: nothing, mb: 1, kind: 'free', bare: true }];
@@ -268,11 +268,11 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
   // In use last time, but perhaps not now: it counts towards the most that can be freed, and is named as doubtful.
   const doubtful = picked.filter((i) => i.stuck && i.sizeMb >= 1);
   const pickedMb = total(picked);
-  const doubt = doubtful.length === 0 ? '' : doubtful.length === picked.length ? '上次正在使用，没清掉，这次不一定能清。' : `其中 ${fmtMb(total(doubtful))} 上次正在使用，没清掉，这次不一定能清。`;
+  const doubt = doubtful.length === 0 ? '' : doubtful.length === picked.length ? '上次清理时被占用，本次可能仍无法清理。' : `其中 ${fmtMb(total(doubtful))} 上次清理时被占用，本次可能仍无法清理。`;
   const on = picked.length;
   // Counted before anything is deleted, so files that turn out to be in use make it less;
   // a folder too large to finish counting can make it more.
-  const upTo = picked.some((i) => i.partial) ? '大约' : '最多';
+  const upTo = picked.some((i) => i.partial) ? '预计' : '最多';
   const openApps = [...new Set(picked.flatMap((i) => i.openApp ?? []))];
 
   const live = phase === 'scanning' ? (s.live ?? []) : [];
@@ -308,25 +308,25 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
   let title = '';
   let sub = s.error;
   if (phase === 'scanning') {
-    title = figureMb >= 1 ? `已找到 ${fmtMb(figureMb)}` : '正在扫描…';
-    sub = live.length ? `已查完 ${checked} / ${live.length} 类。只读取，不删除。` : '只读取，不删除。';
+    title = figureMb >= 1 ? `已发现 ${fmtMb(figureMb)}` : '正在扫描…';
+    sub = live.length ? `已扫描 ${checked} / ${live.length} 类。仅读取，不删除文件。` : '仅读取，不删除文件。';
   } else if (phase === 'cleaning' && run) {
-    title = figureMb >= 1 ? `已释放 ${fmtMb(figureMb)}` : '正在清理…';
+    title = figureMb >= 1 ? `正在清理，已释放 ${fmtMb(figureMb)}` : '正在清理…';
     const now = run.items.find((i) => i.id === steps.find((x) => x.state === 'running')?.id);
-    sub = `${now ? `正在清理${/^[\x00-\x7f]/.test(now.name) ? ' ' : ''}${now.name}，` : ''}已完成 ${cleaned} / ${run.items.length} 项。`;
+    sub = `${now ? `当前：${now.name}，` : ''}已完成 ${cleaned} / ${run.items.length} 项。`;
   } else if (result) {
-    title = result.deletedFiles === 0 ? '没有删掉任何文件' : result.freedMb < 1 ? '已清理' : `释放了 ${fmtMb(figureMb)}`;
+    title = result.deletedFiles === 0 ? '未删除任何文件' : result.freedMb < 1 ? '清理完成' : `已释放 ${fmtMb(figureMb)}`;
     sub = [
-      result.deletedFiles > 0 ? `删除了 ${result.deletedFiles.toLocaleString()} 个文件。` : '',
-      result.skippedFiles > 0 ? `${result.skippedFiles.toLocaleString()} 个正在使用或没有权限，没有删。` : '',
-      result.failed.length > 0 ? `${result.failed.join('、')}没有清掉。` : ''
+      result.deletedFiles > 0 ? `已删除 ${result.deletedFiles.toLocaleString()} 个文件。` : '',
+      result.skippedFiles > 0 ? `${result.skippedFiles.toLocaleString()} 个文件被占用或无访问权限，未删除。` : '',
+      result.failed.length > 0 ? `${result.failed.join('、')}清理失败。` : ''
     ].join('');
   } else if (phase === 'ready' && report) {
-    title = picked.length > 0 ? (pickedMb >= 1 ? `${upTo}可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '还没有勾选项目';
+    title = picked.length > 0 ? (pickedMb >= 1 ? `${upTo}可释放 ${fmtMb(pickedMb)}` : `已选择 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '未选择清理项目';
     // Only a last time that freed something is worth a mention.
     const log = report.log && report.log.lastFreedMb > 0 ? report.log : null;
-    sub = s.error || doubt || (log ? `上次清理是 ${day(log.lastAt)}，释放了 ${fmtMb(log.lastFreedMb)}。` : '');
-  } else title = '没能统计';
+    sub = s.error || doubt || (log ? `上次清理：${day(log.lastAt)}，释放 ${fmtMb(log.lastFreedMb)}。` : '');
+  } else title = '统计失败';
 
   const max = Math.max(1, ...items.map((i) => i.sizeMb));
 
@@ -344,12 +344,12 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
               {items.length > 0 && (
                 <button className="btn pri big" onClick={() => setAsking(true)} disabled={on === 0}>
                   <Trash2 />
-                  {on > 0 ? `清理勾选的 ${on} 项` : '先勾选要清理的'}
+                  {on > 0 ? `清理已选 ${on} 项` : '请先选择项目'}
                 </button>
               )}
               <button className="btn big" onClick={() => scan()}>
                 <RefreshCw />
-                重新统计
+                重新扫描
               </button>
             </>
           ) : phase === 'done' ? (
@@ -360,7 +360,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
           ) : phase === 'failed' ? (
             <button className="btn pri big" onClick={() => scan()}>
               <RefreshCw />
-              重新统计
+              重新扫描
             </button>
           ) : undefined
         }
@@ -373,8 +373,8 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
         <>
             {items.length > 0 && (
               <Section
-                title="可以清理的"
-                note={on === items.length ? `${on} 项，全部勾选` : `${items.length} 项，勾选了 ${on} 项`}
+                title="可清理的项目"
+                note={on === items.length ? `${on} 项，已全选` : `${items.length} 项，已选 ${on} 项`}
                 wide
                 tick={<Tick state={on === 0 ? false : on === items.length ? true : 'mixed'} label="全选" onClick={() => flip(items.map((i) => i.id), on !== items.length)} />}
               >
@@ -384,7 +384,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
                     name={i.name}
                     off={!s.picked.has(i.id)}
                     tick={<Tick state={s.picked.has(i.id)} label={`清理 ${i.name}`} onClick={() => flip([i.id], !s.picked.has(i.id))} />}
-                    sub={i.openApp ? `${i.openApp} 还在运行，退出后才能清干净` : i.stuck ? '上次清理时正在使用，没清掉' : i.consequence.replace(/。$/, '')}
+                    sub={i.openApp ? `${i.openApp} 正在运行，退出后可清理更多` : i.stuck ? '上次清理时被占用，未清理' : i.consequence.replace(/。$/, '')}
                     warn={Boolean(i.openApp || i.stuck || i.group === 'recycle')}
                     bar={i.sizeMb / max}
                     value={i.unknown ? <small>大小未知</small> : size(i)}
@@ -400,16 +400,16 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
             )}
             {report.installers.length > 0 && (
               <Section
-                title="下载里的安装包"
-                note="你的文件，iGuard 不删除"
-                after={report.installers.length > 8 && <p className="foot">另外 {report.installers.length - 8} 个较小的没有列出。</p>}
+                title="下载文件夹中的安装包"
+                note="个人文件，iGuard 不会删除"
+                after={report.installers.length > 8 && <p className="foot">另有 {report.installers.length - 8} 个较小的文件未列出。</p>}
               >
                 {report.installers.slice(0, 8).map((f) => (
                   <Row
                     key={f.path}
                     name={f.name}
                     label={f.path}
-                    sub={`${fmtMb(f.sizeMb)}，下载超过 7 天`}
+                    sub={`${fmtMb(f.sizeMb)}，下载已超过 7 天`}
                     control={
                       <button className="btn" onClick={() => window.iguard.showInFolder(f.path)} aria-label={`打开 ${f.name} 的位置`}>
                         打开位置
@@ -424,7 +424,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
       )}
 
       {asking && (
-        <Dialog label="清理这些内容？" onClose={() => setAsking(false)} alert width={460}>
+        <Dialog label="确认清理" onClose={() => setAsking(false)} alert width={460}>
           <h2>{pickedMb >= 1 ? `清理 ${on} 项，${upTo}释放 ${fmtMb(pickedMb)}？` : `清理 ${on} 项？`}</h2>
           <ul className="dl">
             {picked.map((i) => (
@@ -436,11 +436,11 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
           </ul>
           {doubt && <p>{doubt}</p>}
           <p>
-            删掉的文件不能找回。
-            {picked.some((i) => i.group === 'cache') && '缓存清掉后，下次用到要重新下载或生成。'}
-            {picked.some((i) => i.group === 'recycle') && '回收站里的文件会永久删除。'}
+            删除后无法恢复。
+            {picked.some((i) => i.group === 'cache') && '缓存清理后，下次使用时将重新下载或生成。'}
+            {picked.some((i) => i.group === 'recycle') && '回收站中的文件将被永久删除。'}
           </p>
-          {openApps.length > 0 && <p className="warnt">{openApps.join('、')} 还在运行，先退出能清得更多。</p>}
+          {openApps.length > 0 && <p className="warnt">{openApps.join('、')} 正在运行，退出后可清理更多。</p>}
           <div className="acts">
             <button data-safe className="btn" onClick={() => setAsking(false)}>
               取消

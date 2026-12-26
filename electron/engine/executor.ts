@@ -450,8 +450,8 @@ function defineAppTarget(app: BackgroundApp, startup: StartupItem[]): void {
     folder: app.folder,
     startupRefs,
     startupPrevHex,
-    sideEffect: `结束 ${app.label} 的后台进程，关掉它的开机启动、服务和计划任务；软件不卸载。`,
-    rollbackHint: '可在「更改记录」恢复。'
+    sideEffect: `结束 ${app.label} 的后台进程，并关闭其开机启动、服务和计划任务，不卸载软件。`,
+    rollbackHint: '可在“更改记录”中恢复。'
   };
   saveCustomTarget(def);
 }
@@ -462,7 +462,7 @@ export async function executeActionPlan(
   onStep: (step: ExecStep) => void = () => {}
 ): Promise<ExecuteResult> {
   if (!requested || requested.length === 0) {
-    return { success: false, logs: [], error: '还没有选任何项目' };
+    return { success: false, logs: [], error: '未选择任何项目' };
   }
 
   const startupItems = new Map<string, StartupItem>();
@@ -492,7 +492,7 @@ export async function executeActionPlan(
     return true;
   });
   if (actions.length === 0) {
-    return { success: false, logs: [], error: '所选项目已经变化，请重新体检后再试' };
+    return { success: false, logs: [], error: '所选项目已发生变化，请重新体检后再试' };
   }
 
   onStep('backup');
@@ -557,7 +557,7 @@ export async function executeActionPlan(
       // "notepad++" into "notepad" and end a different program.
       const pname = String(action.payload.processName || '');
       if (isProtectedProgram(pname)) {
-        logs.push(`>>> Error ${pname} 是受保护的程序，没有结束它`);
+        logs.push(`>>> Error ${pname} 是受保护的程序，未结束`);
       } else if (pname) {
         const killRes = await runPsReadOnly(`$ErrorActionPreference = 'Stop'
 try {
@@ -639,7 +639,7 @@ try {
         snapshotPath: kept.length > 0 ? snapJsonPath : undefined,
         uacCancelled: true,
         logs,
-        error: '已取消 Windows 管理员权限确认（UAC），需要管理员权限的改动没有做。'
+        error: '未获得管理员授权，需要管理员权限的更改未应用。'
       };
     }
     logs.push(...elev.logOutput.split(/\r?\n/).filter((l) => l.startsWith('>>>') || l.includes('Error')));
@@ -649,7 +649,7 @@ try {
         snapshotId,
         snapshotPath: snapJsonPath,
         logs,
-        error: `需要管理员权限的部分出错，代码 ${elev.exitCode}`
+        error: `需要管理员权限的操作出错，错误代码 ${elev.exitCode}`
       };
     }
   }
@@ -728,7 +728,7 @@ function loadUndo(snapshotId: string, actionIds?: string[]): Undo | string {
   const items = record.items.filter(
     (it) => it.reversible && !it.restored && !record.restored && (!actionIds || actionIds.length === 0 || actionIds.includes(it.actionId))
   );
-  if (items.length === 0) return '这次备份里没有可以撤销的系统设置（已清理的临时文件无法撤销）';
+  if (items.length === 0) return '该备份中没有可撤销的系统设置（已清理的文件无法恢复）';
   return { path: snapJsonPath, record, items };
 }
 
@@ -766,7 +766,7 @@ async function undo(undos: Undo[]): Promise<ExecuteResult> {
   }
   const some = done.length > 0 && done.length < targetItems.length;
   if (elev.uacCancelled) {
-    return { success: false, uacCancelled: true, logs: done.map((t) => `已撤销: ${t.title}`), error: some ? '已取消管理员确认，需要管理员权限的项目没有撤销，其余已撤销。' : '已取消管理员确认，没有撤销。' };
+    return { success: false, uacCancelled: true, logs: done.map((t) => `已撤销: ${t.title}`), error: some ? '未获得管理员授权，需要管理员权限的项目未撤销，其余已撤销。' : '未获得管理员授权，未撤销任何项目。' };
   }
   return {
     success: done.length === targetItems.length,

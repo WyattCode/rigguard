@@ -206,9 +206,9 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceNames: ['SONiXDDRService', 'LightingService'],
     serviceMode: 'Manual',
     taskFilters: ['\\ASUS\\ArmourySocketServer', '\\ASUS\\AcPowerNotification', '\\ASUS\\P508PowerAgent_sdk'],
-    sideEffect: '停用内存和主板的灯效控制，风扇温控不受影响。',
-    brief: '内存、主板灯效停用，风扇照常',
-    rollbackHint: '可在「更改记录」恢复。'
+    sideEffect: '禁用后不再控制内存和主板灯效，风扇温控不受影响。',
+    brief: '内存和主板灯效失效，不影响风扇',
+    rollbackHint: '可在“更改记录”中恢复。'
   },
   {
     key: 'asus_adu',
@@ -218,9 +218,9 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceNames: [],
     serviceMode: 'Disabled',
     taskFilters: ['\\ASUS\\AsusDriverHub'],
-    sideEffect: '停止 DriverHub 后台运行和驱动推送，风扇和驱动不受影响。',
-    brief: '不再推送驱动更新，已装的驱动不受影响',
-    rollbackHint: '可在「更改记录」恢复。'
+    sideEffect: 'DriverHub 不再后台运行和推送驱动更新，风扇和已安装的驱动不受影响。',
+    brief: '不再推送驱动更新，不影响已安装的驱动',
+    rollbackHint: '可在“更改记录”中恢复。'
   },
   {
     key: 'onedrive',
@@ -231,9 +231,9 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceMode: 'Manual',
     taskFilters: ['OneDrive*'],
     startupRunNames: ['OneDrive'],
-    sideEffect: 'OneDrive 不再开机启动和后台同步，文件夹里的文件不动。',
-    brief: '不再后台同步，文件夹里的文件不动',
-    rollbackHint: '可在「更改记录」恢复。'
+    sideEffect: 'OneDrive 不再开机启动和后台同步，本地文件不受影响。',
+    brief: '不再后台同步，不影响本地文件',
+    rollbackHint: '可在“更改记录”中恢复。'
   },
   {
     key: 'ccleaner',
@@ -243,9 +243,9 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceNames: ['CCleaner7'],
     serviceMode: 'Disabled',
     taskFilters: ['\\Piriform\\*'],
-    sideEffect: '软件保留，只关掉后台监控和让它自动重启的任务。',
-    brief: '只关掉后台监控，软件照常使用',
-    rollbackHint: '可在「更改记录」恢复。'
+    sideEffect: '仅关闭后台监控及其自动重启任务，不影响软件使用。',
+    brief: '仅关闭后台监控',
+    rollbackHint: '可在“更改记录”中恢复。'
   },
   {
     key: 'qiyi',
@@ -255,21 +255,21 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
     serviceNames: ['QiyiService'],
     serviceMode: 'Manual',
     taskFilters: [],
-    sideEffect: '关掉开机运行的服务，手动打开爱奇艺照常使用。',
-    brief: '手动打开爱奇艺照常使用',
-    rollbackHint: '可在「更改记录」恢复。'
+    sideEffect: '关闭开机运行的服务，不影响手动打开爱奇艺。',
+    brief: '不影响手动打开爱奇艺',
+    rollbackHint: '可在“更改记录”中恢复。'
   },
   {
     key: 'androws',
-    label: 'AndrowsSvr（已卸载软件留下的服务）',
+    label: 'AndrowsSvr（已卸载软件的残留服务）',
     category: '系统残留',
     processNames: [],
     serviceNames: ['AndrowsSvr'],
     serviceMode: 'Disabled',
     taskFilters: [],
-    sideEffect: '停用这个无效服务，系统日志里不再报错。',
-    brief: '系统日志里不再报错',
-    rollbackHint: '可在「更改记录」恢复。'
+    sideEffect: '禁用该无效服务，系统日志不再记录相关错误。',
+    brief: '系统日志不再记录相关错误',
+    rollbackHint: '可在“更改记录”中恢复。'
   },
   {
     key: 'uwp_bloat',
@@ -283,7 +283,7 @@ export const SEALED_TARGET_DEFS: SealedTargetDef[] = [
       'HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\MSTeams_8wekyb3d8bbwe\\TeamsTfwStartupTask',
       'HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\OpenAI.Codex_2p2nqsd0c76g0\\App'
     ],
-    sideEffect: '改成用的时候再打开。',
-    rollbackHint: '可在「更改记录」或 Windows 的启动应用设置里恢复。'
+    sideEffect: '改为使用时手动打开。',
+    rollbackHint: '可在“更改记录”或 Windows 启动应用设置中恢复。'
   }
 ];

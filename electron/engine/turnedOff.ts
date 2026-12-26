@@ -21,6 +21,10 @@ export interface TurnedOff {
 
 const afterColon = (title: string) => title.slice(title.indexOf('：') + 1);
 
+/** Records keep the words of the version that wrote them; one setting must not be listed twice for that. */
+const inTodaysWords = (title: string) =>
+  title.replace(/^关掉 /, '关闭 ').replace(/^切回 Windows 平衡电源方案$/, '切换到 Windows 平衡电源计划').replace('已卸载软件留下的服务', '已卸载软件的残留服务');
+
 type Item = SnapshotRecord['items'][number];
 
 const before = (item: Item) => (item.prevState as { item?: StartupItem } | undefined)?.item;
@@ -39,7 +43,7 @@ function subject(item: Item): string {
   return (known && productName([name, before(item)?.name, item.payload?.processName as string | undefined])) || name;
 }
 
-export const titleOf = (item: Item) => item.title.replace(filedAs(item), () => subject(item));
+export const titleOf = (item: Item) => inTodaysWords(item.title.replace(filedAs(item), () => subject(item)));
 
 /** The entry this change switched off, if it is on again now. */
 export function onAgain(item: Item, report: SystemScanReport | null): StartupItem | undefined {
@@ -66,9 +70,9 @@ export function describeItems(items: SnapshotRecord['items']): string {
   const ended = named(of('kill_process'));
   const tuned = of('set_tuning').length;
   return [
-    off && `关掉了${off}的开机启动`,
-    back && `打开了${back}的开机启动`,
-    blocked && `拦住了${blocked}`.trimEnd(),
+    off && `关闭了${off}的开机启动`,
+    back && `开启了${back}的开机启动`,
+    blocked && `禁止了${blocked}后台运行`,
     ended && `结束了${ended}`.trimEnd(),
     tuned && `调整了 ${tuned} 项系统设置`,
     of('clean_cache').length > 0 && '清理了临时文件'
@@ -99,18 +103,18 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
         const on = onAgain(item, report);
         if (on) {
           const wanted = leave.has(on.programKey || on.id.toLowerCase());
-          if (newest && !on.locked && !wanted) found.set(`on:${on.id}`, { name: subject(item), whats: ['开机启动又是开着的'], when: snap.timestamp, refs: [], backOn: on });
+          if (newest && !on.locked && !wanted) found.set(`on:${on.id}`, { name: subject(item), whats: ['开机启动已重新开启'], when: snap.timestamp, refs: [], backOn: on });
           continue;
         }
         name = subject(item);
-        what = prev.source === 'service' ? '系统服务改成了手动启动' : '开机启动已关掉';
+        what = prev.source === 'service' ? '系统服务已改为手动启动' : '开机启动已关闭';
       } else if (item.kind === 'seal_target') {
         // Listed even when not marked as blocked: a change that failed half way still needs undoing.
-        name = afterColon(item.title);
-        what = '已禁止在后台运行';
+        name = inTodaysWords(afterColon(item.title));
+        what = '已禁止后台运行';
       } else if (item.kind === 'set_tuning') {
-        name = item.title;
-        what = '系统设置改过';
+        name = inTodaysWords(item.title);
+        what = '系统设置已更改';
       } else continue;
 
       let entry = found.get(name);

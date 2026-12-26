@@ -14,7 +14,7 @@ function actionFor(t: TuningItem): ActionItem {
   return {
     id: `tuning_${t.id}`,
     kind: 'set_tuning',
-    title: t.id === 'x3d_balanced_lock' ? '切回 Windows 平衡电源方案' : isRevert ? `恢复 ${t.name}` : `关掉 ${t.name}`,
+    title: t.id === 'x3d_balanced_lock' ? '切换到 Windows 平衡电源计划' : isRevert ? `恢复 ${t.name}` : `关闭 ${t.name}`,
     impactNote: t.sideEffect,
     rollbackNote: t.rollbackHint,
     requiresAdmin: true,
@@ -24,10 +24,10 @@ function actionFor(t: TuningItem): ActionItem {
 
 /** Settings some speed-up tools change. iGuard leaves them alone, and says why. */
 const UNTOUCHED: [string, string][] = [
-  ['SysMain', 'Windows 的预加载服务，关掉后常用程序打开变慢'],
-  ['系统安全隔离', '关掉后防病毒变弱，部分游戏的反作弊会拒绝运行'],
-  ['网卡设置', '改错了会断网或变慢'],
-  ['代理设置', '改了可能上不了网']
+  ['SysMain', 'Windows 预加载服务，关闭后常用程序启动变慢'],
+  ['系统安全隔离', '关闭后安全防护减弱，部分游戏的反作弊程序会拒绝运行'],
+  ['网卡设置', '设置错误会导致断网或网速下降'],
+  ['代理设置', '修改后可能无法联网']
 ];
 
 export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleAction }) => {
@@ -39,19 +39,19 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
     <>
       <Head
         title="性能优化"
-        sub={open > 0 ? `${open} 项建议调整，确认后才会改。` : '都已经调好了。'}
+        sub={open > 0 ? `${open} 项建议调整。` : '所有项目均已优化。'}
       />
           <Section title="省电和休眠">
             {list.map((t) => {
               const action = actionFor(t);
               const queued = selectedActions.has(action.id);
               // The Windows feature is what is named, so the button says what happens to it; a switch read as "off" while it was on.
-              const verb = t.isOptimized ? '恢复' : t.id === 'x3d_balanced_lock' ? '切回平衡' : '关掉';
+              const verb = t.isOptimized ? '恢复' : t.id === 'x3d_balanced_lock' ? '切换到平衡' : '关闭';
               return (
                 <Row
                   key={t.id}
                   name={t.name}
-                  sub={queued ? `将${verb}，确认后才会改` : t.description}
+                  sub={queued ? `将${verb}，待应用` : t.description}
                   warn={queued}
                   value={t.isOptimized ? <small>{t.currentValueLabel}</small> : t.currentValueLabel}
                   control={
@@ -63,13 +63,13 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
                   }
                 >
                   <p>{t.description}。</p>
-                  {!t.locked && <p>代价：{t.sideEffect}</p>}
+                  {!t.locked && <p>影响：{t.sideEffect}</p>}
                   {!t.locked && <p>撤销：{t.rollbackHint}</p>}
                 </Row>
               );
             })}
           </Section>
-          <Section title="不会改动的设置" note="有的工具靠关它们提速">
+          <Section title="不会更改的设置" note="部分优化工具会关闭这些项目">
             {UNTOUCHED.map(([n, why]) => (
               <Row key={n} wrap name={n} sub={why} />
             ))}

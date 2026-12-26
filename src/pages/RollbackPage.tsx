@@ -31,10 +31,10 @@ function undoNote(snap: SnapshotRecord, report: SystemScanReport | null): string
   const can = snap.items.filter((i) => i.reversible && !i.restored && !i.failed).length - back;
   const cannot = snap.items.filter((i) => !i.reversible && !i.failed).length;
   if (failed === snap.items.length) return ''; // the title already says so
-  if (back === snap.items.length) return '又打开了';
+  if (back === snap.items.length) return '已重新开启';
   if (can === snap.items.length) return ''; // the button says so
-  if (cannot === snap.items.length) return '不能撤销';
-  return [can > 0 && `${can} 项可以撤销`, back > 0 && `${back} 项又打开了`, restored > 0 && `${restored} 项已恢复`, failed > 0 && `${failed} 项没有改成`, cannot > 0 && `${cannot} 项不能撤销`].filter(Boolean).join('，');
+  if (cannot === snap.items.length) return '不可撤销';
+  return [can > 0 && `${can} 项可撤销`, back > 0 && `${back} 项已重新开启`, restored > 0 && `${restored} 项已恢复`, failed > 0 && `${failed} 项处理失败`, cannot > 0 && `${cannot} 项不可撤销`].filter(Boolean).join('，');
 }
 
 export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggleAction, turnedOff, onRecover, onKeep, snapshots, rollingBackId, onRollback }) => {
@@ -45,7 +45,7 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
   const record = (snap: SnapshotRecord) => {
     const reversible = snap.items.filter((i) => canUndo(i, report));
     const busy = rollingBackId === snap.id;
-    const title = describeItems(snap.items.filter((i) => !i.failed)) || (snap.items.every((i) => i.failed) ? '没有改成' : snap.summary);
+    const title = describeItems(snap.items.filter((i) => !i.failed)) || (snap.items.every((i) => i.failed) ? '处理失败' : snap.summary);
     const note = snap.restored ? '' : undoNote(snap, report);
     return (
       <Row
@@ -73,19 +73,19 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
               <div className="t2">
                 <p>{titleOf(it)}</p>
                 {/* "Restore it on the history page" says nothing on the history page. */}
-                {it.rollbackHint && !it.rollbackHint.startsWith('可在「更改记录」') && <p className="mut">{it.rollbackHint}</p>}
+                {it.rollbackHint && !/^可在[「“]更改记录[」”]/.test(it.rollbackHint) && <p className="mut">{it.rollbackHint}</p>}
               </div>
-              {it.failed && <span className="tag warn">没有改成</span>}
+              {it.failed && <span className="tag warn">处理失败</span>}
               {it.reversible && (snap.restored || it.restored) ? (
                 <span className="tag ok">已恢复</span>
               ) : onAgain(it, report) ? (
-                <span className="tag warn">又打开了</span>
+                <span className="tag warn">已重新开启</span>
               ) : canUndo(it, report) ? (
                 <button className="btn" onClick={() => onRollback(snap.id, [it.actionId])} disabled={rollingBackId !== null}>
-                  只撤销这项
+                  撤销此项
                 </button>
               ) : (
-                !it.failed && <span className="tag">不能撤销</span>
+                !it.failed && <span className="tag">不可撤销</span>
               )}
             </li>
           ))}
@@ -98,7 +98,7 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
     <>
       <Head
         title="更改记录"
-        sub={closed.length > 0 ? '哪个软件不正常，就在这里恢复它。' : 'iGuard 关掉的程序会列在这里，可以恢复。'}
+        sub={closed.length > 0 ? '如软件出现异常，可在此恢复。' : 'iGuard 关闭或禁用的程序会显示在此处，可随时恢复。'}
         actions={
           <button className="btn big" onClick={() => window.iguard.openSnapshotsDir()}>
             <FolderOpen />
@@ -115,13 +115,13 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
               snapshots.length > 10 && (
                 <div className="foot">
                   <button className="btn" onClick={() => setAll((v) => !v)} aria-expanded={all}>
-                    {all ? '只看最近 10 次' : `查看全部 ${snapshots.length} 次`}
+                    {all ? '仅显示最近 10 次' : `查看全部 ${snapshots.length} 次`}
                   </button>
                 </div>
               )
             }
           >
-            {snapshots.length === 0 ? <Row name="还没有记录" /> : snapshots.slice(0, all ? undefined : 10).map(record)}
+            {snapshots.length === 0 ? <Row name="暂无记录" /> : snapshots.slice(0, all ? undefined : 10).map(record)}
           </Section>
     </>
   );
