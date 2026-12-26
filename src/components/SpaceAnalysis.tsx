@@ -33,16 +33,14 @@ export const SpaceAnalysis: React.FC = () => {
     if (pending) void run();
   }, []);
 
-  const rows = (entries: SpaceEntry[]) =>
-    entries.map((e) => (
+  const rows = (entries: SpaceEntry[]) => {
+    const max = Math.max(1, ...entries.map((e) => e.sizeMb));
+    return entries.map((e) => (
       <Row
         key={e.path}
         name={e.name}
-        sub={
-          <span className="block cut" title={e.path}>
-            {e.path}
-          </span>
-        }
+        sub={e.path}
+        bar={e.sizeMb / max}
         value={`${e.partial ? '至少 ' : ''}${fmtMb(e.sizeMb)}`}
         control={
           <button className="btn" onClick={() => window.iguard.showInFolder(e.path)} aria-label={`打开 ${e.name} 的位置`}>
@@ -51,6 +49,7 @@ export const SpaceAnalysis: React.FC = () => {
         }
       />
     ));
+  };
 
   return (
     <>

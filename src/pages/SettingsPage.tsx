@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Check, Copy, Download, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import type { UpdateState, UserConfig } from '../../electron/engine/types';
-import { Head } from '../components/Top';
-import { Cols, Row, Section, Switch } from '../components/ui';
+import { Head } from '../components/Head';
+import { Row, Section, Switch } from '../components/ui';
 import { THEME_LABEL, THEME_ORDER, type ThemePref } from '../theme';
 
 interface Props {
@@ -50,9 +50,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
   return (
     <>
       <Head title="设置" />
-      <Cols
-        left={[
-          <Section key="look" title="外观">
+          <Section title="外观">
             <Row
               name="主题"
               control={
@@ -66,8 +64,8 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
                 </div>
               }
             />
-          </Section>,
-          <Section key="update" title="更新" status>
+          </Section>
+          <Section title="更新" status>
             {update && (
               <Row
                 wrap
@@ -95,8 +93,35 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
               sub="从 GitHub 下载，退出时安装"
               control={<Switch on={config.autoUpdate} label="自动更新" disabled={update?.status === 'unsupported'} onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />}
             />
-          </Section>,
-          <Section key="feedback" title="反馈问题">
+          </Section>
+          <Section title="后台和清理">
+            {rows.map((r) => (
+              <Row
+                key={r.key}
+                wrap
+                name={r.title}
+                off={r.disabled}
+                sub={r.desc.replace(/。$/, '')}
+                control={<Switch on={config[r.key] && !r.disabled} label={r.title} disabled={r.disabled} onClick={() => onChange({ [r.key]: !config[r.key] })} />}
+              />
+            ))}
+          </Section>
+          {config.ignored.length > 0 && (
+            <Section title="不再建议的程序">
+              {config.ignored.map((i) => (
+                <Row
+                  key={i.key}
+                  name={i.name}
+                  control={
+                    <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`重新建议 ${i.name}`}>
+                      重新建议
+                    </button>
+                  }
+                />
+              ))}
+            </Section>
+          )}
+          <Section title="反馈问题">
             <Row
               wrap
               name="复制版本号和处理记录"
@@ -118,37 +143,6 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
               }
             />
           </Section>
-        ]}
-        right={[
-          <Section key="guard" title="后台和清理">
-            {rows.map((r) => (
-              <Row
-                key={r.key}
-                wrap
-                name={r.title}
-                off={r.disabled}
-                sub={r.desc.replace(/。$/, '')}
-                control={<Switch on={config[r.key] && !r.disabled} label={r.title} disabled={r.disabled} onClick={() => onChange({ [r.key]: !config[r.key] })} />}
-              />
-            ))}
-          </Section>,
-          config.ignored.length > 0 && (
-            <Section key="ignored" title="不再建议的程序">
-              {config.ignored.map((i) => (
-                <Row
-                  key={i.key}
-                  name={i.name}
-                  control={
-                    <button className="btn" onClick={() => onUnignore(i.key, i.name)} aria-label={`重新建议 ${i.name}`}>
-                      重新建议
-                    </button>
-                  }
-                />
-              ))}
-            </Section>
-          )
-        ]}
-      />
     </>
   );
 };

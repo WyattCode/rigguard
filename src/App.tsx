@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Activity, AlertCircle, CheckCircle2, Copy, Download, Home, Minus, Pause, Power, RotateCcw, Search, Settings, SlidersHorizontal, Square, Trash2, X } from 'lucide-react';
-import type { BootEffect, ActionItem, FocusState, SnapshotRecord, SystemScanReport, UserConfig } from '../electron/engine/types';
+import { AlertCircle, CheckCircle2, Copy, Download, Minus, Pause, Search, Square, X } from 'lucide-react';
+import type { BootEffect, ActionItem, FocusState, MemoryRow, SnapshotRecord, SystemScanReport, UserConfig } from '../electron/engine/types';
 import { HomePage, type Run } from './pages/HomePage';
 import { ServicesPage } from './pages/ServicesPage';
-import { JunkPage, junkChanged } from './pages/JunkPage';
+import { JunkPage, JunkStrip, junkChanged } from './pages/JunkPage';
 import { TuningPage } from './pages/TuningPage';
 import { RollbackPage } from './pages/RollbackPage';
 import { StartupPage } from './pages/StartupPage';
@@ -12,13 +12,15 @@ import { DiffConfirmModal } from './components/DiffConfirmModal';
 import { CommandPalette, CommandEntry } from './components/CommandPalette';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { useTheme, THEME_LABEL, THEME_ORDER } from './theme';
-import { PAGE_LABEL, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
+import { PAGES, PAGE_LABEL, TOOL_PAGES, ADMIN_ONE, ADMIN_NONE, type PageId } from './lib/labels';
 import { bootPrograms, diagnose, keyOf, outcomeOf, planOf, wantedOn, NO_PREFS, type Choices, type PlanProgram, type Prefs } from './lib/diagnose';
 import { turnedOff, type TurnedOff } from './lib/turnedOff';
 import type { UpdateState } from '../electron/engine/types';
 import appIcon from './assets/icon.png';
 import { readLastSeen, saveLastSeen } from './lib/lastSeen';
-import { NotRead, Reading, checkBegan } from './components/Top';
+import { memorySlices, splitAfterRun, splitByQueue, splitBySeen, splitByTicks, suggestedNames, type Split } from './lib/memory';
+import { NotRead, Reading, checkBegan, useQuickFacts } from './components/Head';
+import { Strip } from './components/Strip';
 
 export type NavPage = PageId;
 
@@ -61,6 +63,9 @@ export default function App() {
   const [zoomPct, setZoomPct] = useState(100);
   const [focus, setFocus] = useState<FocusState>({ active: false, paused: [] });
   const [isMaximized, setIsMaximized] = useState(false);
+  /** Memory per program before the first check; a check brings newer figures. */
+  const [memory, setMemory] = useState<MemoryRow[]>([]);
+  const facts = useQuickFacts();
   const [toast, setToast] = useState<{ id: number; kind: 'success' | 'error'; text: string } | null>(null);
 
   const showToast = useCallback((kind: 'success' | 'error', text: string) => {
@@ -91,7 +96,7 @@ export default function App() {
     try {
       const [scanRes, cfgRes, snapRes] = await Promise.all([window.iguard.scan(), window.iguard.getConfig(), window.iguard.listSnapshots()]);
       setReport(scanRes);
-      setLastSeen(saveLastSeen(bootPrograms(scanRes), diagnose(scanRes, prefsOf(cfgRes)).headline));
+      setLastSeen(saveLastSeen(bootPrograms(scanRes), diagnose(scanRes, prefsOf(cfgRes)).headline, suggestedNames(scanRes, prefsOf(cfgRes))));
       setConfig(cfgRes);
       setPrefs(prefsOf(cfgRes));
       setSnapshots(snapRes);
@@ -147,6 +152,21 @@ export default function App() {
     window.iguard.getConfig().then(setConfig).catch(() => {});
     refreshSnapshots();
   }, [refreshSnapshots]);
+
+  // Read again when the window comes back after a while; a check has newer figures of its own.
+  const unread = !report;
+  useEffect(() => {
+    if (!unread) return;
+    let at = 0;
+    const read = () => {
+      if (document.hidden || Date.now() - at < 60_000) return;
+      at = Date.now();
+      window.iguard.memoryNow().then(setMemory).catch(() => {});
+    };
+    read();
+    document.addEventListener('visibilitychange', read);
+    return () => document.removeEventListener('visibilitychange', read);
+  }, [unread]);
 
   // These pages and the before/after figures need a report, so read one when they are opened.
   const inTools = TOOL_PAGES.includes(page);
@@ -546,51 +566,47 @@ export default function App() {
   const resident = Boolean(config?.guardEnabled) || focus.active;
   const showQueue = (inTools || page === 'rollback') && actionList.length > 0;
 
-  const navItem = (id: NavPage, icon: React.ReactNode) => (
-    <button className="go app-no-drag" onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}>
-      {icon}
-      {PAGE_LABEL[id]}
-    </button>
-  );
+  // What the memory bar marks as going or possible depends on what this page lets the person choose.
+  const slices = useMemo(() => {
+    let split: Split | null = null;
+    if (!report) split = splitBySeen(memory, lastSeen?.suggested ?? []);
+    else if (page !== 'overview') split = splitByQueue(report, prefs, Array.from(selectedActions.values()));
+    else if (run?.result) split = splitAfterRun(report, prefs, outcomeOf(run.groups, run.before, report).off);
+    else if (run) split = splitByTicks(run.before, prefs, choices);
+    else split = checked ? splitByTicks(report, prefs, choices) : splitByQueue(report, prefs, []);
+    return memorySlices(facts, report?.processes ?? memory, split);
+  }, [report, page, run, checked, prefs, choices, selectedActions, facts, memory, lastSeen]);
 
   return (
     <div className="app">
-      <nav className="side app-drag" aria-label="主导航">
-        <img src={appIcon} alt="iGuard" draggable={false} />
-        {navItem('overview', <Home />)}
-        {navItem('clean', <Trash2 />)}
-        {navItem('startup', <Power />)}
-        {navItem('services', <Activity />)}
-        {navItem('tuning', <SlidersHorizontal />)}
-        {navItem('rollback', <RotateCcw />)}
-        {navItem('settings', <Settings />)}
-        <span className="flex-1" />
-        {focus.active && (
-          <button className="go focus app-no-drag" onClick={() => setPage('services')} title="专注模式进行中，点开可以结束">
-            <Pause />
-            专注中
-          </button>
-        )}
-        {update?.status === 'ready' && (
-          <button className="go upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null} title={`新版本 ${update.version} 已下载好`}>
-            <Download />
-            {config?.autoUpdate === false ? '安装更新' : '重启更新'}
-          </button>
-        )}
-        <button className="go app-no-drag" onClick={() => setPaletteOpen(true)} title="Ctrl K">
-          <Search />
-          搜索
-        </button>
-      </nav>
-
-      <div className="main">
-        <header className="titlebar app-drag" onDoubleClick={() => window.iguard.winToggleMaximize()}>
+      <header className="top app-drag">
+        <div className="titlebar" onDoubleClick={() => window.iguard.winToggleMaximize()}>
+          <img src={appIcon} alt="" draggable={false} />
+          <b>iGuard</b>
+          <span className="flex-1" />
           {zoomPct !== 100 && (
-            <button onClick={() => window.iguard.setZoom(100)} className="zoom num app-no-drag" title="点击或按 Ctrl+0 恢复 100% 缩放">
+            <button onClick={() => window.iguard.setZoom(100)} className="tool num app-no-drag" title="点击或按 Ctrl+0 恢复 100% 缩放">
               {zoomPct}% ↺
             </button>
           )}
-          <div className="app-no-drag flex">
+          {focus.active && (
+            <button className="tool app-no-drag" onClick={() => setPage('services')} title="专注模式进行中，点开可以结束">
+              <Pause />
+              专注中
+            </button>
+          )}
+          {update?.status === 'ready' && (
+            <button className="tool upd app-no-drag" onClick={installUpdate} disabled={executing || rollingBackId !== null} title={`新版本 ${update.version} 已下载好`}>
+              <Download />
+              {config?.autoUpdate === false ? '安装更新' : '重启更新'}
+            </button>
+          )}
+          <button className="tool find app-no-drag" onClick={() => setPaletteOpen(true)}>
+            <Search />
+            <span>搜索</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+          <div className="wins app-no-drag">
             <button className="winbtn" onClick={() => window.iguard.winMinimize()} title="最小化" aria-label="最小化">
               <Minus />
             </button>
@@ -601,94 +617,103 @@ export default function App() {
               <X />
             </button>
           </div>
-        </header>
-
-        <main key={page} className="view enter">
-          {inTools && !report && (scanFailed ? <NotRead onRetry={() => runScan()} /> : <Reading title="正在读取电脑状态" />)}
-          {page === 'overview' && (
-            <HomePage
-              report={checked ? report : null}
-              scanning={checked && scanning}
-              failed={checked && scanFailed}
-              busy={scanning}
-              lastSeen={lastSeen}
-              effect={effect}
-              run={run}
-              snapshots={snapshots}
-              undoing={rollingBackId !== null}
-              choices={choices}
-              prefs={prefs}
-              onTick={tick}
-              onIgnore={(p) => ignore(p.programKey, p.name, true)}
-              onCheck={startCheck}
-              onCancel={finishRun}
-              onExecute={executePlan}
-              onUndo={undoRun}
-              onDone={finishRun}
-              onRestart={() => setRestartAsked(true)}
-              onOpen={setPage}
-            />
-          )}
-          {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} onOpen={setPage} />}
-          {page === 'settings' && (
-            <SettingsPage
-              config={config}
-              onChange={saveSettings}
-              theme={themePref}
-              onTheme={setThemePref}
-              update={update}
-              onCheckUpdate={() => window.iguard.updateCheck()}
-              onInstallUpdate={installUpdate}
-              onUnignore={(key, name) => ignore(key, name, false)}
-            />
-          )}
-          {page === 'services' && (
-            <ServicesPage
-              report={report}
-              config={config}
-              selectedActions={selectedActions}
-              onToggleAction={handleToggleAction}
-              onUpdateWhitelist={handleUpdateWhitelist}
-              focus={focus}
-              onFocusStart={handleFocusStart}
-              onFocusStop={handleFocusStop}
-              onUpdateFocusList={(focusList) => saveSettings({ focusList })}
-            />
-          )}
-          {page === 'clean' && <JunkPage onCleaned={() => report && void runScan(true)} />}
-          {page === 'tuning' && <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
-          {page === 'rollback' && (
-            <RollbackPage
-              report={report}
-              selectedActions={selectedActions}
-              onToggleAction={handleToggleAction}
-              turnedOff={turnedOff(snapshots, report, wantedOn(prefs))}
-              onRecover={handleRecover}
-              onKeep={keepOn}
-              snapshots={snapshots}
-              rollingBackId={rollingBackId}
-              onRollback={handleRollback}
-            />
-          )}
-        </main>
-
-        {showQueue && (
-          <div className="pbar" role="region" aria-label="待处理的改动">
-            <div className="t">
-              <b>{actionList.length} 项待处理，还没有改动</b>
-              <p className="cut" title={actionList.map((a) => a.title).join('；')}>
-                {actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE}。{actionList.map((a) => a.title).join('；')}
-              </p>
-            </div>
-            <button className="btn" onClick={() => setSelectedActions(new Map())}>
-              清空
+        </div>
+        {page === 'clean' ? <JunkStrip /> : <Strip title="内存" note={facts ? `共 ${Math.round(facts.totalRamGb)} GB` : ''} slices={slices} />}
+        <nav className="tabs" aria-label="主导航">
+          {PAGES.map((id) => (
+            <button key={id} className="tab app-no-drag" onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}>
+              {PAGE_LABEL[id]}
             </button>
-            <button className="btn pri" onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)}>
-              去确认
-            </button>
-          </div>
+          ))}
+        </nav>
+      </header>
+
+      <main key={page} className="view enter">
+        {inTools && !report && (scanFailed ? <NotRead onRetry={() => runScan()} /> : <Reading title="正在读取电脑状态" />)}
+        {page === 'overview' && (
+          <HomePage
+            report={checked ? report : null}
+            scanning={checked && scanning}
+            failed={checked && scanFailed}
+            busy={scanning}
+            lastSeen={lastSeen}
+            effect={effect}
+            memory={memory}
+            run={run}
+            snapshots={snapshots}
+            undoing={rollingBackId !== null}
+            choices={choices}
+            prefs={prefs}
+            onTick={tick}
+            onIgnore={(p) => ignore(p.programKey, p.name, true)}
+            onCheck={startCheck}
+            onCancel={finishRun}
+            onExecute={executePlan}
+            onUndo={undoRun}
+            onDone={finishRun}
+            onRestart={() => setRestartAsked(true)}
+            onOpen={setPage}
+          />
         )}
-      </div>
+        {page === 'startup' && <StartupPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} onOpen={setPage} />}
+        {page === 'settings' && (
+          <SettingsPage
+            config={config}
+            onChange={saveSettings}
+            theme={themePref}
+            onTheme={setThemePref}
+            update={update}
+            onCheckUpdate={() => window.iguard.updateCheck()}
+            onInstallUpdate={installUpdate}
+            onUnignore={(key, name) => ignore(key, name, false)}
+          />
+        )}
+        {page === 'services' && (
+          <ServicesPage
+            report={report}
+            config={config}
+            selectedActions={selectedActions}
+            onToggleAction={handleToggleAction}
+            onUpdateWhitelist={handleUpdateWhitelist}
+            focus={focus}
+            onFocusStart={handleFocusStart}
+            onFocusStop={handleFocusStop}
+            onUpdateFocusList={(focusList) => saveSettings({ focusList })}
+          />
+        )}
+        {page === 'clean' && <JunkPage onCleaned={() => report && void runScan(true)} />}
+        {page === 'tuning' && <TuningPage report={report} selectedActions={selectedActions} onToggleAction={handleToggleAction} />}
+        {page === 'rollback' && (
+          <RollbackPage
+            report={report}
+            selectedActions={selectedActions}
+            onToggleAction={handleToggleAction}
+            turnedOff={turnedOff(snapshots, report, wantedOn(prefs))}
+            onRecover={handleRecover}
+            onKeep={keepOn}
+            snapshots={snapshots}
+            rollingBackId={rollingBackId}
+            onRollback={handleRollback}
+          />
+        )}
+      </main>
+
+      {showQueue && (
+        <div className="pbar" role="region" aria-label="待处理的改动">
+          <div className="t">
+            <b>{actionList.length} 项待处理，还没有改动</b>
+            <p className="cut" title={actionList.map((a) => a.title).join('；')}>
+              {actionList.some((a) => a.requiresAdmin) ? ADMIN_ONE : ADMIN_NONE}。{actionList.map((a) => a.title).join('；')}
+            </p>
+          </div>
+          <button className="btn" onClick={() => setSelectedActions(new Map())}>
+            取消
+          </button>
+          <button className="btn pri" onClick={() => setDiffModalOpen(true)} disabled={Boolean(run && !run.result)}>
+            去确认
+          </button>
+        </div>
+      )}
 
       {toast && (
         <div key={toast.id} className={`toast${showQueue ? ' up' : ''}`} role={toast.kind === 'error' ? 'alert' : 'status'}>

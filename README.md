@@ -15,7 +15,7 @@ On-demand Windows 11 performance auditor, guarded temp/cache cleaner, desktop st
   - Automatically writes a JSON backup snapshot and standalone `rollback.ps1` script to `%APPDATA%\iGuard\snapshots\` before execution.
   - Batches privileged operations into a single Windows UAC prompt and supports whole-snapshot or per-module independent rollback.
 - **Interface**:
-  - Dark-first data tiles with a light theme that follows Windows, scaled frameless window controls (`Ctrl + = / - / 0`), and a global **`Ctrl + K`** command palette.
+  - A header that draws the installed memory as one bar, light and dark themes that follow Windows, scaled frameless window controls (`Ctrl + = / - / 0`), and a global **`Ctrl + K`** command palette.
 
 ## Features
 

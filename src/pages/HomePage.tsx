@@ -1,14 +1,13 @@
-import React from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { Activity, Check, HardDrive, Info, Power, RefreshCw, RotateCcw, ScanSearch, TriangleAlert, Undo2, X, Zap } from 'lucide-react';
-import type { BootEffect, ExecStep, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
+import type { BootEffect, ExecStep, MemoryRow, SnapshotRecord, SystemScanReport } from '../../electron/engine/types';
 import { bootPrograms, diagnose, isTicked, outcomeOf, planOf, wantedOn, type Advice, type Choices, type Diagnosis, type PlanGroup, type PlanKind, type PlanProgram, type Prefs } from '../lib/diagnose';
 import type { LastSeen, SeenProgram } from '../lib/lastSeen';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
 import { whatItIs } from '../lib/text';
-import { describeItems, turnedOff } from '../lib/turnedOff';
-import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
-import { Reading, Top, memoryFigure, memoryGauge, sized, uptimeFigure, useQuickFacts, type Figure } from '../components/Top';
-import { Cols, Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
+import { turnedOff } from '../lib/turnedOff';
+import { Head, Reading, uptimeText, useQuickFacts } from '../components/Head';
+import { Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
 
 /** What was done, kept so the result screen can compare and undo. */
 export interface Run {
@@ -28,6 +27,8 @@ interface Props {
   lastSeen: LastSeen | null;
   /** Shown once, the first time the window is open after signing in again. */
   effect: BootEffect | 'soon' | null;
+  /** What programs hold right now, read once when iGuard opens. */
+  memory: MemoryRow[];
   run: Run | null;
   snapshots: SnapshotRecord[];
   undoing: boolean;
@@ -45,26 +46,48 @@ interface Props {
 }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
+/** Longer lists than this belong on their own page. */
+const MOST = 12;
 const totalMb = (list: { mb: number }[]) => list.reduce((a, p) => a + p.mb, 0);
 
-/** The home page is about speed, so its small figures are memory, startup and time since the last restart. */
-const bootFigure = (value: React.ReactNode, note: string): Figure => ({ label: '开机启动', value, unit: '个', note });
+/** As many rows as fit, so the home page opens without a scroll bar whatever the window, the zoom and the text above. */
+function useRoom(): number {
+  // A new object each time, so that starting over is measured again even when the number is the same.
+  const [room, setRoom] = useState({ rows: MOST });
+  useLayoutEffect(() => {
+    const view = document.querySelector<HTMLElement>('main');
+    const over = view ? view.scrollHeight - view.clientHeight : 0;
+    if (over > 0 && room.rows > 0) setRoom({ rows: Math.max(0, room.rows - Math.ceil(over / 44)) });
+  });
+  useLayoutEffect(() => {
+    const view = document.querySelector<HTMLElement>('main');
+    if (!view) return;
+    let size = '';
+    const watch = new ResizeObserver(() => {
+      const now = `${view.offsetWidth}x${view.offsetHeight}`;
+      if (size && now !== size) setRoom({ rows: MOST });
+      size = now;
+    });
+    watch.observe(view);
+    return () => watch.disconnect();
+  }, []);
+  return room.rows;
+}
 
 /** Programs that start with the computer, biggest first; the ones that held nothing are only counted. */
-const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: string; max?: number; onOpen: Props['onOpen'] }> = ({ programs, seen, note, max = 8, onOpen }) => {
-  useProgramIcons(programs.map((p) => p.iconPath || ''));
+const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: string; max: number; onOpen: Props['onOpen'] }> = ({ programs, seen, note, max, onOpen }) => {
   const holding = programs.filter((p) => p.mb >= 1);
+  // No room for even two rows: something else on the page matters more.
+  if (max < 2) return null;
   const shown = holding.slice(0, max);
   const small = holding.length - shown.length;
   const still = programs.length - holding.length;
   const rest = [small > 0 && `另外 ${small} 个占得更少`, still > 0 && `${small > 0 ? '' : '另外 '}${still} 个${seen ? '当时' : '现在'}没占内存`].filter(Boolean).join('，');
   const foot = [rest && `${rest}。`, note].filter(Boolean).join('');
-  const half = Math.ceil(shown.length / 2);
   return (
     <Section
       title={`开机启动的 ${programs.length} 个程序`}
       note={holding.length > 0 ? `${seen ? '上次体检时' : '现在'}一共占 ${fmtMb(totalMb(holding))} 内存` : ''}
-      two={shown.length}
       right={
         <button className="btn" onClick={() => onOpen('startup')}>
           自己挑要关的
@@ -72,75 +95,59 @@ const BootList: React.FC<{ programs: SeenProgram[]; seen?: boolean; note?: strin
       }
       after={foot && <p className="foot">{foot}</p>}
     >
-      {shown.map((p, i) => (
-        <Row
-          key={p.key}
-          name={p.name}
-          icon={<ProgramIcon name={p.name} path={p.iconPath} />}
-          sub={p.about && whatItIs(p.about, p.name)}
-          bar={p.mb / shown[0].mb}
-          value={fmtMb(p.mb)}
-          top={shown.length > 1 && i === half}
-        />
+      {shown.map((p) => (
+        <Row key={p.key} name={p.name} sub={p.about && whatItIs(p.about, p.name)} bar={p.mb / shown[0].mb} value={fmtMb(p.mb)} />
       ))}
     </Section>
   );
 };
 
-/** What the last changes came to. Only figures that were measured, and what did not hold. */
-function effectSection(effect: BootEffect | 'soon' | null, onOpen: Props['onOpen']): React.ReactNode {
-  if (!effect) return null;
-  if (effect === 'soon')
-    return (
-      <Section key="effect" title="重启后的效果">
-        <Row name="开机满 2 分钟再统计" icon={<StateIcon state="doing" />} />
-      </Section>
-    );
+/** What the last changes came to, a row for each figure that was measured, and what did not hold. */
+function effectRows(effect: BootEffect | 'soon' | null): React.ReactNode[] {
+  if (!effect) return [];
+  if (effect === 'soon') return [<Row key="soon" name="开机满 2 分钟再统计" icon={<StateIcon state="doing" />} />];
   const saved = effect.beforeMb - effect.nowMb;
   // A few MB either way is how memory always moves, not something that was saved.
   const real = saved >= Math.max(10, effect.beforeMb * 0.1);
   const same = !real && effect.beforeMb >= 1 && effect.nowMb >= 1;
-  if (effect.startupOff === 0 && !real && effect.back.length === 0) return null;
-  // Side by side, so the home page fits the window it opens in.
-  const rows: ((top: boolean) => React.ReactNode)[] = [];
-  if (effect.startupOff > 0) rows.push((top) => <Row key="off" top={top} name="开机启动少了" value={`${effect.startupOff} 个`} />);
-  if (real)
-    rows.push((top) => (
-      <Row key="mem" top={top} name="内存占用少了" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，${effect.nowMb >= 1 ? `现在占 ${fmtMb(effect.nowMb)}` : '现在不占内存'}`} value={fmtMb(saved)} />
-    ));
-  if (same) rows.push((top) => <Row key="mem" top={top} name="内存占用差不多" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，现在占 ${fmtMb(effect.nowMb)}`} />);
-  if (effect.back.length > 0) rows.push((top) => <Row key="back" top={top} wrap name={`${effect.back.join('、')} 又自己打开了`} icon={<span className="ico warnt"><TriangleAlert /></span>} />);
-  return (
-    <Section
-      key="effect"
-      title="重启后的效果"
-      two={rows.length}
-      right={
-        <button className="btn" onClick={() => onOpen('rollback')}>
-          更改记录
-        </button>
-      }
-    >
-      {rows.map((r, i) => r(rows.length > 1 && i === Math.ceil(rows.length / 2)))}
-    </Section>
-  );
+  if (effect.startupOff === 0 && !real && effect.back.length === 0) return [];
+  return [
+    effect.startupOff > 0 && <Row key="off" name="开机启动少了" value={`${effect.startupOff} 个`} />,
+    real && <Row key="mem" name="内存占用少了" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，${effect.nowMb >= 1 ? `现在占 ${fmtMb(effect.nowMb)}` : '现在不占内存'}`} value={fmtMb(saved)} />,
+    same && <Row key="mem" name="内存占用差不多" sub={`关掉的程序处理前占 ${fmtMb(effect.beforeMb)}，现在占 ${fmtMb(effect.nowMb)}`} />,
+    effect.back.length > 0 && <Row key="back" wrap name={`${effect.back.join('、')} 又自己打开了`} warn sub="在更改记录里再关一次" />
+  ].filter(Boolean);
 }
 
+/** Before the first check there is no list of startup programs yet, but who holds the memory is already known. */
+const Holding: React.FC<{ rows: MemoryRow[]; max: number }> = ({ rows, max }) => {
+  const list = rows.filter((r) => !r.isSystem && r.memMb >= 1).sort((a, b) => b.memMb - a.memMb).slice(0, max);
+  if (max < 2 || list.length < 2) return null;
+  return (
+    <Section title="现在占内存最多的程序">
+      {list.map((r) => (
+        <Row key={r.name} name={r.label} bar={r.memMb / list[0].memMb} value={fmtMb(r.memMb)} />
+      ))}
+    </Section>
+  );
+};
+
 // 1. Before the check -----------------------------------------------------------
-const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, onCheck, onOpen, onRestart }) => {
+const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, onOpen, onRestart }) => {
   const facts = useQuickFacts();
   // A change that did not take is not something that was done.
   const applied = (s: SnapshotRecord) => s.items.filter((i) => !i.restored && !i.failed);
   const last = snapshots.find((s) => !s.restored && applied(s).length > 0);
   const longUp = (facts?.uptimeHours ?? 0) >= 24 * 7;
   const seen = lastSeen && lastSeen.programs.length > 0 ? lastSeen : null;
+  const told = effectRows(effect);
+  const room = useRoom();
 
   return (
     <>
-      <Top
+      <Head
         title={lastSeen?.headline ? `上次体检：${lastSeen.headline}` : lastSeen ? `上次体检：${day(lastSeen.at)}` : last ? '没有体检记录' : '还没有体检'}
-        sub={lastSeen?.headline ? `${day(lastSeen.at)}查的。` : '体检只检查不改动，大约 10 秒。'}
-        figures={[...(seen ? [bootFigure(seen.programs.length, '上次体检时')] : []), longUp ? { ...uptimeFigure(facts), note: '建议重启一次', warn: true } : uptimeFigure(facts)]}
+        sub={`${lastSeen?.headline ? `${day(lastSeen.at)}查的。` : '体检只检查不改动，大约 10 秒。'}${uptimeText(facts)}${longUp ? '建议重启一次。' : ''}`}
         actions={
           <>
             <button className="btn pri big" onClick={onCheck}>
@@ -161,34 +168,49 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, onCheck, onOpen, o
           </>
         }
       />
-      {/* Sized to fit the window iGuard opens in (1220×780) without scrolling. */}
-      {(effect || seen) && <Cols left={[effectSection(effect, onOpen), seen && <BootList key="boot" seen max={effect && effect !== 'soon' && effect.back.length > 0 ? 4 : 6} programs={seen.programs} onOpen={onOpen} />]} />}
+      {told.length > 0 && (
+        <Section
+          title="重启后的效果"
+          right={
+            effect !== 'soon' && (
+              <button className="btn" onClick={() => onOpen('rollback')}>
+                更改记录
+              </button>
+            )
+          }
+        >
+          {told}
+        </Section>
+      )}
+      {seen ? <BootList seen max={room} programs={seen.programs} onOpen={onOpen} /> : <Holding rows={memory} max={room} />}
     </>
   );
 };
 
-const Failed: React.FC<Props> = ({ busy, lastSeen, onCheck, onCancel, onOpen }) => (
-  <>
-    <Top
-      bad
-      title="体检没做完"
-      sub="什么都没有改动。再试一次；还不行就重启电脑后再试。"
-      figures={[uptimeFigure(useQuickFacts())]}
-      actions={
-        <>
-          <button className="btn pri big" onClick={onCheck} disabled={busy}>
-            <RefreshCw />
-            再试一次
-          </button>
-          <button className="btn big" onClick={onCancel}>
-            返回首页
-          </button>
-        </>
-      }
-    />
-    {lastSeen && lastSeen.programs.length > 0 && <Cols left={[<BootList key="boot" seen programs={lastSeen.programs} onOpen={onOpen} />]} />}
-  </>
-);
+const Failed: React.FC<Props> = ({ busy, lastSeen, onCheck, onCancel, onOpen }) => {
+  const room = useRoom();
+  return (
+    <>
+      <Head
+        bad
+        title="体检没做完"
+        sub="什么都没有改动。再试一次；还不行就重启电脑后再试。"
+        actions={
+          <>
+            <button className="btn pri big" onClick={onCheck} disabled={busy}>
+              <RefreshCw />
+              再试一次
+            </button>
+            <button className="btn big" onClick={onCancel}>
+              返回首页
+            </button>
+          </>
+        }
+      />
+      {lastSeen && lastSeen.programs.length > 0 && <BootList seen max={room} programs={lastSeen.programs} onOpen={onOpen} />}
+    </>
+  );
+};
 
 // 2. The verdict ----------------------------------------------------------------
 const GROUP_TEXT: Record<PlanKind, { title: string; note: string }> = {
@@ -228,7 +250,6 @@ const Group: React.FC<{ group: PlanGroup; max: number; choices: Choices; onTick:
             name={p.name}
             off={!on}
             tick={<Tick state={on} label={`勾选 ${p.name}`} onClick={() => onTick([p], !on)} />}
-            icon={<ProgramIcon name={p.name} path={p.iconPath} />}
             sub={reason ?? (p.about ? whatItIs(p.about, p.name) : p.note)}
             warn={Boolean(p.heavy) || group.kind === 'runaway'}
             bar={p.memMb / max}
@@ -303,49 +324,20 @@ const notes = (rows: React.ReactNode[]) =>
 
 const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const { report, choices, prefs, onTick, onIgnore, onExecute, onCheck, onOpen } = props;
-  const facts = useQuickFacts();
   const d = diagnose(report, prefs);
   const plan = planOf(d, choices);
   const listed = d.groups.flatMap((g) => g.programs);
   const boot = bootPrograms(report);
-  useProgramIcons(listed.map((p) => p.iconPath || ''));
-
   const any = plan.actions.length > 0;
-  const sum = (list: { memMb: number }[]) => list.reduce((a, p) => a + p.memMb, 0);
-  const allMb = sum(listed);
-  const tickedMb = sum(plan.groups.flatMap((g) => g.programs));
   const max = Math.max(1, ...listed.map((p) => p.memMb));
-  const extra = noteRows(d, report, props);
-  // Nothing to tick, or memory itself is the finding: the ring shows the free memory.
-  const ownRing = listed.length === 0 || d.cause === 'memory';
-
-  // Side by side, each next list under the shorter column.
-  const sides: { rows: number; items: React.ReactNode[] }[] = [
-    { rows: 0, items: [] },
-    { rows: 0, items: [] }
-  ];
-  const place = (rows: number, item: React.ReactNode) => {
-    const side = sides[0].rows <= sides[1].rows ? sides[0] : sides[1];
-    side.items.push(item);
-    side.rows += rows + 1.5;
-  };
-  for (const g of d.groups) place(g.programs.length, <Group key={g.kind} group={g} max={max} choices={choices} onTick={onTick} onIgnore={onIgnore} />);
-  if (extra.length > 0) place(extra.length, notes(extra));
+  const fewer = plan.startAfter < d.startCount ? `处理后开机启动 ${d.startCount} → ${plan.startAfter} 个。` : '';
 
   return (
     <>
-      <Top
+      <Head
         bad={d.cause === 'disk'}
         title={d.headline}
-        sub={any ? `${d.sub}处理前自动备份。` : d.sub}
-        gauge={
-          ownRing
-            ? undefined
-            : allMb >= 1
-              ? { ...sized(tickedMb), share: tickedMb / allMb, label: '勾选的占用' }
-              : { value: String(plan.count), unit: '个', share: plan.count / listed.length, label: '已勾选' }
-        }
-        figures={[...(ownRing ? [] : [memoryFigure(facts)]), plan.startAfter < d.startCount ? bootFigure(`${d.startCount} → ${plan.startAfter}`, '处理后') : bootFigure(d.startCount, '现在'), ...(ownRing ? [uptimeFigure(facts)] : [])]}
+        sub={any ? `${d.sub}${fewer}处理前自动备份。` : d.sub}
         actions={
           <>
             {listed.length > 0 ? (
@@ -369,8 +361,11 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
           </>
         }
       />
-      {listed.length === 0 && boot.length > 0 && <Cols left={[<BootList key="boot" programs={boot} onOpen={onOpen} />]} />}
-      <Cols left={sides[0].items} right={sides[1].items} />
+      {listed.length === 0 && boot.length > 0 && <BootList max={8} programs={boot} onOpen={onOpen} />}
+      {d.groups.map((g) => (
+        <Group key={g.kind} group={g} max={max} choices={choices} onTick={onTick} onIgnore={onIgnore} />
+      ))}
+      {notes(noteRows(d, report, props))}
     </>
   );
 };
@@ -381,12 +376,14 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
   const facts = useQuickFacts();
   const d = diagnose(report, prefs);
   const boot = bootPrograms(report);
+  const extra = noteRows(d, report, props);
+  const ignored = d.hiddenRunaway > 0 ? `有 ${d.hiddenRunaway} 个占用异常的程序已忽略。` : undefined;
+  const room = useRoom();
   return (
     <>
-      <Top
+      <Head
         title={d.headline}
-        sub={d.sub}
-        figures={[bootFigure(boot.length, '现在'), uptimeFigure(facts)]}
+        sub={`${d.sub}${uptimeText(facts)}`}
         actions={
           <>
             <button className="btn pri big" onClick={onDone}>
@@ -400,23 +397,19 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
           </>
         }
       />
-      {boot.length > 0 && <Cols left={[<BootList key="boot" programs={boot} note={d.hiddenRunaway > 0 ? `有 ${d.hiddenRunaway} 个占用异常的程序已忽略。` : undefined} onOpen={onOpen} />]} />}
-      <Cols
-        left={[
-          <Section key="slow" title="还是觉得慢">
-            <Row
-              name="看看现在谁占得多"
-              sub="按内存、处理器和磁盘排行"
-              control={
-                <button className="btn" onClick={() => onOpen('services')}>
-                  占用排行
-                </button>
-              }
-            />
-          </Section>
-        ]}
-        right={[notes(noteRows(d, report, props))]}
-      />
+      {boot.length > 0 && <BootList max={room} programs={boot} note={ignored} onOpen={onOpen} />}
+      <Section title="还是觉得慢">
+        <Row
+          name="看看现在谁占得多"
+          sub="按内存、处理器和磁盘排行"
+          control={
+            <button className="btn" onClick={() => onOpen('services')}>
+              占用排行
+            </button>
+          }
+        />
+      </Section>
+      {notes(extra)}
     </>
   );
 };
@@ -433,7 +426,6 @@ const describe = (run: Run, admin: boolean): string => {
 };
 
 const Working: React.FC<{ run: Run }> = ({ run }) => {
-  const facts = useQuickFacts();
   const userText = describe(run, false);
   const adminText = describe(run, true);
   const steps: { id: ExecStep; title: string }[] = [
@@ -448,63 +440,61 @@ const Working: React.FC<{ run: Run }> = ({ run }) => {
   const at = run.step === 'done' ? steps.length : Math.max(0, steps.findIndex((s) => s.id === stage));
   const current = steps[Math.min(at, steps.length - 1)];
   const asking = current.id === 'admin' && run.step !== 'done' && run.step !== 'approved';
-  const share = at / steps.length;
   return (
     <>
-      <Top
+      <Head
         title={run.step === 'done' ? '正在确认结果' : '正在处理，请别关窗口'}
         sub={`已完成 ${at} / ${steps.length} 步。处理完会再检查一次，大约半分钟。`}
-        busy
-        gauge={{ value: String(Math.round(share * 100)), unit: '%', share, label: '已完成' }}
-        figures={[memoryFigure(facts), uptimeFigure(facts)]}
+        busy={at / steps.length}
       />
-      <Cols
-        left={[
-          <Section key="steps" title={`正在做这 ${steps.length} 步`} status>
-            {steps.map((s, i) => {
-              const state = i < at ? 'done' : i === at ? 'doing' : 'todo';
-              const waiting = asking && state === 'doing';
-              return (
-                <Row
-                  key={s.id}
-                  wrap
-                  name={s.title}
-                  icon={<StateIcon state={state} />}
-                  sub={waiting && '请在 Windows 弹窗里点「是」。程序名是 Windows PowerShell，点「否」会跳过这一步。'}
-                  control={<span className="mut">{state === 'done' ? '完成' : waiting ? '等你确认' : state === 'doing' ? '进行中' : '等待'}</span>}
-                />
-              );
-            })}
-          </Section>
-        ]}
-      />
+      <Section title={`正在做这 ${steps.length} 步`} status>
+        {steps.map((s, i) => {
+          const state = i < at ? 'done' : i === at ? 'doing' : 'todo';
+          const waiting = asking && state === 'doing';
+          return (
+            <Row
+              key={s.id}
+              wrap
+              name={s.title}
+              icon={<StateIcon state={state} />}
+              sub={waiting && '请在 Windows 弹窗里点「是」。程序名是 Windows PowerShell，点「否」会跳过这一步。'}
+              control={<span className="mut">{state === 'done' ? '完成' : waiting ? '等你确认' : state === 'doing' ? '进行中' : '等待'}</span>}
+            />
+          );
+        })}
+      </Section>
     </>
   );
 };
 
 // 4. Result ---------------------------------------------------------------------
 const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ report, run, prefs, undoing, onUndo, onDone, onRestart, onOpen }) => {
-  const facts = useQuickFacts();
   const before = diagnose(run.before, prefs);
   const after = diagnose(report, prefs);
 
   const { done, missed, off } = outcomeOf(run.groups, run.before, report);
-  useProgramIcons([...done, ...missed].map((x) => x.program.iconPath || ''));
   const switchedOff = done.filter((d) => d.kind === 'startup');
   const changed = done.length > 0;
   const error = run.result?.error;
   const snapshot = run.result?.snapshotId;
   // Programs switched off keep running until the restart, so this is what they hold now.
-  const saved = totalMb(bootPrograms(run.before).filter((p) => off.has(p.key)));
+  // One in use will be opened again by hand, so it saves nothing.
+  const saved = totalMb(bootPrograms(run.before).filter((p) => off.has(p.key) && !p.open));
 
   // Never "done" when nothing was: the title follows what the computer shows.
   const title = !changed ? '没有改成' : error || missed.length > 0 ? '处理了一部分' : '处理好了';
-  const note = !changed ? '电脑没有变化，见下方。' : switchedOff.length > 0 ? '开机启动的改动重启后生效。' : '改动已经生效。';
-  const count = done.length + missed.length;
+  const fewer = before.startCount === after.startCount ? '开机启动的改动' : `开机启动 ${before.startCount} → ${after.startCount} 个，`;
+  const note = !changed ? '电脑没有变化，见下方。' : switchedOff.length > 0 ? `${fewer}重启后生效。${saved >= 1 ? `重启后约少占 ${fmtMb(saved)} 内存。` : ''}` : '改动已经生效。';
+  const max = Math.max(1, ...done.map((d) => d.program.memMb));
+  const undo = snapshot && changed && (
+    <button className="btn" onClick={() => onOpen('rollback')}>
+      单独恢复某一项
+    </button>
+  );
 
   return (
     <>
-      <Top
+      <Head
         status
         title={title}
         sub={
@@ -513,9 +503,6 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
             {error && <span className="block warnt">{error}</span>}
           </>
         }
-        done={changed && !error && missed.length === 0}
-        gauge={!changed ? memoryGauge(facts) : saved >= 1 ? { ...sized(saved), share: done.length / count, label: '重启后约少占' } : { value: String(done.length), unit: '项', share: done.length / count, label: '改好了' }}
-        figures={[before.startCount === after.startCount ? bootFigure(after.startCount, '没有变化') : bootFigure(`${before.startCount} → ${after.startCount}`, '重启后生效'), changed ? memoryFigure(facts) : uptimeFigure(facts)]}
         actions={
           <>
             <button className="btn pri big" onClick={onDone}>
@@ -537,58 +524,35 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
           </>
         }
       />
-      <Cols
-        left={[
-          done.length > 0 && (
-            <Section key="done" title={`改好了 ${done.length} 项`}>
-              {done.map(({ program: p, what }) => (
-                <Row key={p.id} name={p.name} sub={what} icon={<ProgramIcon name={p.name} path={p.iconPath} />} control={<span className="ico done"><Check aria-hidden="true" /></span>} />
-              ))}
-            </Section>
-          )
-        ]}
-        right={[
-          missed.length > 0 && (
-            <Section key="missed" title={`没改成 ${missed.length} 项`}>
-              {missed.map(({ program: p, why }) => (
-                <Row key={p.id} wrap name={p.name} sub={why} warn icon={<ProgramIcon name={p.name} path={p.iconPath} />} control={<span className="ico warnt"><X aria-hidden="true" /></span>} />
-              ))}
-            </Section>
-          ),
-          snapshot && changed && (
-            <Section key="later" title="软件不正常时">
-              <Row
-                name="单独恢复它"
-                sub="每一项都可以分开恢复"
-                control={
-                  <button className="btn" onClick={() => onOpen('rollback')}>
-                    更改记录
-                  </button>
-                }
-              />
-            </Section>
-          )
-        ]}
-      />
+      {missed.length > 0 && (
+        <Section title={`没改成 ${missed.length} 项`}>
+          {missed.map(({ program: p, why }) => (
+            <Row key={p.id} wrap name={p.name} sub={why} warn icon={<span className="ico warnt"><X aria-hidden="true" /></span>} />
+          ))}
+        </Section>
+      )}
+      {done.length > 0 && (
+        <Section title={`改好了 ${done.length} 项`} note="右边是处理前占的内存" right={undo}>
+          {done.map(({ program: p, what }) => (
+            <Row key={p.id} name={p.name} sub={what} icon={<span className="ico done"><Check aria-hidden="true" /></span>} bar={p.memMb / max} value={memLabel(p)} />
+          ))}
+        </Section>
+      )}
     </>
   );
 };
 
-const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => {
-  const facts = useQuickFacts();
-  return (
-    <Reading
-      title="正在体检"
-      figures={[memoryFigure(facts), uptimeFigure(facts)]}
-      actions={
-        <button className="btn big" onClick={onCancel}>
-          <X />
-          停止体检
-        </button>
-      }
-    />
-  );
-};
+const Checking: React.FC<{ onCancel: () => void }> = ({ onCancel }) => (
+  <Reading
+    title="正在体检"
+    actions={
+      <button className="btn big" onClick={onCancel}>
+        <X />
+        停止体检
+      </button>
+    }
+  />
+);
 
 export const HomePage: React.FC<Props> = (props) => {
   const { report, scanning, failed, run } = props;

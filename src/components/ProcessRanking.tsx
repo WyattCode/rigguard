@@ -3,7 +3,6 @@ import { RefreshCw } from 'lucide-react';
 import type { ActionItem, LiveSample, ProcessRow } from '../../electron/engine/types';
 import { liveVerdict } from '../lib/liveVerdict';
 import { killToAction } from '../lib/actions';
-import { ProgramIcon, useProgramIcons } from './ProgramIcon';
 import { QueueButton, Row, Section, fmtMb } from './ui';
 
 interface Props {
@@ -50,7 +49,6 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
   const sorted = (live?.processes ?? processes).filter((p) => p[by] >= (by === 'memMb' ? 1 : 0.1)).sort((a, b) => b[by] - a[by] || b.memMb - a.memMb);
   const rows = sorted.slice(0, all ? 30 : 8);
   const max = Math.max(0.1, sorted[0]?.[by] ?? 0);
-  useProgramIcons(rows.map((p) => p.iconPath || ''));
 
   return (
     <Section
@@ -99,11 +97,18 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
           <Row
             key={p.name}
             name={p.label}
-            icon={<ProgramIcon name={p.label} path={p.iconPath} />}
-            sub={queued ? '将结束，确认后才会做' : [`${p.count} 个进程`, p.isProtected ? '受保护' : p.isSystem && '系统进程', inFocus && '专注时暂停'].filter(Boolean).join('，')}
+            sub={queued ? '将结束，确认后才会做' : [`${p.count} 个进程`, inFocus && '专注时暂停'].filter(Boolean).join('，')}
             warn={queued}
+            queued={queued}
             bar={p[by] / max}
             value={show(p, by)}
+            control={
+              fixed ? (
+                <span className="lk">{p.isProtected ? '受保护' : '系统进程'}</span>
+              ) : (
+                <QueueButton queued={queued} idle="结束" undo="取消" label={`${queued ? '取消结束' : '结束'} ${p.label}`} onClick={() => onToggleAction(action)} />
+              )
+            }
           >
             {about && <p>{about}</p>}
             <p className="mut">
@@ -113,10 +118,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, focusList, selected
             {fixed ? (
               <p className="mut">{p.isProtected ? '受保护，iGuard 不会结束或暂停它。' : '系统进程，不能结束。'}</p>
             ) : (
-              <>
-                <QueueButton queued={queued} idle="结束" undo="取消结束" label={`${queued ? '取消结束' : '结束'} ${p.label}`} onClick={() => onToggleAction(action)} />
-                <QueueButton queued={inFocus} idle="专注时暂停" undo="专注时不暂停" label={`${inFocus ? '专注时不暂停' : '专注时暂停'} ${p.label}`} onClick={() => onToggleFocus(p.name)} />
-              </>
+              <QueueButton queued={inFocus} idle="专注时暂停" undo="专注时不暂停" label={`${inFocus ? '专注时不暂停' : '专注时暂停'} ${p.label}`} onClick={() => onToggleFocus(p.name)} />
             )}
           </Row>
         );

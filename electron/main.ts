@@ -15,10 +15,9 @@ import { cleanJunk, junkReport, recordClean, runSafeDailyClean } from './engine/
 import { executeActionPlan, listSnapshots, markFailed, rollbackSnapshot } from './engine/executor';
 import { ActionItem, ScanPart, SpaceEntry, SpaceReport, StartupItem, SystemScanReport, UserConfig, QuickFacts } from './engine/types';
 import { migrateLegacyData } from './engine/migrate';
-import { psq, runPsReadOnly } from './engine/powershell';
 import { isLowSpace, systemDrive } from './engine/lowSpace';
 import { restoreAllBeforeUninstall } from './restoreAll';
-import { sampleNow } from './engine/liveSample';
+import { memoryNow, sampleNow } from './engine/liveSample';
 import { FEEDBACK_URL, feedbackText } from './engine/feedback';
 
 // A settings-style window gains nothing from the GPU, and the GPU process is the largest thing left
@@ -67,7 +66,7 @@ function createWindow(): void {
     height: 780,
     minWidth: 940,
     minHeight: 620,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#101212' : '#eff1f1',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#142033' : '#0f1c2e',
     title: 'iGuard',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     frame: false,
@@ -242,6 +241,7 @@ function registerIpcHandlers(): void {
 
   // Only paths that the analysis itself reported can be revealed.
   ipcMain.handle('iguard:sample-now', () => sampleNow());
+  ipcMain.handle('iguard:memory-now', () => memoryNow());
 
   ipcMain.handle('iguard:show-in-folder', (_event, target: string) => {
     const known = [...(lastSpace?.files || []), ...(lastSpace?.folders || []), ...lastInstallers].some((e) => e.path === target);
@@ -301,38 +301,6 @@ function registerIpcHandlers(): void {
   ipcMain.handle('iguard:ignore-program', (_event, key: unknown, name: unknown, ignored: unknown) =>
     setIgnored(String(key || ''), String(name || ''), ignored === true)
   );
-
-  // The icons Windows shows for these programs. Electron's getFileIcon hands back the blank default
-  // for some exes that do have one, so ask Windows' own extractor. Only exe paths are looked at.
-  ipcMain.handle('iguard:program-icons', async (_event, paths: unknown): Promise<Record<string, string>> => {
-    const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string' && /^[a-z]:\\.+\.exe$/i.test(p)).slice(0, 60) : [];
-    if (list.length === 0) return {};
-    const res = await runPsReadOnly(
-      [
-        "$ErrorActionPreference = 'SilentlyContinue'",
-        'Add-Type -AssemblyName System.Drawing',
-        `$icons = foreach ($p in @(${list.map(psq).join(',')})) {`,
-        "  $data = ''",
-        '  try { if (Test-Path -LiteralPath $p -PathType Leaf) {',
-        '    $ms = New-Object System.IO.MemoryStream',
-        '    [System.Drawing.Icon]::ExtractAssociatedIcon($p).ToBitmap().Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)',
-        '    $data = [Convert]::ToBase64String($ms.ToArray())',
-        '  } } catch {}',
-        "  $data",
-        '}',
-        // One line per path, in order, so no path has to survive the trip back.
-        "foreach ($d in $icons) { 'ICON:' + $d }"
-      ].join('\n'),
-      15000
-    );
-    const data = res.stdout.split(/\r?\n/).filter((l) => l.startsWith('ICON:'));
-    const out: Record<string, string> = {};
-    list.forEach((p, i) => {
-      const png = data[i]?.slice(5);
-      if (png) out[p] = `data:image/png;base64,${png}`;
-    });
-    return out;
-  });
 
   // Cheap figures for the home page before a check has run.
   ipcMain.handle('iguard:boot-effect', (_event, seenAt: unknown, seenSince: unknown) => {

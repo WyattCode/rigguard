@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Check, RefreshCw, Trash2 } from 'lucide-react';
 import type { JunkItem, JunkReport, JunkResult, JunkStep } from '../../electron/engine/types';
 import { SpaceAnalysis } from '../components/SpaceAnalysis';
-import { Top, driveGauge, sized, useQuickFacts, type Figure, type Gauge } from '../components/Top';
-import { Cols, Dialog, Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
+import { Head, useQuickFacts } from '../components/Head';
+import { Strip } from '../components/Strip';
+import type { Slice } from '../lib/memory';
+import { Dialog, Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
 
 /** A clean from the moment it is confirmed until the person closes its result. */
 interface Run {
@@ -104,7 +106,7 @@ export function junkChanged() {
 const ORDER = ['leftover', 'cache', 'recycle'];
 const ordered = (items: JunkItem[]) => [...items].sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || b.sizeMb - a.sizeMb);
 
-const total = (items: JunkItem[]) => items.reduce((a, i) => a + i.sizeMb, 0);
+const total = (items: { sizeMb: number }[]) => items.reduce((a, i) => a + i.sizeMb, 0);
 const figure = (mb: number) => (mb < 1 ? '不到 1 MB' : fmtMb(mb));
 const size = (i: JunkItem) => (i.unknown ? '大小未知' : `${i.partial ? '至少 ' : ''}${figure(i.sizeMb)}`);
 const day = (iso: string) => {
@@ -148,8 +150,8 @@ const Scanning: React.FC<{ items: JunkItem[] }> = ({ items }) => {
   const max = Math.max(1, ...items.map((i) => i.sizeMb));
   return (
     // In the order they are looked at: sorting by size would shuffle the rows while they are read.
-    <Section title="正在扫描" note="只读取，不删除" two={items.length} wide>
-      {items.map((i, n) => {
+    <Section title="正在扫描" note="只读取，不删除" wide>
+      {items.map((i) => {
         const found = i.fileCount > 0;
         return (
           <Row
@@ -158,7 +160,6 @@ const Scanning: React.FC<{ items: JunkItem[] }> = ({ items }) => {
             icon={<StateIcon state={i.measuring ? 'doing' : found || i.unknown ? 'done' : 'nothing'} />}
             bar={found ? i.sizeMb / max : 0}
             value={found ? i.measuring ? figure(i.sizeMb) : size(i) : <small>{i.measuring ? '正在查' : i.unknown ? '读不到' : '无'}</small>}
-            top={items.length > 1 && n === Math.ceil(items.length / 2)}
           />
         );
       })}
@@ -167,9 +168,11 @@ const Scanning: React.FC<{ items: JunkItem[] }> = ({ items }) => {
 };
 
 /** The chosen items in the order they are cleaned, each filling up and ticking off. */
-const Steps: React.FC<{ run: Run }> = ({ run }) => (
-  <Section title={run.result ? '清理结果' : '正在清理'} two={run.items.length} wide>
-    {run.items.map((i, n) => {
+const Steps: React.FC<{ run: Run }> = ({ run }) => {
+  const max = Math.max(1, ...run.items.map((i) => i.sizeMb));
+  return (
+  <Section title={run.result ? '清理结果' : '正在清理'} wide>
+    {run.items.map((i) => {
       const step = run.steps.find((x) => x.id === i.id);
       const st = run.result ? 'done' : (step?.state ?? 'waiting');
       const freed = step?.freedMb ?? 0;
@@ -181,19 +184,66 @@ const Steps: React.FC<{ run: Run }> = ({ run }) => (
           name={i.name}
           icon={<StateIcon state={nothing ? 'nothing' : st === 'done' ? 'done' : st === 'running' ? 'doing' : 'todo'} />}
           sub={st === 'done' && !!step?.skipped && `${step.skipped.toLocaleString()} 个在使用`}
-          bar={nothing ? 0 : st === 'done' ? 1 : i.sizeMb > 0 ? freed / i.sizeMb : 0}
+          bar={nothing ? 0 : freed / max}
           value={st === 'waiting' ? <small>{size(i)}</small> : nothing ? <small>没清掉</small> : st === 'done' && step?.files === 0 ? <small>没有文件</small> : figure(freed)}
-          top={run.items.length > 1 && n === Math.ceil(run.items.length / 2)}
         />
       );
     })}
   </Section>
-);
+  );
+};
+
+/** The most parts the bar can hold with a readable label each; smaller ones are drawn together. */
+const PARTS = 6;
+
+/** Biggest first; whatever does not fit is one last part. */
+function parts(items: { id: string; name: string; mb: number; kind: Slice['kind'] }[], room: number): Slice[] {
+  const list = items.filter((i) => i.mb >= 1).sort((a, b) => b.mb - a.mb);
+  const cutAt = list.length > room ? room - 1 : room;
+  const rest = list.slice(cutAt);
+  return [
+    ...list.slice(0, cutAt).map((i) => ({ key: i.id, name: i.name, mb: i.mb, kind: i.kind })),
+    ...(rest.length > 0 ? [{ key: `rest-${rest[0].kind}`, name: `另外 ${rest.length} 项`, mb: total(rest.map((r) => ({ sizeMb: r.mb }))), kind: rest[0].kind }] : [])
+  ];
+}
+
+/** On this page the bar in the header is what can be cleaned: orange goes, grey stays, light is free again. */
+export const JunkStrip: React.FC = () => {
+  const s = useSyncExternalStore(subscribe, () => state);
+  const facts = useQuickFacts();
+  const { run, report } = s;
+  const part = (i: JunkItem, kind: Slice['kind']) => ({ id: i.id, name: i.name, mb: i.sizeMb, kind });
+  let slices: Slice[];
+  let title = '可清理的内容';
+  // Nothing big enough to draw is not the same as nothing to clean.
+  const tiny = (items: JunkItem[], none: string) => (items.some((i) => i.unknown) ? '大小未知' : items.some((i) => i.fileCount > 0) ? '不到 1 MB' : none);
+  let nothing = '';
+  if (run) {
+    const step = (i: JunkItem) => run.steps.find((x) => x.id === i.id);
+    const freed = run.items.flatMap((i) => {
+      const x = step(i);
+      return x && (run.result || x.state === 'done') ? [{ ...part(i, 'free'), mb: x.freedMb }] : [];
+    });
+    title = run.result ? '清掉的内容' : '正在清理';
+    nothing = !run.result ? '正在清理' : run.result.deletedFiles > 0 ? '不到 1 MB' : '没有释放空间';
+    const waiting = run.result ? [] : run.items.filter((i) => step(i)?.state !== 'done').map((i) => part(i, 'save'));
+    slices = run.result ? parts(freed, PARTS) : [...parts(freed, 3), ...parts(waiting, 3)];
+  } else if (s.scanning || !report) {
+    nothing = s.scanning || !s.error ? '正在扫描' : '没能统计';
+    slices = parts((s.live ?? []).map((i) => part(i, 'save')), PARTS);
+  } else {
+    const items = report.items.filter(shown);
+    nothing = tiny(items, '没有可清理的内容');
+    const stays = items.filter((i) => !s.picked.has(i.id));
+    slices = [...parts(items.filter((i) => s.picked.has(i.id)).map((i) => part(i, 'save')), PARTS - 1), ...parts(stays.map((i) => part(i, 'other')), 1).map((x) => ({ ...x, name: stays.length === 1 ? x.name : '没勾选的' }))];
+  }
+  if (slices.length === 0) slices = [{ key: 'none', name: nothing, mb: 1, kind: 'free', bare: true }];
+  return <Strip title={title} warn={facts?.cLow} note={facts && facts.cTotalGb > 0 ? `C 盘剩余 ${Math.round(facts.cFreeGb)} GB，共 ${Math.round(facts.cTotalGb)} GB` : ''} slices={slices} />;
+};
 
 export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => {
   const s = useSyncExternalStore(subscribe, () => state);
   const [asking, setAsking] = React.useState(false);
-  const facts = useQuickFacts();
 
   useEffect(() => {
     if (!state.report) void scan();
@@ -206,7 +256,6 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
   const items = ordered((report?.items ?? []).filter(shown));
   const picked = items.filter((i) => s.picked.has(i.id));
   const pickedMb = total(picked);
-  const allMb = total(items);
   const on = picked.length;
   // Counted before anything is deleted, so files that turn out to be in use make it less;
   // a folder too large to finish counting can make it more.
@@ -251,54 +300,29 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
   } else if (phase === 'cleaning' && run) {
     title = figureMb >= 1 ? `已释放 ${fmtMb(figureMb)}` : '正在清理…';
     const now = run.items.find((i) => i.id === steps.find((x) => x.state === 'running')?.id);
-    sub = now ? `正在清理${now.name}。` : '';
+    sub = `${now ? `正在清理${/^[\x00-\x7f]/.test(now.name) ? ' ' : ''}${now.name}，` : ''}已完成 ${cleaned} / ${run.items.length} 项。`;
   } else if (result) {
     title = result.deletedFiles === 0 ? '没有删掉任何文件' : result.freedMb < 1 ? '已清理' : `释放了 ${fmtMb(figureMb)}`;
     sub = [
+      result.deletedFiles > 0 ? `删除了 ${result.deletedFiles.toLocaleString()} 个文件。` : '',
       result.skippedFiles > 0 ? `${result.skippedFiles.toLocaleString()} 个正在使用或没有权限，没有删。` : '',
       result.failed.length > 0 ? `${result.failed.join('、')}没有清掉。` : ''
     ].join('');
   } else if (phase === 'ready' && report) {
-    title = picked.length > 0 ? (pickedMb >= 0.1 ? `${upTo}可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '还没有勾选项目';
-    sub = s.error;
+    title = picked.length > 0 ? (pickedMb >= 1 ? `${upTo}可释放 ${fmtMb(pickedMb)}` : `勾选了 ${picked.length} 项`) : items.length === 0 ? '没有可清理的内容' : '还没有勾选项目';
+    // Only a last time that freed something is worth a mention.
+    const log = report.log && report.log.lastFreedMb > 0 ? report.log : null;
+    sub = s.error || (log ? `上次清理是 ${day(log.lastAt)}，释放了 ${fmtMb(log.lastFreedMb)}。` : '');
   } else title = '没能统计';
 
-  const percent = (share: number): Gauge => ({ value: String(Math.round(share * 100)), unit: '%', share, label: '已完成' });
-  const gauge =
-    phase === 'scanning'
-      ? percent(live.length ? checked / live.length : 0)
-      : phase === 'cleaning'
-        ? percent(cleanedShare)
-        : result
-          ? { ...sized(figureMb), share: result.deletedFiles > 0 ? 1 : 0, label: '已释放' }
-          : // A ring of what is ticked is always full; how much room the drive has left is what cleaning is for.
-            (driveGauge(facts) ??
-            (phase === 'ready' && items.length > 0
-              ? on > 0 && pickedMb < 0.1
-                ? { value: String(on), unit: '项', share: on / items.length, label: '已勾选' }
-                : { ...sized(pickedMb), share: allMb >= 0.1 ? pickedMb / allMb : 0, label: '勾选的大小' }
-              : undefined));
-  // While cleaning and after it, the last time is this time; the old figure would only confuse.
-  const log = !run && report?.log && report.log.lastFreedMb > 0 ? report.log : null;
-  const drive = driveGauge(facts);
-  const figures: Figure[] = [
-    ...(phase === 'ready' && items.length > 0 ? [{ label: '已勾选', value: on, unit: `/ ${items.length} 项` }] : []),
-    ...(gauge?.label !== 'C 盘剩余' && drive ? [{ label: drive.label, value: drive.value, unit: drive.unit, note: `共 ${Math.round(facts!.cTotalGb)} GB`, warn: drive.warn }] : []),
-    ...(run && !result ? [{ label: '已清理', value: cleaned, unit: `/ ${run.items.length} 项` }] : []),
-    ...(result && result.deletedFiles > 0 ? [{ label: '删除的文件', value: result.deletedFiles.toLocaleString(), unit: '个' }] : []),
-    ...(log ? [{ label: '上次清理', ...sized(log.lastFreedMb), note: day(log.lastAt) }] : [])
-  ].slice(0, 2);
   const max = Math.max(1, ...items.map((i) => i.sizeMb));
 
   return (
     <>
-      <Top
+      <Head
         title={title}
         sub={sub}
-        gauge={gauge}
-        figures={figures}
-        busy={phase === 'scanning' || phase === 'cleaning'}
-        done={Boolean(result && result.deletedFiles > 0)}
+        busy={phase === 'scanning' ? (live.length ? checked / live.length : 0) : phase === 'cleaning' ? cleanedShare : undefined}
         // Figures change several times a second while work goes on; only where it ends up is announced.
         status={phase === 'ready' || phase === 'done' || phase === 'failed'}
         actions={
@@ -329,26 +353,22 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
         }
       />
 
-      {phase === 'scanning' && live.length > 0 && <Cols left={[<Scanning key="scan" items={live} />]} />}
-      {run && <Cols left={[<Steps key="steps" run={run} />]} />}
+      {phase === 'scanning' && live.length > 0 && <Scanning items={live} />}
+      {run && <Steps run={run} />}
 
       {phase === 'ready' && report && (
-        <Cols
-          left={[
-            items.length > 0 && (
+        <>
+            {items.length > 0 && (
               <Section
-                key="items"
                 title="可以清理的"
                 note={on === items.length ? `${on} 项，全部勾选` : `${items.length} 项，勾选了 ${on} 项`}
                 wide
-                two={items.length}
                 tick={<Tick state={on === 0 ? false : on === items.length ? true : 'mixed'} label="全选" onClick={() => flip(items.map((i) => i.id), on !== items.length)} />}
               >
-                {items.map((i, n) => (
+                {items.map((i) => (
                   <Row
                     key={i.id}
                     name={i.name}
-                    top={items.length > 1 && n === Math.ceil(items.length / 2)}
                     off={!s.picked.has(i.id)}
                     tick={<Tick state={s.picked.has(i.id)} label={`清理 ${i.name}`} onClick={() => flip([i.id], !s.picked.has(i.id))} />}
                     sub={i.openApp ? `${i.openApp} 还在运行，退出后才能清干净` : i.stuck ? '上次清理时正在使用，没清掉' : i.consequence.replace(/。$/, '')}
@@ -364,10 +384,9 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
                   </Row>
                 ))}
               </Section>
-            ),
-            report.installers.length > 0 && (
+            )}
+            {report.installers.length > 0 && (
               <Section
-                key="installers"
                 title="下载里的安装包"
                 note="你的文件，iGuard 不删除"
                 after={report.installers.length > 8 && <p className="foot">另外 {report.installers.length - 8} 个较小的没有列出。</p>}
@@ -386,15 +405,14 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
                   />
                 ))}
               </Section>
-            ),
-            <SpaceAnalysis key="space" />
-          ]}
-        />
+            )}
+            <SpaceAnalysis />
+        </>
       )}
 
       {asking && (
         <Dialog label="清理这些内容？" onClose={() => setAsking(false)} alert width={460}>
-          <h2>{pickedMb >= 0.1 ? `清理 ${on} 项，${upTo}释放 ${fmtMb(pickedMb)}？` : `清理 ${on} 项？`}</h2>
+          <h2>{pickedMb >= 1 ? `清理 ${on} 项，${upTo}释放 ${fmtMb(pickedMb)}？` : `清理 ${on} 项？`}</h2>
           <ul className="dl">
             {picked.map((i) => (
               <li key={i.id}>

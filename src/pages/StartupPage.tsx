@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
-import { Lock, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import type { ActionItem, StartupItem, SystemScanReport } from '../../electron/engine/types';
 import { startupToAction, STARTUP_SOURCE_LABEL } from '../lib/actions';
 import { UNKNOWN_PROGRAM, type PageId } from '../lib/labels';
 import { bootPrograms } from '../lib/diagnose';
 import { isFixed, startSections, type StartRow } from '../lib/startupGroups';
 import { ifItStops } from '../lib/text';
-import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
-import { Head } from '../components/Top';
-import { Cols, Row, Section, Switch, fmtMb } from '../components/ui';
+import { Head } from '../components/Head';
+import { Row, Section, Switch, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -24,7 +23,6 @@ const entryName = (i: StartupItem) => i.name.slice(i.name.lastIndexOf('\\') + 1)
 export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggleAction, onOpen }) => {
   const [query, setQuery] = useState('');
   const [showServices, setShowServices] = useState(false);
-  useProgramIcons(report?.startup.map((i) => i.iconPath || '') ?? []);
   if (!report) return null;
 
   const queued = (i: StartupItem) => selectedActions.has(startupToAction(i).id);
@@ -33,6 +31,7 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
   const q = query.trim().toLowerCase();
   const hit = (r: StartRow) => !q || [r.name, r.publisher, ...r.items.flatMap((i) => [i.label, i.name, i.command])].join(' ').toLowerCase().includes(q);
   const [can, keep, services, off] = [sections.can, sections.keep, sections.services, sections.off].map((l) => l.filter(hit));
+  const biggest = Math.max(1, ...can.concat(keep, services, off).map((r) => r.mb));
   const serviceMb = services.reduce((a, r) => a + r.mb, 0);
 
   // Counted the same way as the home page: programs, with services left out.
@@ -57,26 +56,13 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
       <Row
         key={r.key}
         name={r.name}
-        icon={<ProgramIcon name={r.name} path={r.iconPath} />}
-        sub={change || (r.leftover ? '关了开机启动，但现在还在后台运行' : r.locked ? '受保护，不能关' : r.about ? ifItStops(r.about) : r.caution || (r.publisher && <span className="block cut">{r.publisher}</span>))}
+        off={!r.locked && !on}
+        queued={pending > 0}
+        sub={change || (r.leftover ? listed ? '关了但还在后台运行，点开处理' : '关了但还在后台运行' : r.locked ? '受保护，不能关' : r.about ? ifItStops(r.about) : r.caution || r.publisher)}
         warn={warn}
+        bar={r.mb / biggest}
         value={r.mb >= 1 ? fmtMb(r.mb) : r.running || r.runningUnknown ? '' : <small>没在运行</small>}
-        control={
-          <>
-            {listed && (
-              <button className="btn" onClick={() => onOpen('services')} aria-label={`去后台程序处理 ${r.name}`}>
-                去处理
-              </button>
-            )}
-            {r.locked ? (
-              <span className="lk" title="受保护，不能关">
-                <Lock aria-label="受保护" />
-              </span>
-            ) : (
-              <Switch on={on} label={`${r.name} 开机启动`} onClick={() => flip(r, !on)} />
-            )}
-          </>
-        }
+        control={r.locked ? <span className="lk">受保护</span> : <Switch on={on} label={`${r.name} 开机启动`} onClick={() => flip(r, !on)} />}
       >
         <p>{r.about ?? UNKNOWN_PROGRAM}</p>
         {r.caution && !r.about && <p className="warnt">{r.caution}</p>}
@@ -104,6 +90,11 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
             </li>
           ))}
         </ul>
+        {listed && (
+          <button className="btn" onClick={() => onOpen('services')} aria-label={`去后台程序处理 ${r.name}`}>
+            去后台程序处理
+          </button>
+        )}
       </Row>
     );
   };
@@ -122,7 +113,7 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
         title="这次没有读到开机启动项"
         sub="请回首页重新体检。"
         actions={
-          <button className="btn pri" onClick={() => onOpen('overview')}>
+          <button className="btn pri big" onClick={() => onOpen('overview')}>
             回首页
           </button>
         }
@@ -148,28 +139,24 @@ export const StartupPage: React.FC<Props> = ({ report, selectedActions, onToggle
         }
       />
       {q && found === 0 && <p className="none">没找到“{query}”</p>}
-      <Cols
-        left={[section('可以关的', `${can.length} 个，要用时手动打开`, can), section('已经关掉的', `${off.length} 个，在别处关的也算`, off)]}
-        right={[
-          section('建议保留的', `${keep.length} 个，关掉可能影响使用`, keep),
-          services.length > 0 && (
-            <Section
-              key="services"
-              title="后台服务"
-              note={`${services.length} 个，占 ${fmtMb(serviceMb)}，一般不用动`}
-              right={
-                !q && (
-                  <button className="btn" onClick={() => setShowServices((v) => !v)} aria-expanded={servicesOpen}>
-                    {servicesOpen ? '收起' : '展开'}
-                  </button>
-                )
-              }
-            >
-              {servicesOpen ? services.map(row) : undefined}
-            </Section>
-          )
-        ]}
-      />
+      {section('可以关的', `${can.length} 个，要用时手动打开`, can)}
+      {section('建议保留的', `${keep.length} 个，关掉可能影响使用`, keep)}
+      {section('已经关掉的', `${off.length} 个，在别处关的也算`, off)}
+      {services.length > 0 && (
+        <Section
+          title="后台服务"
+          note={`${services.length} 个，占 ${fmtMb(serviceMb)}，一般不用动`}
+          right={
+            !q && (
+              <button className="btn" onClick={() => setShowServices((v) => !v)} aria-expanded={servicesOpen}>
+                {servicesOpen ? '收起' : '展开'}
+              </button>
+            )
+          }
+        >
+          {servicesOpen ? services.map(row) : undefined}
+        </Section>
+      )}
     </>
   );
 };

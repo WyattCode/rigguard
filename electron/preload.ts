@@ -9,7 +9,7 @@ import {
   JunkItem,
   JunkReport,
   JunkResult,
-  BootEffect, BootWait, JunkStep, LiveSample, ScanPart,
+  BootEffect, BootWait, JunkStep, LiveSample, MemoryRow, ScanPart,
   SnapshotRecord,
   SpaceReport,
   SystemScanReport,
@@ -50,7 +50,6 @@ export interface IGuardApi {
   onZoomChanged: (cb: (pct: number) => void) => () => void;
   onMaximizeChanged: (cb: (maximized: boolean) => void) => () => void;
   quit: () => Promise<void>;
-  programIcons: (paths: string[]) => Promise<Record<string, string>>;
   quickFacts: () => Promise<QuickFacts>;
   /** What earlier changes came to, once Windows was signed in to again. */
   bootEffect: (seenAt: number, seenSince: number) => Promise<BootEffect | BootWait | null>;
@@ -65,6 +64,7 @@ export interface IGuardApi {
   /** The page a notification asked for, if the window was opened by one. */
   pendingPage: () => Promise<string>;
   sampleNow: () => Promise<LiveSample>;
+  memoryNow: () => Promise<MemoryRow[]>;
   copyFeedback: () => Promise<boolean>;
   openFeedback: () => Promise<boolean>;
   onGoto: (cb: (page: string) => void) => () => void;
@@ -119,6 +119,7 @@ const api: IGuardApi = {
   },
   pendingPage: () => ipcRenderer.invoke('iguard:pending-page'),
   sampleNow: () => ipcRenderer.invoke('iguard:sample-now'),
+  memoryNow: () => ipcRenderer.invoke('iguard:memory-now'),
   copyFeedback: () => ipcRenderer.invoke('iguard:copy-feedback'),
   openFeedback: () => ipcRenderer.invoke('iguard:open-feedback'),
   onGoto: (cb) => {
@@ -143,7 +144,6 @@ const api: IGuardApi = {
     return () => ipcRenderer.removeListener('iguard:maximize-changed', listener);
   },
   quit: () => ipcRenderer.invoke('iguard:quit'),
-  programIcons: (paths) => ipcRenderer.invoke('iguard:program-icons', paths),
   quickFacts: () => ipcRenderer.invoke('iguard:quick-facts'),
   bootEffect: (seenAt, seenSince) => ipcRenderer.invoke('iguard:boot-effect', seenAt, seenSince),
   openSettings: (which) => ipcRenderer.invoke('iguard:open-settings', which),

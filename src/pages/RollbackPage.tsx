@@ -4,8 +4,8 @@ import type { ActionItem, SnapshotRecord, SystemScanReport } from '../../electro
 import type { TurnedOff } from '../lib/turnedOff';
 import { backOnSection, ClosedList } from '../components/TurnedOffList';
 import { describeItems, onAgain, titleOf } from '../lib/turnedOff';
-import { Head } from '../components/Top';
-import { Cols, Row, Section } from '../components/ui';
+import { Head } from '../components/Head';
+import { Row, Section } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -100,20 +100,15 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
         title="更改记录"
         sub={closed.length > 0 ? `iGuard 关着 ${closed.length} 项。哪个软件不正常，就在这里恢复它。` : 'iGuard 关掉的程序会列在这里，可以恢复。'}
         actions={
-          <button className="btn" onClick={() => window.iguard.openSnapshotsDir()}>
+          <button className="btn big" onClick={() => window.iguard.openSnapshotsDir()}>
             <FolderOpen />
             打开备份文件夹
           </button>
         }
       />
-      <Cols
-        left={[
-          backOnSection({ entries: turnedOff, onKeep, selectedActions, onToggleAction }),
-          closed.length > 0 && <ClosedList key="closed" entries={closed} busy={rollingBackId !== null} onRecover={onRecover} />
-        ]}
-        right={[
+      {backOnSection({ entries: turnedOff, onKeep, selectedActions, onToggleAction })}
+      {closed.length > 0 && <ClosedList entries={closed} busy={rollingBackId !== null} onRecover={onRecover} />}
           <Section
-            key="records"
             title="历史记录"
             note={snapshots.length > 0 ? `${snapshots.length} 次` : ''}
             after={
@@ -128,8 +123,6 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
           >
             {snapshots.length === 0 ? <Row name="还没有记录" /> : snapshots.slice(0, all ? undefined : 10).map(record)}
           </Section>
-        ]}
-      />
     </>
   );
 };

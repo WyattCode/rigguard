@@ -9,7 +9,6 @@ import type { SnapshotRecord, StartupItem, SystemScanReport } from './types';
 
 export interface TurnedOff {
   name: string;
-  iconPath?: string;
   /** What was done to it, in plain words. */
   whats: string[];
   /** When it was last switched off. */
@@ -91,7 +90,6 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
       if (!item.reversible || item.restored || snap.restored) continue;
       let name: string;
       let what: string;
-      let iconPath: string | undefined;
       if (item.kind === 'set_startup') {
         const prev = (item.prevState as { item?: StartupItem } | undefined)?.item;
         // Only entries iGuard turned off; turning one on is not something to "recover" from.
@@ -101,18 +99,15 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
         const on = onAgain(item, report);
         if (on) {
           const wanted = leave.has(on.programKey || on.id.toLowerCase());
-          if (newest && !on.locked && !wanted) found.set(`on:${on.id}`, { name: subject(item), iconPath: on.iconPath, whats: ['开机启动又是开着的'], when: snap.timestamp, refs: [], backOn: on });
+          if (newest && !on.locked && !wanted) found.set(`on:${on.id}`, { name: subject(item), whats: ['开机启动又是开着的'], when: snap.timestamp, refs: [], backOn: on });
           continue;
         }
         name = subject(item);
         what = prev.source === 'service' ? '系统服务改成了手动启动' : '开机启动已关掉';
-        iconPath = prev.iconPath;
       } else if (item.kind === 'seal_target') {
         // Listed even when not marked as blocked: a change that failed half way still needs undoing.
-        const status = report?.sealedTargets.find((t) => t.key === String(item.payload.targetKey || ''));
         name = afterColon(item.title);
         what = '已禁止在后台运行';
-        iconPath = status?.iconPath;
       } else if (item.kind === 'set_tuning') {
         name = item.title;
         what = '系统设置改过';
@@ -120,10 +115,9 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
 
       let entry = found.get(name);
       if (!entry) {
-        entry = { name, iconPath, whats: [], when: snap.timestamp, refs: [] };
+        entry = { name, whats: [], when: snap.timestamp, refs: [] };
         found.set(name, entry);
       }
-      entry.iconPath ||= iconPath;
       if (!entry.whats.includes(what)) entry.whats.push(what);
       const ref = entry.refs.find((r) => r.snapshotId === snap.id);
       if (ref) ref.actionIds.push(item.actionId);

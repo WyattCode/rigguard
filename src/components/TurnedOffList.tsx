@@ -3,7 +3,6 @@ import { Search, Undo2 } from 'lucide-react';
 import type { ActionItem } from '../../electron/engine/types';
 import { startupToAction } from '../lib/actions';
 import type { TurnedOff } from '../lib/turnedOff';
-import { ProgramIcon, useProgramIcons } from './ProgramIcon';
 import { QueueButton, Row, Section } from './ui';
 
 const date = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
@@ -29,7 +28,6 @@ export function backOnSection({ entries, onKeep, selectedActions, onToggleAction
           <Row
             key={e.backOn!.id}
             name={e.name}
-            icon={<ProgramIcon name={e.name} path={e.iconPath} />}
             sub={queued ? '将关闭，确认后才会改' : `${date(e.when)}关过，现在开着`}
             warn
             control={
@@ -52,7 +50,6 @@ export function backOnSection({ entries, onKeep, selectedActions, onToggleAction
 /** "Which program is not working?" instead of "which change on which day?". */
 export const ClosedList: React.FC<{ entries: TurnedOff[]; busy: boolean; onRecover: (entry: TurnedOff) => void }> = ({ entries, busy, onRecover }) => {
   const [query, setQuery] = useState('');
-  useProgramIcons(entries.map((e) => e.iconPath || ''));
   const needle = query.trim().toLowerCase();
   const shown = entries.filter((e) => e.name.toLowerCase().includes(needle));
   return (
@@ -72,7 +69,6 @@ export const ClosedList: React.FC<{ entries: TurnedOff[]; busy: boolean; onRecov
         <Row
           key={e.name}
           name={e.name}
-          icon={<ProgramIcon name={e.name} path={e.iconPath} />}
           sub={`${e.whats.join('，')}，${date(e.when)}`}
           control={
             <button className="btn" onClick={() => onRecover(e)} disabled={busy} aria-label={`恢复 ${e.name}`}>

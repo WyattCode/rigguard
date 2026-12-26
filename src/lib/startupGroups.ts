@@ -10,7 +10,6 @@ export interface StartRow {
   name: string;
   publisher: string;
   about?: string;
-  iconPath?: string;
   mb: number;
   /** Every entry of the program, for the details. */
   items: StartupItem[];
@@ -57,7 +56,6 @@ function toRow(key: string, items: StartupItem[], main: StartupItem[]): StartRow
     name: lead.label,
     publisher: lead.publisher || items.find((i) => i.publisher)?.publisher || '',
     about: lead.about || items.find((i) => i.about)?.about,
-    iconPath: lead.iconPath || items.find((i) => i.iconPath)?.iconPath,
     mb,
     items: [...main, ...items.filter((i) => !main.includes(i))],
     main: locked ? [] : main,

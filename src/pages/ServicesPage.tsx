@@ -1,14 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Pause, Play, Shield, TriangleAlert, X } from 'lucide-react';
+import { Pause, Play, Shield, TriangleAlert, X } from 'lucide-react';
 import type { ActionItem, AnomalyItem, BackgroundApp, FocusState, SealedTargetStatus, LiveSample, SystemScanReport, UserConfig } from '../../electron/engine/types';
 import { anomalyToAction, blockToAction } from '../lib/actions';
 import { ownerOf } from '../lib/diagnose';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
 import { whatItIs } from '../lib/text';
 import { ProcessRanking } from '../components/ProcessRanking';
-import { ProgramIcon, useProgramIcons } from '../components/ProgramIcon';
-import { Head } from '../components/Top';
-import { Cols, QueueButton, Row, Section, fmtMb } from '../components/ui';
+import { Head } from '../components/Head';
+import { QueueButton, Row, Section, fmtMb } from '../components/ui';
 
 interface Props {
   report: SystemScanReport | null;
@@ -29,7 +28,6 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   const [live, setLive] = useState<LiveSample | null>(null);
   // A new check is newer than the last look.
   useEffect(() => setLive(null), [report]);
-  useProgramIcons([...(report?.apps ?? []), ...(report?.sealedTargets ?? [])].map((a) => a.iconPath || ''));
   if (!report) return null;
 
   const blocked = report.sealedTargets.filter((t) => t.blocked);
@@ -66,9 +64,10 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
       <Row
         key={a.key}
         name={a.label}
-        icon={<ProgramIcon name={a.label} path={a.iconPath} />}
-        sub={queued ? '将拦住，确认后才会改' : isApp ? a.caution || (about ? whatItIs(about, a.label) : a.publisher !== a.label && a.publisher && <span className="block cut">{a.publisher}</span>) : a.sideEffect.replace(/。$/, '')}
+        sub={queued ? '将拦住，确认后才会改' : isApp ? a.caution || (about ? whatItIs(about, a.label) : a.publisher !== a.label && a.publisher) : a.sideEffect.replace(/。$/, '')}
         warn={queued || Boolean(isApp && a.caution)}
+        queued={queued}
+        bar={a.memMb / biggest}
         value={a.memMb >= 1 ? fmtMb(a.memMb) : <small>{a.runningCount ? '很小' : '没在运行'}</small>}
         control={queueButton(action, '拦住', a.label)}
       >
@@ -130,8 +129,9 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
   const lead = first && alarm(first, true);
   const busiest = [...(live?.processes ?? report.processes)].sort((a, b) => b.memMb - a.memMb)[0];
   // What is not running takes nothing; it stays out of the way until asked for, unless it is on the to-do list.
-  const candidates = [...openTargets, ...report.apps];
+  const candidates = [...openTargets, ...report.apps].sort((a, b) => b.memMb - a.memMb);
   const idle = candidates.filter((a) => !a.runningCount && !selectedActions.has(blockToAction(a).id));
+  const biggest = Math.max(1, ...candidates.map((a) => a.memMb));
   const shown = showIdle ? candidates : candidates.filter((a) => !idle.includes(a));
 
   return (
@@ -150,10 +150,8 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
         }
         actions={lead?.buttons}
       />
-      <Cols
-        left={[
-          others.length > 0 && (
-            <Section key="alarms" title={`另外 ${others.length} 个异常`}>
+      {others.length > 0 && (
+            <Section title={`另外 ${others.length} 个异常`}>
               {others.map((an) => {
                 const a = alarm(an, false);
                 return (
@@ -165,9 +163,8 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
                 );
               })}
             </Section>
-          ),
-          <Section
-            key="block"
+          )}
+      <Section
             title="可以拦住的"
             note="拦住后不再自己启动"
             right={
@@ -179,10 +176,10 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
             }
           >
             {shown.length > 0 ? shown.map(candidate) : <Row name={candidates.length > 0 ? '现在没有在后台运行的' : '没有可拦的程序'} />}
-          </Section>,
-          blocked.length > 0 && (
+          </Section>
+      <ProcessRanking processes={report.processes} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />
+      {blocked.length > 0 && (
             <Section
-              key="blocked"
               title="已经拦住的"
               note="在更改记录里恢复"
               right={
@@ -198,7 +195,6 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
                 <Row
                   key={t.key}
                   name={t.label}
-                  icon={<ProgramIcon name={t.label} path={t.iconPath} />}
                   sub={t.hasWindow ? '你正开着它' : `又在运行，${t.runningCount} 个进程`}
                   warn={!t.hasWindow}
                   control={!t.hasWindow && again(t)}
@@ -208,14 +204,13 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
               ))}
               {(showClean || dirty.length === 0) &&
                 quiet.map((t) => (
-                  <Row key={t.key} name={t.label} icon={<ProgramIcon name={t.label} path={t.iconPath} />} sub="没有在运行" control={<span className="tag ok">已拦住</span>}>
+                  <Row key={t.key} name={t.label} sub="没有在运行" control={<span className="tag ok">已拦住</span>}>
                     <p>{t.sideEffect}</p>
                   </Row>
                 ))}
             </Section>
-          ),
-          <Section
-            key="focus"
+          )}
+      <Section
             title="专注模式"
             note={focus.active ? `已暂停 ${focus.paused.length} 个进程` : '暂停名单里的程序，结束后恢复'}
             right={
@@ -240,7 +235,6 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
                 <Row
                   key={n}
                   name={name}
-                  icon={<ProgramIcon name={name} path={p?.iconPath} />}
                   sub={focus.active ? '结束专注后恢复' : '开始后没有响应，结束后恢复'}
                   control={
                     <button className="btn" onClick={() => toggleFocus(n)} aria-label={`从专注名单移出 ${name}`}>
@@ -251,23 +245,18 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
               );
             })}
           </Section>
-        ]}
-        right={[
-          <ProcessRanking key="rank" processes={report.processes} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />,
-          <Section key="protected" title="受保护的程序" note="不会被结束或关掉">
+      <Section title="受保护的程序" note="不会被结束或关掉">
             {report.protectedItems.map((p) => (
               <Row
                 key={p.id}
                 name={p.label}
                 sub={p.reason.replace(/。$/, '')}
-                icon={<span className="ico">{p.lockedSystem ? <Lock /> : <Shield />}</span>}
                 control={<span className="mut">{p.isRunning ? '运行中' : '未运行'}</span>}
               />
             ))}
-          </Section>,
-          config && (
+          </Section>
+      {config && (
             <Section
-              key="white"
               title="白名单"
               note="占用再高也不提醒"
               after={
@@ -301,9 +290,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, selectedActions,
                 </>
               }
             />
-          )
-        ]}
-      />
+          )}
     </>
   );
 };

@@ -13,6 +13,9 @@ export type PageId = 'overview' | 'services' | 'startup' | 'clean' | 'tuning' | 
 /** Pages where changes are picked one by one; they need a reading of the computer. */
 export const TOOL_PAGES: PageId[] = ['services', 'startup', 'tuning'];
 
+/** In the order of the tabs. */
+export const PAGES: PageId[] = ['overview', 'clean', 'startup', 'services', 'tuning', 'rollback', 'settings'];
+
 export const PAGE_LABEL: Record<PageId, string> = {
   overview: '首页',
   services: '后台程序',

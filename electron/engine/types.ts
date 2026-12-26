@@ -109,6 +109,12 @@ export interface TuningItem {
 
 /** One row of the "what is using my computer" ranking (processes grouped by name). */
 /** What every program is using at this moment, taken on request. */
+/** One program's memory, for the bar in the header. */
+export type MemoryRow = Pick<ProcessRow, 'name' | 'label' | 'memMb' | 'isSystem'> & {
+  /** It has a window open, so someone is using it. */
+  open?: boolean;
+};
+
 export interface LiveSample {
   at: string;
   /** Share of the whole processor in use, 0-100. */

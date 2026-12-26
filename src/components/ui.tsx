@@ -41,6 +41,9 @@ interface RowProps {
   tick?: React.ReactNode;
   /** Unticked rows step back a little. */
   off?: boolean;
+  /** On the to-do list: the bar is hatched, like its share of the memory bar. */
+  queued?: boolean;
+  /** Where a step stands, or a warning sign. Programs have no icons: theirs never match each other. */
   icon?: React.ReactNode;
   sub?: React.ReactNode;
   warn?: boolean;
@@ -48,8 +51,6 @@ interface RowProps {
   bar?: number;
   value?: React.ReactNode;
   control?: React.ReactNode;
-  /** The first row of a second column: no line above it. */
-  top?: boolean;
   /** Long names wrap instead of being cut. */
   wrap?: boolean;
   /** Details, opened with the arrow at the end of the row. */
@@ -62,21 +63,28 @@ export const Row: React.FC<RowProps> = (p) => {
   const more = Boolean(p.children);
   const flip = () => setOpen((v) => !v);
   const label = p.label ?? (typeof p.name === 'string' ? p.name : undefined);
+  const barred = p.bar !== undefined;
   return (
-    <li className={`r${p.off ? ' off' : ''}${p.top ? ' turn' : ''}`}>
+    <li className={`r${barred ? ' b' : ''}${p.off ? ' off' : ''}${p.queued ? ' q' : ''}`}>
       {p.tick}
       {p.icon}
       <div className={`t${more ? ' link' : ''}`} onClick={more ? flip : undefined}>
-        <b className={p.wrap ? undefined : 'cut'} title={label}>
-          {p.name}
-        </b>
-        {p.sub && <p className={p.warn ? 'warnt' : undefined}>{p.sub}</p>}
+        <div className="nm">
+          <b className={p.wrap ? undefined : 'cut'} title={label}>
+            {p.name}
+          </b>
+          {p.sub && (
+            <p className={p.warn ? 'warnt' : undefined} title={typeof p.sub === 'string' ? p.sub : undefined}>
+              {p.sub}
+            </p>
+          )}
+        </div>
+        {barred && (
+          <span className="ln" aria-hidden="true">
+            <i style={{ width: p.bar! > 0 ? `${Math.max(0.6, clamp01(p.bar!) * 100)}%` : 0 }} />
+          </span>
+        )}
       </div>
-      {p.bar !== undefined && (
-        <span className="bar" aria-hidden="true">
-          <i style={{ width: p.bar > 0 ? `${Math.max(3, clamp01(p.bar) * 100)}%` : 0 }} />
-        </span>
-      )}
       {p.value !== undefined && <span className="v num">{p.value}</span>}
       {p.control && <div className="c">{p.control}</div>}
       {more && (
@@ -89,14 +97,12 @@ export const Row: React.FC<RowProps> = (p) => {
   );
 };
 
-/** A tile holding a list. */
+/** A heading and its list. */
 export const Section: React.FC<{
   title: string;
   note?: React.ReactNode;
   tick?: React.ReactNode;
   right?: React.ReactNode;
-  /** Rows laid out in two columns, for this many rows. */
-  two?: number;
   /** Wider figures, so that "at least" fits in front of them. */
   wide?: boolean;
   status?: boolean;
@@ -113,27 +119,10 @@ export const Section: React.FC<{
       {p.right}
     </header>
     {p.before}
-    {React.Children.count(p.children) > 0 && (
-      <ul className={p.two && p.two > 1 ? 'two' : undefined} style={p.two ? ({ '--n': Math.ceil(p.two / 2) } as React.CSSProperties) : undefined}>
-        {p.children}
-      </ul>
-    )}
+    {React.Children.count(p.children) > 0 && <ul>{p.children}</ul>}
     {p.after}
   </section>
 );
-
-/** Two columns that end together; with nothing for one side the other takes the row. */
-export const Cols: React.FC<{ left: React.ReactNode[]; right?: React.ReactNode[] }> = ({ left, right = [] }) => {
-  const sides = [left.filter(Boolean), right.filter(Boolean)].filter((l) => l.length > 0);
-  if (sides.length === 0) return null;
-  return (
-    <div className={`cols${sides.length === 1 ? ' one' : ''}`}>
-      {sides.map((l, i) => (
-        <div key={i}>{React.Children.toArray(l)}</div>
-      ))}
-    </div>
-  );
-};
 
 /** A question in front of the page. Escape closes it, and focus starts on the safe answer. */
 export const Dialog: React.FC<{ label: string; onClose: () => void; locked?: boolean; alert?: boolean; width?: number; children: React.ReactNode }> = (p) => {

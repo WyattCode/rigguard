@@ -1,8 +1,7 @@
 import React from 'react';
-import { Lock } from 'lucide-react';
 import type { ActionItem, SystemScanReport, TuningItem } from '../../electron/engine/types';
-import { Head } from '../components/Top';
-import { Cols, Row, Section, Switch } from '../components/ui';
+import { Head } from '../components/Head';
+import { Row, Section, Switch } from '../components/ui';
 import { shortHardware } from '../lib/text';
 
 interface Props {
@@ -49,9 +48,7 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
           </>
         }
       />
-      <Cols
-        left={[
-          <Section key="list" title="省电和休眠">
+          <Section title="省电和休眠">
             {list.map((t) => {
               const action = actionFor(t);
               const queued = selectedActions.has(action.id);
@@ -64,9 +61,7 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
                   value={t.isOptimized ? '已优化' : <small>未优化</small>}
                   control={
                     t.locked ? (
-                      <span className="lk" title="受保护，不会改动">
-                        <Lock aria-label="受保护" />
-                      </span>
+                      <span className="lk">受保护</span>
                     ) : (
                       <Switch on={queued ? !t.isOptimized : t.isOptimized} label={t.name} onClick={() => onToggleAction(action)} />
                     )
@@ -81,15 +76,11 @@ export const TuningPage: React.FC<Props> = ({ report, selectedActions, onToggleA
               );
             })}
           </Section>
-        ]}
-        right={[
-          <Section key="never" title="不会改动的设置" note="有的工具靠关它们提速">
+          <Section title="不会改动的设置" note="有的工具靠关它们提速">
             {UNTOUCHED.map(([n, why]) => (
-              <Row key={n} wrap name={n} sub={why} icon={<span className="ico"><Lock /></span>} />
+              <Row key={n} wrap name={n} sub={why} />
             ))}
           </Section>
-        ]}
-      />
     </>
   );
 };

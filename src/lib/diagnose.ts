@@ -37,7 +37,6 @@ export interface PlanProgram {
   programKey: string;
   /** Every key this program goes by, for matching what the user decided before. */
   keys?: string[];
-  iconPath?: string;
   note?: string;
   /** What the program is, when iGuard knows it. */
   about?: string;
@@ -107,14 +106,15 @@ export interface BootProgram {
   name: string;
   /** Memory it holds right now; 0 when it is not running. */
   mb: number;
-  iconPath?: string;
+  /** A window is open: it is in use, and starting it by hand holds the same memory. */
+  open?: boolean;
   about?: string;
 }
 
 /** Programs that start by themselves at sign-in, biggest first: what the startup bars are drawn from. */
 export function bootPrograms(report: SystemScanReport): BootProgram[] {
   return [...startPrograms(report.startup)]
-    .map(([key, items]) => ({ key, name: leadOf(items).label, mb: Math.max(...items.map((i) => i.memMb)), iconPath: leadOf(items).iconPath || items.find((i) => i.iconPath)?.iconPath, about: items.find((i) => i.about)?.about }))
+    .map(([key, items]) => ({ key, name: leadOf(items).label, mb: Math.max(...items.map((i) => i.memMb)), open: items.some((i) => i.hasWindow), about: items.find((i) => i.about)?.about }))
     .sort((a, b) => b.mb - a.mb || a.name.localeCompare(b.name, 'zh-CN'));
 }
 
@@ -133,7 +133,6 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       running: true,
       hasWindow: false,
       programKey: a.folder.toLowerCase(),
-      iconPath: a.iconPath,
       note: trayNote(a.tray) || a.publisher || a.folder,
       about: a.about,
       optional: a.tray !== false,
@@ -151,7 +150,6 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       running: t.runningCount > 0,
       hasWindow: t.hasWindow,
       programKey: `builtin:${t.key}`,
-      iconPath: t.iconPath,
       note: back ? (t.hasWindow ? '拦住过，现在开着窗口' : '拦住过，现在又在运行') : trayNote(t.tray),
       optional: back ? t.hasWindow : t.tray !== false,
       actions: [back ? anomalyToAction(back) : blockToAction(t)]
@@ -253,7 +251,6 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
       runningUnknown: items.every((i) => i.runningUnknown),
       hasWindow: items.some((i) => i.hasWindow),
       programKey: key,
-      iconPath: first.iconPath,
       note: first.publisher || undefined,
       about: items.find((i) => i.about)?.about,
       actions: items.map(startupToAction)
