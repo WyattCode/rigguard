@@ -14,8 +14,9 @@
     "start": "npm run build && electron .",
     "pack:portable": "npm run build && electron-builder --win dir",
     "dist": "npm run build && electron-builder --win nsis --publish never",
+    "mac:setup": "npm ci --prefix mac && node mac/node_modules/electron/install.js",
     "mac:build": "node mac/scripts/build.mjs",
-    "mac:start": "npm run mac:build && electron mac/dist/main.cjs",
+    "mac:start": "npm run mac:build && mac/node_modules/.bin/electron mac/dist/main.cjs",
     "mac:test": "node --experimental-strip-types --no-warnings --test mac/test/*.test.mjs",
     "mac:typecheck": "tsc -p mac/tsconfig.json",
     "mac:package": "node mac/scripts/package.mjs"

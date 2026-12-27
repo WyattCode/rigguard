@@ -63,16 +63,7 @@ export function LogPage({ log, reload, restore }: { log: Log; reload: () => void
               )}
             </>
           ) : (
-            <>
-              <div className="what">
-                <strong>{e.outcomes.some((o) => o.freed > 0) ? `清理删掉了 ${sizeText(e.outcomes.reduce((n, o) => n + o.freed, 0))}` : e.outcomes.some((o) => o.moved) ? '移走了残留启动项' : '清理没有删掉任何内容'}</strong>
-                <span className="mut">
-                  {e.outcomes.length} 类
-                  {e.outcomes.some((o) => o.moved) && '，启动项配置在废纸篓里'}
-                </span>
-              </div>
-              <span className="mut">不能恢复</span>
-            </>
+            <CleanEntry entry={e} />
           )}
         </div>
       ))}
@@ -85,6 +76,31 @@ export function LogPage({ log, reload, restore }: { log: Log; reload: () => void
           <Rows rows={[{ name: result.name || '这一项', detail: result.message, value: result.ok ? '已恢复' : '没有恢复', bad: !result.ok }]} />
         </Sheet>
       )}
+    </>
+  )
+}
+
+function CleanEntry({ entry }: { entry: Extract<Entry, { kind: 'clean' }> }) {
+  const { outcomes, unfinished } = entry
+  const freed = outcomes.reduce((n, o) => n + o.freed, 0)
+  const failed = outcomes.reduce((n, o) => n + o.failed, 0)
+  const files = (unfinished ? entry.files : outcomes.flatMap((o) => o.files ?? [])) ?? []
+  const moved = outcomes.some((o) => o.moved)
+  return (
+    <>
+      <div className="what">
+        <strong>{unfinished ? '清理没有正常结束' : freed > 0 ? `清理删掉了 ${sizeText(freed)}` : moved ? '移走了残留启动项' : '清理没有删掉任何内容'}</strong>
+        <span className={failed > 0 || unfinished ? 'bad' : 'mut'}>
+          {unfinished ? '删了多少不确定' : `${outcomes.length} 类${failed > 0 ? `，有 ${failed} 处没删掉` : ''}`}
+        </span>
+        {files.length > 0 && (
+          <span className="mut wrap">
+            {unfinished ? '当时打算移走：' : '启动项配置移到了废纸篓（清空后找不回来），原来在：'}
+            {files.join('、')}
+          </span>
+        )}
+      </div>
+      <span className="mut">不能恢复</span>
     </>
   )
 }

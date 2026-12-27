@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -86,8 +86,46 @@ test('a damaged record file stops changes and is left as it is', () => {
   const fake = launchd()
   const { dir, item, options } = setup(fake)
   writeFileSync(options.records, '{broken')
-  assert.throws(() => closeAgent(item, options))
+  assert.equal(closeAgent(item, options).ok, false)
   assert.deepEqual(fake.state.calls, [])
   assert.equal(readFileSync(options.records, 'utf8'), '{broken')
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('restoring lifts the disabled mark even when the file is gone, and can finish once it is back', () => {
+  const fake = launchd()
+  const { dir, item, options } = setup(fake)
+  closeAgent(item, options)
+  const id = readRecords(options.records)[0].id
+  renameSync(item.file, `${item.file}.away`)
+  const first = restoreAgent(id, options)
+  assert.equal(first.ok, false)
+  assert.match(first.message, /已解除禁用/)
+  assert.deepEqual([fake.state.disabled, fake.state.loaded], [false, false])
+  assert.equal(readRecords(options.records)[0].status, 'closed')
+  renameSync(`${item.file}.away`, item.file)
+  assert.equal(restoreAgent(id, options).ok, true)
+  assert.deepEqual([fake.state.disabled, fake.state.loaded], [false, true])
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('a record that cannot be written after the change does not hide the change', () => {
+  const fake = launchd()
+  const { dir, item, options } = setup(fake)
+  // The disk fills up right after the way back was written.
+  const run = (cmd, args) => {
+    if (args[0] === 'disable') mkdirSync(`${options.records}.tmp`)
+    return fake.run(cmd, args)
+  }
+  const change = closeAgent(item, { ...options, run })
+  assert.equal(change.ok, true)
+  assert.match(change.message, /记录没能更新/)
+  assert.equal(readRecords(options.records)[0].status, 'pending')
+  // With no room for the first write, nothing is touched.
+  fake.state.disabled = false
+  fake.state.loaded = true
+  fake.state.calls.length = 0
+  assert.equal(closeAgent(item, options).message, '记录写不进去，没有改动')
+  assert.deepEqual(fake.state.calls, [])
   rmSync(dir, { recursive: true, force: true })
 })

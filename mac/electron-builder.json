@@ -1,13 +1,14 @@
 {
   "appId": "com.wyattcode.isweep",
   "productName": "iSweep",
-  "electronDist": "node_modules/electron/dist",
+  "electronDist": "mac/node_modules/electron/dist",
   "directories": { "app": "mac", "output": "release/mac" },
   "files": ["dist/**/*", "package.json"],
   "publish": null,
   "mac": {
     "target": [{ "target": "dir", "arch": ["arm64"] }],
     "identity": null,
+    "minimumSystemVersion": "14.0",
     "icon": "build/icon.png",
     "category": "public.app-category.utilities"
   }

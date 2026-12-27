@@ -3,9 +3,14 @@ import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { readOnly, run } from '../engine/agents.ts'
 import { registerIpc } from './ipc.ts'
+import { isRefused } from './args.ts'
 import { createWindow } from './window.ts'
 
 app.setName('iSweep')
+
+// A normal launch passes no options. Many Chromium options let another program drive iSweep or start
+// programs in its name, so the packaged app refuses all of them except the ones macOS itself adds.
+if (app.isPackaged && process.argv.slice(1).some(isRefused)) app.exit(1)
 
 if (!app.requestSingleInstanceLock()) app.quit()
 else {

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { listBackground, parseDisabled, parseList, run } from '../engine/agents.ts'
+import { KEEP } from '../engine/catalog.ts'
 
 const plist = (keys) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -34,6 +35,12 @@ test('items are grouped by what can be done with them, using real plutil', () =>
   agent('com.apple.ignored')
   agent('org.example.remote', str('Program', bin))
   agent('org.demo.external', str('Program', '/Volumes/Unplugged/Demo.app/Contents/MacOS/demo'))
+  // Reached through links into a disk that is not plugged in, directly and through a relative hop.
+  symlinkSync('/Volumes/isweep-test-unplugged/Apps', join(root, 'Elsewhere'))
+  symlinkSync('Elsewhere', join(root, 'Again'))
+  agent('org.demo.linked', str('Program', join(root, 'Again/Demo.app/Contents/MacOS/demo')))
+  symlinkSync(join(root, 'nowhere'), join(root, 'Dangling'))
+  agent('org.demo.dangling', str('Program', join(root, 'Dangling/demo')))
   write(join(library, 'LaunchDaemons/org.demo.daemon.plist'), plist(str('Label', 'org.demo.daemon') + str('Program', bin)))
   write(
     join(apps, 'Demo.app/Contents/Library/LoginItems/Starter.app/Contents/Info.plist'),
@@ -63,6 +70,8 @@ test('items are grouped by what can be done with them, using real plutil', () =>
   assert.equal(by['com.sogou.inputmethod.helper'].group, 'keep')
   assert.equal(by['org.example.remote'].group, 'keep')
   assert.equal(by['org.demo.external'].orphan, false)
+  assert.equal(by['org.demo.linked'].orphan, false)
+  assert.equal(by['org.demo.dangling'].orphan, true)
   assert.equal(by['org.demo.daemon'].state, 'disabled')
   assert.equal(by['org.demo.daemon'].group, 'keep')
   assert.equal(by['org.demo.starter'].scope, 'embedded')
@@ -71,4 +80,10 @@ test('items are grouped by what can be done with them, using real plutil', () =>
   // Only reading subcommands are ever used.
   assert.ok(calls.every((c) => ['list', 'print', 'print-disabled'].includes(c)), calls.join())
   rmSync(root, { recursive: true, force: true })
+})
+
+test('remote access and security tools are never suggested for closing', () => {
+  for (const label of ['com.realvnc.vncserver', 'com.paloaltonetworks.gp.pangps', 'com.crowdstrike.falcon.UserAgent', 'com.jamf.management', 'com.eset.esets_gui'])
+    assert.ok(KEEP.test(label), label)
+  assert.ok(!KEEP.test('com.example.preset-sync'))
 })

@@ -116,7 +116,7 @@ export function BackgroundPage({ load, reload, queued, setQueued, close, openRec
       {stage?.step === 'working' && <Sheet title="正在处理…"><p className="mut">记下原来的状态、关闭、再读一次核对。</p></Sheet>}
       {stage?.step === 'result' && (
         <Sheet
-          title={stage.error ? '没有执行' : `${stage.changes.filter((c) => c.ok).length} 项已关闭${stage.changes.some((c) => !c.ok) ? `，${stage.changes.filter((c) => !c.ok).length} 项没有` : ''}`}
+          title={stage.error ? '没有完成' : `${stage.changes.filter((c) => c.ok).length} 项已关闭${stage.changes.some((c) => !c.ok) ? `，${stage.changes.filter((c) => !c.ok).length} 项没有` : ''}`}
           onClose={finish}
           actions={
             <>

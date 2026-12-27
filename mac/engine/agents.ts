@@ -2,8 +2,8 @@
 // and launchctl's print/list subcommands.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, readdirSync, readlinkSync, statSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import type { BackgroundItem, BackgroundList, Group, RunState, Scope } from '../shared/types.ts'
 import { describe, KEEP } from './catalog.ts'
 
@@ -105,6 +105,29 @@ function gone(path: string): boolean {
   }
 }
 
+/** True when the path leads into /Volumes, directly or through links: that disk may simply be unplugged. */
+function onOtherVolume(path: string): boolean {
+  let rest = path.split('/').filter(Boolean)
+  let done = '/'
+  let links = 0
+  while (rest.length) {
+    const next = join(done, rest.shift()!)
+    if (next.startsWith('/Volumes/')) return true
+    let target: string
+    try {
+      target = readlinkSync(next)
+    } catch {
+      done = next
+      continue
+    }
+    // Going in circles: cannot tell, so do not call it gone.
+    if (++links > 32) return true
+    rest = resolve(done, target).split('/').filter(Boolean).concat(rest)
+    done = '/'
+  }
+  return false
+}
+
 const appNameIn = (path: string) => /\/([^/]+)\.app(\/|$)/.exec(path)?.[1]
 const idFor = (file: string) => createHash('sha1').update(file).digest('hex').slice(0, 16)
 
@@ -150,7 +173,7 @@ export function listBackground(options: AgentOptions): BackgroundList {
   }) => {
     if (item.label.startsWith('com.apple.')) return
     // A program on an external drive that is not plugged in is not an uninstalled one.
-    const orphan = !!item.program && item.program.startsWith('/') && !item.program.startsWith('/Volumes/') && gone(item.program)
+    const orphan = !!item.program && item.program.startsWith('/') && !onOtherVolume(item.program) && gone(item.program)
     const known = describe(item.label)
     const owner = item.owner ?? (item.program ? appNameIn(item.program) : undefined)
     const keep = KEEP.test(`${item.label} ${owner ?? ''}`)

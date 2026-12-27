@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { CleanId, CleanItem, CleanOutcome, Disk } from '../shared/types'
 import { size, sizeText } from './format'
 import { Icon } from './Icon'
@@ -17,19 +17,32 @@ export type Clean =
   | { step: 'loading' }
   | { step: 'ready'; items: CleanItem[]; picked: CleanId[] }
   | { step: 'working'; items: CleanItem[]; picked: CleanId[] }
-  | { step: 'done'; outcomes: CleanOutcome[]; before: Disk; after: Disk }
+  | { step: 'done'; outcomes: CleanOutcome[]; recorded: boolean; before: Disk; after: Disk }
   | { step: 'failed'; message: string }
 
 interface Props {
   clean: Clean
   toggle: (id: CleanId) => void
+  /** Measures again; resolves true when fresh numbers are on screen and something is still ticked. */
+  recheck: () => Promise<boolean>
   start: () => void
   reload: () => void
   openRecords: () => void
 }
 
-export function CleanPage({ clean, toggle, start, reload, openRecords }: Props) {
-  const [asking, setAsking] = useState(false)
+export function CleanPage({ clean, toggle, recheck, start, reload, openRecords }: Props) {
+  const [asking, setAsking] = useState<'no' | 'measuring' | 'ask'>('no')
+  const request = useRef(0)
+  const ask = async () => {
+    const no = ++request.current
+    setAsking('measuring')
+    const fresh = await recheck()
+    if (no === request.current) setAsking(fresh ? 'ask' : 'no')
+  }
+  const cancel = () => {
+    request.current++
+    setAsking('no')
+  }
   if (clean.step === 'loading') return <div className="empty" role="status">正在看有什么可以清理…</div>
   if (clean.step === 'failed')
     return (
@@ -63,20 +76,25 @@ export function CleanPage({ clean, toggle, start, reload, openRecords }: Props) 
       </div>
       <div className="bar">
         <strong>{chosen.length ? `已选 ${chosen.length} 项，共 ${sizeText(bytes)}` : '还没有选'}</strong>
-        <button type="button" className="primary" disabled={!chosen.length} onClick={() => setAsking(true)}>{action}</button>
+        <button type="button" className="primary" disabled={!chosen.length} onClick={() => void ask()}>{action}</button>
       </div>
-      {asking && (
+      {asking === 'measuring' && (
+        <Sheet title="正在重新量一遍…" onClose={cancel} actions={<button type="button" className="quiet wide" onClick={cancel}>取消</button>}>
+          <p className="mut">确认之前按现在的内容重新算。</p>
+        </Sheet>
+      )}
+      {asking === 'ask' && chosen.length > 0 && (
         <Sheet
           title={onlyMoves ? '移到废纸篓？' : `删除这 ${chosen.length} 项？`}
-          onClose={() => setAsking(false)}
+          onClose={cancel}
           actions={
             <>
-              <button type="button" className="quiet wide" autoFocus onClick={() => setAsking(false)}>取消</button>
+              <button type="button" className="quiet wide" autoFocus onClick={cancel}>取消</button>
               <button
                 type="button"
                 className="primary wide"
                 onClick={() => {
-                  setAsking(false)
+                  setAsking('no')
                   start()
                 }}
               >
@@ -85,11 +103,28 @@ export function CleanPage({ clean, toggle, start, reload, openRecords }: Props) 
             </>
           }
         >
-          <Rows rows={chosen.map((i) => ({ name: CLEAN_META[i.id].title, value: i.id === 'leftovers' ? `${i.count} 个` : sizeText(i.bytes) }))} />
+          <Rows
+            rows={chosen.map((i) => ({
+              name: CLEAN_META[i.id].title,
+              detail: i.id === 'leftovers' ? undefined : `${i.count} 个文件或文件夹`,
+              value: i.id === 'leftovers' ? `${i.count} 个` : sizeText(i.bytes),
+            }))}
+          />
+          {picked.includes('leftovers') && (
+            <div className="files">
+              <span>将移到废纸篓的启动项配置：</span>
+              {chosen.find((i) => i.id === 'leftovers')?.startup?.map((f) => (
+                <span key={f.file}>
+                  <strong>{f.name}</strong> {f.file}
+                </span>
+              ))}
+            </div>
+          )}
           <p className="mut">
-            {!onlyMoves && '删除的文件不能恢复。'}
+            {!onlyMoves && '只删现在列出的这些，删除后不能恢复。'}
+            {chosen.some((i) => i.state === 'partial' || i.state === 'timeout') && '有些内容没读全，实际删掉的可能比这里写的多。'}
             {picked.includes('simulators') && '模拟器里的应用数据会一起删除。'}
-            {picked.includes('leftovers') && '启动项配置移到废纸篓，需要时可以自己放回。'}
+            {picked.includes('leftovers') && '启动项配置移到废纸篓，清空废纸篓前可以自己放回。'}
           </p>
         </Sheet>
       )}
@@ -135,15 +170,17 @@ function CleanCard({ item, on, toggle }: { item: CleanItem; on: boolean; toggle:
       <span className="mut about">
         {about}
         {item.state === 'partial' && ' · 部分没有权限'}
+        {item.state === 'timeout' && ' · 没读完，实际更大'}
       </span>
     </button>
   )
 }
 
-function Done({ outcomes, before, after, reload, openRecords }: { outcomes: CleanOutcome[]; before: Disk; after: Disk; reload: () => void; openRecords: () => void }) {
+function Done({ outcomes, recorded, before, after, reload, openRecords }: { outcomes: CleanOutcome[]; recorded: boolean; before: Disk; after: Disk; reload: () => void; openRecords: () => void }) {
   const freed = outcomes.reduce((n, o) => n + o.freed, 0)
   const failed = outcomes.filter((o) => o.failed > 0)
   const moved = outcomes.reduce((n, o) => n + (o.moved ?? 0), 0)
+  const files = outcomes.flatMap((o) => o.files ?? [])
   const shown = size(freed)
   return (
     <div className="done">
@@ -164,7 +201,15 @@ function Done({ outcomes, before, after, reload, openRecords }: { outcomes: Clea
         </div>
       </div>
       {after.free - before.free < freed / 2 && <p className="mut">本地快照等原因，可用空间可能过一会儿才变化。</p>}
-      {moved > 0 && <p className="mut">{moved} 个启动项配置移到了废纸篓。</p>}
+      {moved > 0 && (
+        <div className="files">
+          <span>{moved} 个启动项配置移到了废纸篓，原来的位置：</span>
+          {files.map((f) => (
+            <span key={f}>{f}</span>
+          ))}
+        </div>
+      )}
+      {!recorded && <p className="bad" role="alert">清理做完了，但记录没能写进去。</p>}
       {failed.length > 0 && (
         <p className="bad" role="alert">
           没能删干净：{failed.map((o) => `${CLEAN_META[o.id].title}（${o.failed} 处）`).join('、')}。可能正在使用或没有权限。

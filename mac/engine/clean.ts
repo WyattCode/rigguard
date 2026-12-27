@@ -1,9 +1,21 @@
 // Deleting. What may be removed is written here; callers pass only a rule id, never a path.
 import { existsSync, lstatSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import type { CleanId, CleanItem, CleanOutcome, ReadState } from '../shared/types.ts'
 import type { Run } from './agents.ts'
 import { combine, sizeOf } from './space.ts'
+
+/** One thing a rule would delete. The inode tells a later item with the same name apart. */
+export interface Target {
+  path: string
+  ino: number
+}
+
+/** What a rule matches at one moment: the numbers shown, and exactly the things behind them. */
+export interface Plan {
+  item: CleanItem
+  targets: Target[]
+}
 
 export interface CleanOptions {
   home: string
@@ -79,7 +91,6 @@ function oldLogs(home: string, now: number): { files: string[]; state: ReadState
 
 interface Simulators {
   udids: string[]
-  bytes: number
   state: ReadState
 }
 
@@ -87,7 +98,7 @@ interface Simulators {
 function unavailableSimulators({ home, run }: CleanOptions): Simulators {
   const devices = join(home, 'Library/Developer/CoreSimulator/Devices')
   // Without this folder, calling xcrun could pop up an offer to install developer tools.
-  if (!existsSync(devices)) return { udids: [], bytes: 0, state: 'absent' }
+  if (!existsSync(devices)) return { udids: [], state: 'absent' }
   try {
     const list = JSON.parse(run('/usr/bin/xcrun', ['simctl', 'list', 'devices', '--json'])) as {
       devices: Record<string, { udid: string; isAvailable?: boolean }[]>
@@ -96,15 +107,23 @@ function unavailableSimulators({ home, run }: CleanOptions): Simulators {
       .flat()
       .filter((d) => d.isAvailable === false && /^[0-9A-F-]+$/i.test(d.udid))
       .map((d) => d.udid)
-    return { udids, bytes: udids.reduce((n, id) => n + sizeOf(join(devices, id)).bytes, 0), state: 'ok' }
+    return { udids, state: 'ok' }
   } catch {
-    return { udids: [], bytes: 0, state: 'denied' }
+    return { udids: [], state: 'denied' }
   }
 }
 
-function contents(home: string, id: CleanId): { bytes: number; count: number; state: ReadState } {
-  let bytes = 0
-  let count = 0
+const inode = (path: string): number | null => {
+  try {
+    return lstatSync(path).ino
+  } catch {
+    return null
+  }
+}
+
+/** The entries directly inside each of the rule's folders. */
+function entries(home: string, id: CleanId): { paths: string[]; states: ReadState[] } {
+  const paths: string[] = []
   const states: ReadState[] = []
   for (const dir of folders(home, id)) {
     if (!existsSync(dir)) continue
@@ -112,60 +131,81 @@ function contents(home: string, id: CleanId): { bytes: number; count: number; st
       states.push('denied')
       continue
     }
-    let names: string[]
     try {
-      names = readdirSync(dir)
+      for (const name of readdirSync(dir)) paths.push(join(dir, name))
+      states.push('ok')
     } catch {
       states.push('denied')
-      continue
     }
-    for (const name of names) {
-      const size = sizeOf(join(dir, name))
-      bytes += size.bytes
-      count++
-      states.push(size.state)
-    }
-    if (!names.length) states.push('ok')
   }
-  return { bytes, count, state: combine(states) }
+  return { paths, states }
 }
 
-export function measureRule(id: CleanId, options: CleanOptions): CleanItem {
+export function planRule(id: CleanId, options: CleanOptions): Plan {
+  const { home } = options
+  let paths: string[]
+  let states: ReadState[]
   if (id === 'logs') {
-    const { files, state } = oldLogs(options.home, options.now ?? Date.now())
-    return { id, bytes: files.reduce((n, f) => n + sizeOf(f).bytes, 0), count: files.length, state }
-  }
-  if (id === 'simulators') {
+    const logs = oldLogs(home, options.now ?? Date.now())
+    paths = logs.files
+    states = [logs.state]
+  } else if (id === 'simulators') {
     const s = unavailableSimulators(options)
-    return { id, bytes: s.bytes, count: s.udids.length, state: s.state }
+    paths = s.udids.map((udid) => join(home, 'Library/Developer/CoreSimulator/Devices', udid))
+    states = [s.state]
+  } else {
+    ;({ paths, states } = entries(home, id))
   }
-  return { id, ...contents(options.home, id) }
+  const targets: Target[] = []
+  let bytes = 0
+  for (const path of paths) {
+    const ino = inode(path)
+    if (ino === null) continue
+    const size = sizeOf(path)
+    bytes += size.bytes
+    states.push(size.state)
+    targets.push({ path, ino })
+  }
+  return { item: { id, bytes, count: targets.length, state: combine(states) }, targets }
 }
 
-export function cleanRule(id: CleanId, options: CleanOptions): CleanOutcome {
-  const { home, run } = options
-  const before = measureRule(id, options)
-  let failed = 0
+export const measureRule = (id: CleanId, options: CleanOptions): CleanItem => planRule(id, options).item
+
+/**
+ * Deletes what is both in `planned` (what the person was shown) and still matched by the rule now.
+ * Anything that appeared afterwards stays.
+ */
+export function cleanRule(id: CleanId, options: CleanOptions, planned: Target[]): CleanOutcome {
+  const { run } = options
+  const shown = new Map(planned.map((t) => [t.path, t.ino]))
+  const chosen = planRule(id, options).targets.filter((t) => shown.get(t.path) === t.ino)
+  const before = chosen.map((t) => sizeOf(t.path).bytes)
   const attempt = (fn: () => void) => {
     try {
       fn()
-    } catch (e) {
-      if (!missing(e)) failed++
+    } catch {
+      // Whether it is gone is checked below.
     }
   }
-  if (id === 'logs') {
-    for (const file of oldLogs(home, options.now ?? Date.now()).files) attempt(() => unlinkSync(file))
-  } else if (id === 'simulators') {
-    if (before.count) attempt(() => void run('/usr/bin/xcrun', ['simctl', 'delete', 'unavailable']))
+  if (id === 'simulators') {
+    const udids = chosen.map((t) => basename(t.path))
+    if (udids.length) attempt(() => void run('/usr/bin/xcrun', ['simctl', 'delete', ...udids]))
   } else {
-    for (const dir of folders(home, id)) {
-      if (!safeFolder(home, dir)) continue
-      let names: string[] = []
-      attempt(() => void (names = readdirSync(dir)))
-      // rmSync removes a link itself, never what it points to.
-      for (const name of names) attempt(() => rmSync(join(dir, name), { recursive: true, force: true }))
-    }
+    // rmSync removes a link itself, never what it points to.
+    for (const t of chosen) attempt(() => (id === 'logs' ? unlinkSync(t.path) : rmSync(t.path, { recursive: true, force: true })))
   }
   // Report what is actually gone, not what was asked for.
-  return { id, freed: Math.max(0, before.bytes - measureRule(id, options).bytes), failed }
+  let freed = 0
+  let failed = 0
+  chosen.forEach((t, i) => {
+    if (inode(t.path) !== t.ino) {
+      freed += before[i]
+      return
+    }
+    failed++
+    const left = sizeOf(t.path)
+    // A folder that can no longer be read is not counted as emptied.
+    if (left.state === 'ok' || left.state === 'partial') freed += Math.max(0, before[i] - left.bytes)
+  })
+  return { id, freed, failed }
 }

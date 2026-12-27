@@ -55,6 +55,8 @@ export interface CleanItem {
   bytes: number
   count: number
   state: ReadState
+  /** For leftover start-up files: exactly which ones would be moved. */
+  startup?: { name: string; file: string }[]
 }
 
 export interface CleanOutcome {
@@ -64,6 +66,14 @@ export interface CleanOutcome {
   failed: number
   /** Items moved to the Trash instead of deleted. */
   moved?: number
+  /** Where the moved items were, so they can be put back by hand. */
+  files?: string[]
+}
+
+export interface CleanResult {
+  outcomes: CleanOutcome[]
+  /** False when the change was made but could not be written to the record. */
+  recorded: boolean
 }
 
 export interface Change {
@@ -84,7 +94,16 @@ export type Entry =
       wasLoaded: boolean
       status: 'pending' | 'closed' | 'failed' | 'restored'
     }
-  | { kind: 'clean'; id: string; at: number; outcomes: CleanOutcome[] }
+  | {
+      kind: 'clean'
+      id: string
+      at: number
+      outcomes: CleanOutcome[]
+      /** Written before anything is deleted; still set if the clean never finished. */
+      unfinished?: boolean
+      /** The start-up files that were going to be moved. */
+      files?: string[]
+    }
 
 export interface BackgroundList {
   items: BackgroundItem[]
@@ -101,7 +120,7 @@ export interface Api {
   background(): Promise<BackgroundList>
   close(itemIds: string[]): Promise<Change[]>
   cleanScan(): Promise<CleanItem[]>
-  clean(ids: CleanId[]): Promise<CleanOutcome[]>
+  clean(ids: CleanId[]): Promise<CleanResult>
   records(): Promise<Entry[]>
   restore(entryId: string): Promise<Change>
   fullDiskAccess(): Promise<boolean | null>

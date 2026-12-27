@@ -1,14 +1,15 @@
 // Everything the window can ask for. The window sends ids only, never paths or commands.
 import { ipcMain, shell, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { readdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { lstatSync, readdirSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { Run } from '../engine/agents.ts'
+import type { Plan, Target } from '../engine/clean.ts'
 import { readRecords, saveRecord } from '../engine/records.ts'
 import { diskInfo, sizeOf } from '../engine/space.ts'
 import { closeAgent, restoreAgent, type ToggleOptions } from '../engine/toggle.ts'
-import type { BackgroundItem, BackgroundList, CategoryId, CleanId, CleanItem, CleanOutcome, SettingsPane, SpaceResult } from '../shared/types.ts'
+import type { BackgroundItem, BackgroundList, CategoryId, Change, CleanId, CleanItem, CleanOutcome, CleanResult, SettingsPane, SpaceResult } from '../shared/types.ts'
 
 export interface Env {
   home: string
@@ -50,6 +51,8 @@ export function registerIpc(env: Env): void {
   /** The items last shown in the window, by id. */
   const items = new Map<string, BackgroundItem>()
   let analysing: Promise<SpaceResult> | null = null
+  /** Which analysis is current; moves on when a new one starts or the disk changes. */
+  let analysis = 0
   const listeners = new Set<WebContents>()
   const toggle: ToggleOptions = { uid: env.uid, run: env.run, records: env.records }
 
@@ -77,67 +80,133 @@ export function registerIpc(env: Env): void {
   const leftovers = async () =>
     (await background()).items.filter((i) => i.orphan && i.scope === 'user' && dirname(i.file) === join(env.home, 'Library/LaunchAgents'))
 
-  const measure = (kind: 'measure' | 'clean', ids: CleanId[]) =>
-    work<(CleanItem & CleanOutcome)[]>({ kind, ids, home: env.home, sandbox: env.sandbox })
+  /** What the last scan showed. Cleaning deletes these and nothing that appeared later. */
+  let planned = new Map<CleanId, Plan>()
+  let scans = 0
+
+  const inode = (path: string) => {
+    try {
+      return lstatSync(path).ino
+    } catch {
+      return 0
+    }
+  }
+  const tilde = (path: string) => `~/${relative(env.home, path)}`
+
+  const scan = async (): Promise<CleanItem[]> => {
+    const scanNo = ++scans
+    const ids = CLEAN.filter((id) => id !== 'leftovers')
+    const plans = await work<Plan[]>({ kind: 'measure', ids, home: env.home, sandbox: env.sandbox })
+    const orphans = await leftovers()
+    plans.push({
+      item: {
+        id: 'leftovers',
+        bytes: orphans.reduce((n, i) => n + sizeOf(i.file).bytes, 0),
+        count: orphans.length,
+        state: orphans.length ? 'ok' : 'absent',
+        startup: orphans.map((i) => ({ name: i.name, file: tilde(i.file) })),
+      },
+      targets: orphans.map((i) => ({ path: i.file, ino: inode(i.file) })),
+    })
+    // A slower, older scan must not replace a newer one.
+    if (scanNo === scans) planned = new Map(plans.map((p) => [p.item.id, p]))
+    return CLEAN.map((id) => plans.find((p) => p.item.id === id)!.item)
+  }
+
+  const moveLeftovers = async (targets: Target[]): Promise<CleanOutcome> => {
+    const files: string[] = []
+    let failed = 0
+    try {
+      const shown = new Map(targets.map((t) => [t.path, t.ino]))
+      for (const item of await leftovers()) {
+        if (shown.get(item.file) !== inode(item.file)) continue
+        await env.trash(item.file).then(
+          () => files.push(tilde(item.file)),
+          () => failed++,
+        )
+      }
+    } catch {
+      failed = targets.length - files.length
+    }
+    return { id: 'leftovers', freed: 0, failed, moved: files.length, files }
+  }
+
+  const clean = async (wanted: CleanId[]): Promise<CleanResult> => {
+    const ids = CLEAN.filter((id) => wanted.includes(id))
+    const plans = ids.map((id) => planned.get(id))
+    if (!ids.length || plans.some((p) => !p)) throw new Error('列表过期了，什么都没删。请重新查看')
+    // One look, one clean.
+    planned = new Map()
+    const moving = plans.find((p) => p!.item.id === 'leftovers')?.targets
+    const entry = { kind: 'clean' as const, id: randomUUID(), at: Date.now() }
+    // Written first: if the record cannot be kept, nothing is deleted.
+    try {
+      saveRecord(env.records, { ...entry, outcomes: [], unfinished: true, files: moving?.map((t) => tilde(t.path)) })
+    } catch {
+      throw new Error('记录写不进去，什么都没删')
+    }
+    const rules = plans.filter((p) => p!.item.id !== 'leftovers').map((p) => ({ id: p!.item.id, targets: p!.targets }))
+    let outcomes: CleanOutcome[] = []
+    try {
+      if (rules.length) outcomes = await work<CleanOutcome[]>({ kind: 'clean', rules, home: env.home, sandbox: env.sandbox })
+    } catch {
+      outdate()
+      throw new Error('清理中断了，可能已经删掉一部分。请重新查看')
+    }
+    // After emptying the Trash, so what is moved there now can still be taken back.
+    if (moving) outcomes.push(await moveLeftovers(moving))
+    outdate()
+    let recorded = true
+    try {
+      saveRecord(env.records, { ...entry, outcomes })
+    } catch {
+      recorded = false
+    }
+    return { outcomes, recorded }
+  }
 
   ipcMain.handle('disk', () => diskInfo(env.home))
 
   ipcMain.handle('space:analyze', (event) => {
     listeners.add(event.sender)
     // A second request while one is running shares its result.
-    analysing ??= work<SpaceResult>({ kind: 'space', options: { home: env.home, appDirs: env.appDirs } }, (id) => {
+    if (analysing) return analysing
+    const no = ++analysis
+    analysing = work<SpaceResult>({ kind: 'space', options: { home: env.home, appDirs: env.appDirs } }, (id) => {
+      if (no !== analysis) return
       for (const w of listeners) if (!w.isDestroyed()) w.send('space:progress', id)
     }).finally(() => {
+      if (no !== analysis) return
       analysing = null
       listeners.clear()
     })
     return analysing
   })
 
+  /** Sizes measured before a change are out of date: the next request starts over. */
+  const outdate = () => {
+    analysis++
+    analysing = null
+  }
+
   ipcMain.handle('background', background)
 
-  ipcMain.handle('close', (_e, ids: string[]) =>
-    exclusive(() =>
-      ids.flatMap((id) => {
-        const item = items.get(id)
-        return item?.canClose ? [closeAgent(item, toggle)] : []
-      }),
-    ),
-  )
+  const close = (ids: string[]): Change[] =>
+    ids.map((id) => {
+      const item = items.get(id)
+      if (!item?.canClose) return { name: item?.name ?? '某一项', ok: false, message: '列表已经变了，没有改动' }
+      try {
+        return closeAgent(item, toggle)
+      } catch {
+        return { name: item.name, ok: false, message: '出错了，请在“记录”里核对' }
+      }
+    })
 
+  ipcMain.handle('close', (_e, ids: string[]) => exclusive(() => close(ids)))
   ipcMain.handle('restore', (_e, id: string) => exclusive(() => restoreAgent(id, toggle)))
   ipcMain.handle('records', () => readRecords(env.records).reverse())
-
-  ipcMain.handle('clean:scan', async (): Promise<CleanItem[]> => {
-    const measured: CleanItem[] = await measure('measure', CLEAN.filter((id) => id !== 'leftovers'))
-    const orphans = await leftovers()
-    measured.push({ id: 'leftovers', bytes: orphans.reduce((n, i) => n + sizeOf(i.file).bytes, 0), count: orphans.length, state: orphans.length ? 'ok' : 'absent' })
-    return CLEAN.map((id) => measured.find((m) => m.id === id)!)
-  })
-
-  ipcMain.handle('clean', (_e, wanted: CleanId[]) =>
-    exclusive(async () => {
-      const ids = CLEAN.filter((id) => wanted.includes(id))
-      // Fails before anything is deleted if the record file cannot be used.
-      readRecords(env.records)
-      const rules = ids.filter((id) => id !== 'leftovers')
-      const outcomes: CleanOutcome[] = rules.length ? (await measure('clean', rules)).map(({ id, freed, failed }) => ({ id, freed, failed })) : []
-      // After emptying the Trash, so what is moved there now can still be taken back.
-      if (ids.includes('leftovers')) {
-        let moved = 0
-        let failed = 0
-        for (const item of await leftovers()) {
-          await env.trash(item.file).then(
-            () => moved++,
-            () => failed++,
-          )
-        }
-        outcomes.push({ id: 'leftovers', freed: 0, failed, moved })
-      }
-      if (outcomes.length) saveRecord(env.records, { kind: 'clean', id: randomUUID(), at: Date.now(), outcomes })
-      return outcomes
-    }),
-  )
+  ipcMain.handle('clean:scan', scan)
+  ipcMain.handle('clean', (_e, wanted: CleanId[]) => exclusive(() => clean(wanted)))
 
   ipcMain.handle('fda', () => {
     try {

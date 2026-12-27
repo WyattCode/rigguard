@@ -1,10 +1,13 @@
 {
   "name": "isweep-mac",
   "productName": "iSweep",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "See what takes up your Mac's storage and what runs in the background",
   "author": "WyattCode",
   "private": true,
   "type": "module",
-  "main": "dist/main.cjs"
+  "main": "dist/main.cjs",
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
 }

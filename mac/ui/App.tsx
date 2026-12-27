@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { Api, CleanId, Disk } from '../shared/types'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Api, CleanId, CleanItem, Disk } from '../shared/types'
 import { BackgroundPage, type Load } from './BackgroundPage'
 import { CleanPage, type Clean } from './CleanPage'
 import { Icon } from './Icon'
@@ -38,11 +38,13 @@ export function App() {
     }
   }, [])
 
+  const analyses = useRef(0)
   const analyze = useCallback(() => {
+    const no = ++analyses.current
     setScan({ step: 'running', done: [] })
     window.isweep.analyze().then(
-      (result) => setScan({ step: 'done', result }),
-      (e) => setScan({ step: 'failed', message: message(e) }),
+      (result) => no === analyses.current && setScan({ step: 'done', result }),
+      (e) => no === analyses.current && setScan({ step: 'failed', message: message(e) }),
     )
   }, [])
 
@@ -54,14 +56,40 @@ export function App() {
     )
   }, [])
 
+  /** What was ticked, kept across rescans. Null until something has been shown. */
+  const picks = useRef<CleanId[] | null>(null)
+  const cleanScans = useRef(0)
+
+  // Only crash reports and stale logs are ticked to begin with.
+  const show = useCallback((items: CleanItem[]) => {
+    const wanted = picks.current ?? ['logs']
+    const picked = items.filter((i) => wanted.includes(i.id) && i.count > 0).map((i) => i.id)
+    picks.current = picked
+    setClean({ step: 'ready', items, picked })
+    return picked.length
+  }, [])
+
   const reloadClean = useCallback(() => {
+    const no = ++cleanScans.current
     setClean({ step: 'loading' })
     window.isweep.cleanScan().then(
-      // Only crash reports and stale logs are ticked to begin with.
-      (items) => setClean({ step: 'ready', items, picked: items.filter((i) => i.id === 'logs' && i.bytes > 0).map((i) => i.id) }),
-      (e) => setClean({ step: 'failed', message: message(e) }),
+      (items) => no === cleanScans.current && show(items),
+      (e) => no === cleanScans.current && setClean({ step: 'failed', message: message(e) }),
     )
-  }, [])
+  }, [show])
+
+  /** Measures again right before asking, so the numbers confirmed are the numbers deleted. */
+  const recheckClean = async () => {
+    const no = ++cleanScans.current
+    try {
+      const items = await window.isweep.cleanScan()
+      if (no !== cleanScans.current) return false
+      return show(items) > 0
+    } catch (e) {
+      if (no === cleanScans.current) setClean({ step: 'failed', message: message(e) })
+      return false
+    }
+  }
 
   const reloadLog = useCallback(() => {
     window.isweep.records().then(
@@ -72,32 +100,42 @@ export function App() {
 
   useEffect(() => {
     if (page === 'background' && !load) reload()
-    if (page === 'clean' && !clean) reloadClean()
-  }, [page, load, clean, reload, reloadClean])
+  }, [page, load, reload])
+
+  // Files come and go, so the sizes are measured each time the page is opened.
+  useEffect(() => {
+    if (page === 'clean') reloadClean()
+  }, [page, reloadClean])
 
   // The record is read each time it is opened: other pages add to it.
   useEffect(() => {
     if (page === 'log') reloadLog()
   }, [page, reloadLog])
 
-  const toggleClean = (id: CleanId) =>
-    setClean((c) => (c?.step === 'ready' ? { ...c, picked: c.picked.includes(id) ? c.picked.filter((p) => p !== id) : [...c.picked, id] } : c))
+  const toggleClean = (id: CleanId) => {
+    if (clean?.step !== 'ready') return
+    const picked = clean.picked.includes(id) ? clean.picked.filter((p) => p !== id) : [...clean.picked, id]
+    picks.current = picked
+    setClean({ ...clean, picked })
+  }
 
   const startClean = async () => {
     if (clean?.step !== 'ready') return
     setClean({ ...clean, step: 'working' })
     try {
       const before = await window.isweep.disk()
-      const outcomes = await window.isweep.clean(clean.picked)
+      const { outcomes, recorded } = await window.isweep.clean(clean.picked)
       const after = await window.isweep.disk()
       setDisk(after)
-      // The analysis and the background list are out of date now.
-      setScan({ step: 'idle' })
-      setLoad(null)
-      setClean({ step: 'done', outcomes, before, after })
+      picks.current = null
+      setClean({ step: 'done', outcomes, recorded, before, after })
     } catch (e) {
       setClean({ step: 'failed', message: message(e) })
     }
+    // Even a failed clean may have changed something. An analysis still running is dropped.
+    analyses.current++
+    setScan({ step: 'idle' })
+    setLoad(null)
   }
 
   const tabs = [
@@ -129,7 +167,7 @@ export function App() {
           <BackgroundPage load={load ?? { step: 'loading' }} reload={reload} queued={queued} setQueued={setQueued} close={(ids) => window.isweep.close(ids)} openRecords={() => setPage('log')} />
         )}
         {page === 'clean' && (
-          <CleanPage clean={clean ?? { step: 'loading' }} toggle={toggleClean} start={() => void startClean()} reload={reloadClean} openRecords={() => setPage('log')} />
+          <CleanPage clean={clean ?? { step: 'loading' }} toggle={toggleClean} recheck={recheckClean} start={() => void startClean()} reload={reloadClean} openRecords={() => setPage('log')} />
         )}
         {page === 'log' && (
           <LogPage

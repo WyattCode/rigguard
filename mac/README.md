@@ -5,6 +5,7 @@
 
 ```bash
 npm ci
+npm run mac:setup      # 装 Mac 版单独用的 Electron（在 mac/ 下，和 Windows 版分开）
 npm run mac:start      # 构建并启动
 npm run mac:test       # 引擎测试（需要 macOS 和 Node 22.6+）
 npm run mac:typecheck
@@ -13,7 +14,7 @@ npm run mac:package    # 打出 release/mac/ 下的 iSweep.app 和 zip
 
 ## 发版
 
-版本号在 `mac/package.json`。打包后用 `gh release create mac-v<版本> <zip> --prerelease --latest=false`。
+版本号在 `mac/package.json`。打包脚本在签名前关掉 Electron 里的调试和脚本开关（`scripts/fuses.mjs`），再以强化运行时做本机签名。打包后的应用带任何启动参数都会直接退出，要用界面自动化测试请用未打包的构建。打包后用 `gh release create mac-v<版本> <zip> --prerelease --latest=false`。
 
 **Mac 版只能发预发布版。** 本仓库的 Release 同时给 Windows 版做自动更新，客户端只取最新正式版；Mac 版一旦标成正式版，它们就检查不到更新了。发完用 `gh api repos/WyattCode/rigguard/releases/latest --jq .tag_name` 确认仍是 Windows 的 `v*` 版本。
 
@@ -25,17 +26,17 @@ npm run mac:package    # 打出 release/mac/ 下的 iSweep.app 和 zip
 
 ## 改什么
 
-- `engine/clean.ts`：能删的位置全写在这里（崩溃记录和两周没写过的日志、浏览器缓存、开发工具缓存、不可用的模拟器、废纸篓）。文件夹本身保留，路径上有链接就整个不碰。删完重新量一遍，按实际少掉的报告。
-- `engine/toggle.ts`：只处理 `~/Library/LaunchAgents`。先把原状态写进记录，再 `launchctl disable` / `bootout`，然后读回核对；读不到原状态就不改。配置文件不动。
-- `engine/records.ts`：记录文件在应用数据目录；损坏时停止一切改动，不覆盖它。
-- 程序已经不在的启动项配置移到废纸篓，不直接删。外接盘上的程序不算“不在”。
+- `engine/clean.ts`：能删的位置全写在这里（崩溃记录和两周没写过的日志、浏览器缓存、开发工具缓存、不可用的模拟器、废纸篓）。文件夹本身保留，路径上有链接就整个不碰。只删确认前量过的那些（按路径和 inode 认），按实际少掉的报告。
+- `engine/toggle.ts`：只处理 `~/Library/LaunchAgents`。先把原状态写进记录，再 `launchctl disable` / `bootout`，然后读回核对；读不到原状态就不改。配置文件不动。恢复时即使配置文件不在了，也先解除禁用。
+- `engine/records.ts`：记录文件在应用数据目录；损坏时停止一切改动，不覆盖它。清理前先写一条“未完成”记录，写不进去就不删。
+- 程序已经不在的启动项配置移到废纸篓，不直接删。外接盘上的程序（包括经链接指过去的）不算“不在”。
 
 ## 试用
 
 用编造的主目录启动，界面读不到你的个人文件，也不会执行系统改动（清理和移动只作用于这个目录）：
 
 ```bash
-npm run mac:build && ISWEEP_HOME=/path/to/fake-home npx electron mac/dist/main.cjs
+npm run mac:build && ISWEEP_HOME=/path/to/fake-home mac/node_modules/.bin/electron mac/dist/main.cjs
 ```
 
 ## 已知限制

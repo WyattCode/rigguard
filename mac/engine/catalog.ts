@@ -15,4 +15,16 @@ const KNOWN: { match: RegExp; name: string; what: string; note: string }[] = [
 export const describe = (label: string) => KNOWN.find((k) => k.match.test(label))
 
 /** Remote control, input methods, VPN and security tools: never suggested for closing. */
-export const KEEP = /vpn|antivirus|security|firewall|sogou|inputmethod|squirrel|rime|karabiner|remote|teamviewer|anydesk|todesk|sunlogin|oray|tailscale|wireguard|littlesnitch|objective-see/i
+export const KEEP = new RegExp(
+  [
+    // Input methods and key remapping
+    'sogou|inputmethod|squirrel|rime|fcitx|karabiner',
+    // Remote control
+    'remote|vnc|teamviewer|anydesk|todesk|sunlogin|oray|splashtop|logmein|parsec',
+    // VPN, proxies and company network access
+    'vpn|tailscale|wireguard|anyconnect|cisco|globalprotect|paloalto|fortinet|forticlient|zscaler|netskope|surge|clash|v2ray|shadowsocks|proxifier|warp',
+    // Security and device management
+    'antivirus|security|firewall|littlesnitch|objective-see|crowdstrike|falcon|sentinelone|carbonblack|sophos|\\beset\\b|kaspersky|bitdefender|malwarebytes|mcafee|norton|symantec|avast|wdav|jamf|kandji|mosyle',
+  ].join('|'),
+  'i',
+)
