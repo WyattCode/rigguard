@@ -1,1 +1,10 @@
-{ "type": "module", "private": true }
+{
+  "name": "isweep-mac",
+  "productName": "iSweep",
+  "version": "0.1.0",
+  "description": "See what takes up your Mac's storage and what runs in the background",
+  "author": "WyattCode",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs"
+}

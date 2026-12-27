@@ -17,7 +17,8 @@
     "mac:build": "node mac/scripts/build.mjs",
     "mac:start": "npm run mac:build && electron mac/dist/main.cjs",
     "mac:test": "node --experimental-strip-types --no-warnings --test mac/test/*.test.mjs",
-    "mac:typecheck": "tsc -p mac/tsconfig.json"
+    "mac:typecheck": "tsc -p mac/tsconfig.json",
+    "mac:package": "node mac/scripts/package.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

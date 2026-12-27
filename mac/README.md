@@ -8,7 +8,14 @@ npm ci
 npm run mac:start      # 构建并启动
 npm run mac:test       # 引擎测试（需要 macOS 和 Node 22.6+）
 npm run mac:typecheck
+npm run mac:package    # 打出 release/mac/ 下的 iSweep.app 和 zip
 ```
+
+## 发版
+
+版本号在 `mac/package.json`。打包后用 `gh release create mac-v<版本> <zip> --prerelease --latest=false`。
+
+**Mac 版只能发预发布版。** 本仓库的 Release 同时给 Windows 版做自动更新，客户端只取最新正式版；Mac 版一旦标成正式版，它们就检查不到更新了。发完用 `gh api repos/WyattCode/rigguard/releases/latest --jq .tag_name` 确认仍是 Windows 的 `v*` 版本。
 
 ## 读什么
 
