@@ -1,8 +1,9 @@
-// Builds iSweep.app and zips it. Signed ad hoc only: there is no Developer ID certificate, so no notarization.
+// Builds iSweep.app, zips it and puts it in a disk image. Signed ad hoc only: there is no Developer ID certificate, so no notarization.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dmg } from './dmg.mjs'
 import { harden } from './fuses.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -22,4 +23,7 @@ sh('/usr/bin/codesign', ['--force', '--deep', '--options', 'runtime', '--entitle
 sh('/usr/bin/codesign', ['--verify', '--deep', '--strict', app])
 // No resource forks or extended attributes: they can carry details of the build machine.
 sh('/usr/bin/ditto', ['-c', '-k', '--keepParent', '--norsrc', '--noextattr', app, zip])
+const image = zip.replace(/\.zip$/, '.dmg')
+dmg(app, image)
 console.log(zip)
+console.log(image)

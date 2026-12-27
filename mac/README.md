@@ -14,7 +14,7 @@ npm run mac:package    # 打出 release/mac/ 下的 iSweep.app 和 zip
 
 ## 发版
 
-版本号在 `mac/package.json`。打包脚本在签名前关掉 Electron 里的调试和脚本开关（`scripts/fuses.mjs`），再以强化运行时做本机签名。打包后的应用带任何启动参数都会直接退出，要用界面自动化测试请用未打包的构建。打包后用 `gh release create mac-v<版本> <zip> --prerelease --latest=false`。
+版本号在 `mac/package.json`。打包脚本在签名前关掉 Electron 里的调试和脚本开关（`scripts/fuses.mjs`），再以强化运行时做本机签名。打包后的应用带任何启动参数都会直接退出，要用界面自动化测试请用未打包的构建。打包得到 zip 和 dmg 各一个，里面是同一个应用；只想用现有的应用重新做 dmg，运行 `node mac/scripts/dmg.mjs`。打包后用 `gh release create mac-v<版本> <zip> <dmg> --prerelease --latest=false`。
 
 **Mac 版只能发预发布版。** 本仓库的 Release 同时给 Windows 版做自动更新，客户端只取最新正式版；Mac 版一旦标成正式版，它们就检查不到更新了。发完用 `gh api repos/WyattCode/rigguard/releases/latest --jq .tag_name` 确认仍是 Windows 的 `v*` 版本。
 
