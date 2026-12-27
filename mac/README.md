@@ -33,7 +33,7 @@ npm run mac:build && ISWEEP_HOME=/path/to/fake-home npx electron mac/dist/main.c
 
 ## 已知限制
 
-- 关闭和恢复还没有在真实的 `launchd` 上验证过。
+- 关闭和恢复在 macOS 27 上用临时测试项验证过；还没有经过一次真实的注销或重启。
 - “缓存和日志”显示的是全部应用缓存，清理页只删其中的浏览器和开发工具缓存。
 - 可用空间不含 macOS 可自动腾出的部分，会比访达显示的小。
 - APFS 副本共享存储，各类相加可能大于实际占用，界面会说明。
