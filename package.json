@@ -1,7 +1,7 @@
 {
   "name": "isweep",
   "productName": "iSweep",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "author": "Wyatt",
   "description": "iSweep",
   "main": "dist-electron/main.js",
