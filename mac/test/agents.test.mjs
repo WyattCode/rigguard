@@ -33,6 +33,7 @@ test('items are grouped by what can be done with them, using real plutil', () =>
   agent('com.sogou.inputmethod.helper', str('Program', bin))
   agent('com.apple.ignored')
   agent('org.example.remote', str('Program', bin))
+  agent('org.demo.external', str('Program', '/Volumes/Unplugged/Demo.app/Contents/MacOS/demo'))
   write(join(library, 'LaunchDaemons/org.demo.daemon.plist'), plist(str('Label', 'org.demo.daemon') + str('Program', bin)))
   write(
     join(apps, 'Demo.app/Contents/Library/LoginItems/Starter.app/Contents/Info.plist'),
@@ -61,6 +62,7 @@ test('items are grouped by what can be done with them, using real plutil', () =>
   assert.equal(by['org.mystery'].note, '没有收录它的说明')
   assert.equal(by['com.sogou.inputmethod.helper'].group, 'keep')
   assert.equal(by['org.example.remote'].group, 'keep')
+  assert.equal(by['org.demo.external'].orphan, false)
   assert.equal(by['org.demo.daemon'].state, 'disabled')
   assert.equal(by['org.demo.daemon'].group, 'keep')
   assert.equal(by['org.demo.starter'].scope, 'embedded')

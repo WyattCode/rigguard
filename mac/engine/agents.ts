@@ -10,7 +10,16 @@ import { describe, KEEP } from './catalog.ts'
 export type Run = (cmd: string, args: string[]) => string
 
 export const run: Run = (cmd, args) =>
-  execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000, maxBuffer: 8 << 20 })
+  execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: cmd === '/usr/bin/xcrun' ? 180_000 : 10_000, maxBuffer: 8 << 20 })
+
+/** Used with a made-up home folder: commands that only read are allowed, everything else is refused. */
+export const readOnly: Run = (cmd, args) => {
+  const reads =
+    cmd === '/usr/bin/plutil' ||
+    (cmd === '/bin/launchctl' && ['list', 'print', 'print-disabled'].includes(args[0]))
+  if (!reads) throw new Error('示例模式下不执行改动')
+  return run(cmd, args)
+}
 
 export interface AgentOptions {
   home: string
@@ -140,7 +149,8 @@ export function listBackground(options: AgentOptions): BackgroundList {
     state: RunState
   }) => {
     if (item.label.startsWith('com.apple.')) return
-    const orphan = !!item.program && item.program.startsWith('/') && gone(item.program)
+    // A program on an external drive that is not plugged in is not an uninstalled one.
+    const orphan = !!item.program && item.program.startsWith('/') && !item.program.startsWith('/Volumes/') && gone(item.program)
     const known = describe(item.label)
     const owner = item.owner ?? (item.program ? appNameIn(item.program) : undefined)
     const keep = KEEP.test(`${item.label} ${owner ?? ''}`)
@@ -169,6 +179,7 @@ export function listBackground(options: AgentOptions): BackgroundList {
       state: item.state,
       group,
       orphan,
+      canClose: item.scope === 'user' && group !== 'keep' && !orphan && item.state !== 'disabled' && item.state !== 'unknown',
     })
   }
 

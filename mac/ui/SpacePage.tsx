@@ -17,8 +17,16 @@ const META: Record<CategoryId, { title: string; about: string; tone: number }> =
   trash: { title: '废纸篓', about: '还没清空的文件', tone: 5 },
 }
 
-export function SpacePage({ disk, scan, analyze, openAccess }: { disk: Disk | null; scan: Scan; analyze: () => void; openAccess: () => void }) {
-  if (scan.step === 'done') return <Result result={scan.result} analyze={analyze} openAccess={openAccess} />
+interface Props {
+  disk: Disk | null
+  scan: Scan
+  analyze: () => void
+  openAccess: () => void
+  openClean: () => void
+}
+
+export function SpacePage({ disk, scan, analyze, openAccess, openClean }: Props) {
+  if (scan.step === 'done') return <Result result={scan.result} analyze={analyze} openAccess={openAccess} openClean={openClean} />
   const running = scan.step === 'running'
   return (
     <div className="welcome">
@@ -63,7 +71,7 @@ export function SpacePage({ disk, scan, analyze, openAccess }: { disk: Disk | nu
   )
 }
 
-function Result({ result, analyze, openAccess }: { result: SpaceResult; analyze: () => void; openAccess: () => void }) {
+function Result({ result, analyze, openAccess, openClean }: { result: SpaceResult; analyze: () => void; openAccess: () => void; openClean: () => void }) {
   const by = new Map(result.categories.map((c) => [c.id, c]))
   const refused = result.categories.some((c) => c.state === 'denied' || c.state === 'partial')
   const slow = result.categories.some((c) => c.state === 'timeout')
@@ -115,7 +123,7 @@ function Result({ result, analyze, openAccess }: { result: SpaceResult; analyze:
       </div>
       <div className="bento" style={{ marginTop: 0 }}>
         {ORDER.map((id) => (
-          <Card key={id} id={id} category={by.get(id)} />
+          <Card key={id} id={id} category={by.get(id)} openClean={openClean} />
         ))}
       </div>
       <div className="mut foot">访达里显示的可用空间可能更大，它把 macOS 能自动腾出的部分也算进去了。</div>
@@ -123,7 +131,7 @@ function Result({ result, analyze, openAccess }: { result: SpaceResult; analyze:
   )
 }
 
-function Card({ id, category }: { id: CategoryId; category?: Category }) {
+function Card({ id, category, openClean }: { id: CategoryId; category?: Category; openClean: () => void }) {
   const { title, about, tone } = META[id]
   const state = category?.state ?? 'absent'
   const shown = size(category?.bytes ?? 0)
@@ -158,6 +166,9 @@ function Card({ id, category }: { id: CategoryId; category?: Category }) {
             </div>
           ))}
         </div>
+      )}
+      {(id === 'dev' || id === 'cache' || id === 'trash') && (category?.bytes ?? 0) > 0 && (
+        <button type="button" className="go" onClick={openClean}>去清理</button>
       )}
     </section>
   )

@@ -44,7 +44,47 @@ export interface BackgroundItem {
   state: RunState
   group: Group
   orphan: boolean
+  /** Only the user's own agents can be closed, and only when they are not on the keep list. */
+  canClose: boolean
 }
+
+export type CleanId = 'logs' | 'browser' | 'devcache' | 'simulators' | 'leftovers' | 'trash'
+
+export interface CleanItem {
+  id: CleanId
+  bytes: number
+  count: number
+  state: ReadState
+}
+
+export interface CleanOutcome {
+  id: CleanId
+  freed: number
+  /** Entries that could not be removed. */
+  failed: number
+  /** Items moved to the Trash instead of deleted. */
+  moved?: number
+}
+
+export interface Change {
+  name: string
+  ok: boolean
+  message: string
+}
+
+export type Entry =
+  | {
+      kind: 'close'
+      id: string
+      at: number
+      name: string
+      label: string
+      file: string
+      /** What was there before, so restoring does not depend on anything read later. */
+      wasLoaded: boolean
+      status: 'pending' | 'closed' | 'failed' | 'restored'
+    }
+  | { kind: 'clean'; id: string; at: number; outcomes: CleanOutcome[] }
 
 export interface BackgroundList {
   items: BackgroundItem[]
@@ -59,6 +99,11 @@ export interface Api {
   analyze(): Promise<SpaceResult>
   onProgress(cb: (done: CategoryId) => void): () => void
   background(): Promise<BackgroundList>
+  close(itemIds: string[]): Promise<Change[]>
+  cleanScan(): Promise<CleanItem[]>
+  clean(ids: CleanId[]): Promise<CleanOutcome[]>
+  records(): Promise<Entry[]>
+  restore(entryId: string): Promise<Change>
   fullDiskAccess(): Promise<boolean | null>
   openSettings(pane: SettingsPane): Promise<void>
   reveal(id: string): Promise<void>

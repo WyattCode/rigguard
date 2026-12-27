@@ -82,7 +82,10 @@ function measure(root: string, walk: Walk): { bytes: number; state: ReadState } 
   return { bytes, state: holes ? 'partial' : 'ok' }
 }
 
-function combine(states: ReadState[]): ReadState {
+/** Size of one file or folder, with the same rules as the analysis. */
+export const sizeOf = (path: string) => measure(path, { never: new Set(), claimed: new Set(), seen: new Set(), cachesDir: '', deadline: Date.now() + 60_000 })
+
+export function combine(states: ReadState[]): ReadState {
   const real = states.filter((s) => s !== 'absent')
   if (!real.length) return 'absent'
   if (real.includes('timeout')) return 'timeout'

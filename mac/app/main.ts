@@ -1,6 +1,7 @@
-import { app, BrowserWindow, Menu } from 'electron'
+import { app, BrowserWindow, Menu, shell } from 'electron'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { readOnly, run } from '../engine/agents.ts'
 import { registerIpc } from './ipc.ts'
 import { createWindow } from './window.ts'
 
@@ -17,6 +18,10 @@ else {
       library: fake ? join(fake, 'MachineLibrary') : '/Library',
       appDirs: [fake ? join(fake, 'MachineApplications') : '/Applications', join(home, 'Applications')],
       uid: userInfo().uid,
+      records: fake ? join(fake, 'records.json') : join(app.getPath('userData'), 'records.json'),
+      sandbox: !!fake,
+      run: fake ? readOnly : run,
+      trash: (path) => shell.trashItem(path),
     })
 
     const openSettings = () => BrowserWindow.getAllWindows()[0]?.webContents.send('menu:settings')

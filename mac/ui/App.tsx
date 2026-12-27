@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Api, Disk } from '../shared/types'
+import type { Api, CleanId, Disk } from '../shared/types'
 import { BackgroundPage, type Load } from './BackgroundPage'
+import { CleanPage, type Clean } from './CleanPage'
 import { Icon } from './Icon'
+import { LogPage, type Log } from './LogPage'
 import { SpacePage, type Scan } from './SpacePage'
 
 declare global {
@@ -10,13 +12,18 @@ declare global {
   }
 }
 
+type Page = 'space' | 'background' | 'clean' | 'log'
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function App() {
-  const [page, setPage] = useState<'space' | 'background'>('space')
+  const [page, setPage] = useState<Page>('space')
   const [disk, setDisk] = useState<Disk | null>(null)
   const [scan, setScan] = useState<Scan>({ step: 'idle' })
   const [load, setLoad] = useState<Load | null>(null)
+  const [queued, setQueued] = useState<string[]>([])
+  const [clean, setClean] = useState<Clean | null>(null)
+  const [log, setLog] = useState<Log | null>(null)
   const [settings, setSettings] = useState(false)
 
   useEffect(() => {
@@ -47,13 +54,57 @@ export function App() {
     )
   }, [])
 
+  const reloadClean = useCallback(() => {
+    setClean({ step: 'loading' })
+    window.isweep.cleanScan().then(
+      // Only crash reports and stale logs are ticked to begin with.
+      (items) => setClean({ step: 'ready', items, picked: items.filter((i) => i.id === 'logs' && i.bytes > 0).map((i) => i.id) }),
+      (e) => setClean({ step: 'failed', message: message(e) }),
+    )
+  }, [])
+
+  const reloadLog = useCallback(() => {
+    window.isweep.records().then(
+      (entries) => setLog({ step: 'done', entries }),
+      (e) => setLog({ step: 'failed', message: message(e) }),
+    )
+  }, [])
+
   useEffect(() => {
     if (page === 'background' && !load) reload()
-  }, [page, load, reload])
+    if (page === 'clean' && !clean) reloadClean()
+  }, [page, load, clean, reload, reloadClean])
+
+  // The record is read each time it is opened: other pages add to it.
+  useEffect(() => {
+    if (page === 'log') reloadLog()
+  }, [page, reloadLog])
+
+  const toggleClean = (id: CleanId) =>
+    setClean((c) => (c?.step === 'ready' ? { ...c, picked: c.picked.includes(id) ? c.picked.filter((p) => p !== id) : [...c.picked, id] } : c))
+
+  const startClean = async () => {
+    if (clean?.step !== 'ready') return
+    setClean({ ...clean, step: 'working' })
+    try {
+      const before = await window.isweep.disk()
+      const outcomes = await window.isweep.clean(clean.picked)
+      const after = await window.isweep.disk()
+      setDisk(after)
+      // The analysis and the background list are out of date now.
+      setScan({ step: 'idle' })
+      setLoad(null)
+      setClean({ step: 'done', outcomes, before, after })
+    } catch (e) {
+      setClean({ step: 'failed', message: message(e) })
+    }
+  }
 
   const tabs = [
     ['space', '空间'],
     ['background', '后台项'],
+    ['clean', '清理'],
+    ['log', '记录'],
   ] as const
 
   return (
@@ -71,15 +122,34 @@ export function App() {
         </button>
       </header>
       <main>
-        {page === 'space' ? (
-          <SpacePage disk={disk} scan={scan} analyze={analyze} openAccess={() => void window.isweep.openSettings('fullDisk')} />
-        ) : (
-          <BackgroundPage load={load ?? { step: 'loading' }} reload={reload} />
+        {page === 'space' && (
+          <SpacePage disk={disk} scan={scan} analyze={analyze} openAccess={() => void window.isweep.openSettings('fullDisk')} openClean={() => setPage('clean')} />
+        )}
+        {page === 'background' && (
+          <BackgroundPage load={load ?? { step: 'loading' }} reload={reload} queued={queued} setQueued={setQueued} close={(ids) => window.isweep.close(ids)} openRecords={() => setPage('log')} />
+        )}
+        {page === 'clean' && (
+          <CleanPage clean={clean ?? { step: 'loading' }} toggle={toggleClean} start={() => void startClean()} reload={reloadClean} openRecords={() => setPage('log')} />
+        )}
+        {page === 'log' && (
+          <LogPage
+            log={log ?? { step: 'loading' }}
+            reload={reloadLog}
+            restore={async (id) => {
+              const change = await window.isweep.restore(id)
+              setLoad(null)
+              return change
+            }}
+          />
         )}
       </main>
-      {settings && <Settings close={() => setSettings(false)} />}
+      {settings && <Settings close={closeSettings} />}
     </div>
   )
+
+  function closeSettings() {
+    setSettings(false)
+  }
 }
 
 function Settings({ close }: { close: () => void }) {
@@ -113,8 +183,8 @@ function Settings({ close }: { close: () => void }) {
         </div>
         <div className="item">
           <div>
-            <strong>只读版</strong>
-            <div className="mut">只查看大小和后台项，不删除、不关闭任何东西，也不联网。</div>
+            <strong>改动只在你确认后进行</strong>
+            <div className="mut">删掉的文件不能恢复；关掉的后台项可以在“记录”里恢复。iSweep 不联网。</div>
           </div>
         </div>
       </div>

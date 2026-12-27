@@ -1,6 +1,6 @@
-# iSweep for Mac（只读版）
+# iSweep for Mac
 
-查看硬盘空间被什么占了、有哪些第三方后台项。**不删除、不关闭任何东西，不联网。**
+查看硬盘空间被什么占了、有哪些第三方后台项；清理缓存，关闭和恢复自己账户下的后台项。**改动只在确认后进行，不联网。**
 产品定义和界面定稿见 [docs/macos/产品定义.md](../docs/macos/产品定义.md)。
 
 ```bash
@@ -14,10 +14,27 @@ npm run mac:typecheck
 
 - `engine/space.ts`：只量大小。不进入 `~/Library/Containers` 和 `Group Containers`，跳过聊天软件的缓存文件夹，不跟随链接、不跨卷，硬链接只算一次。读不到写“没有权限”，不写 0。
 - `engine/agents.ts`：读 `LaunchAgents`、`LaunchDaemons` 和应用内嵌组件。只运行 `plutil` 和 `launchctl` 的 `list` / `print` / `print-disabled`。
-- 渲染进程开启沙盒，只能调用 `app/preload.ts` 里列出的几个接口；“在访达中显示”只接受编号，不接受路径。
+- 渲染进程开启沙盒，只能调用 `app/preload.ts` 里列出的几个接口；界面只传编号，不传路径和命令。
+
+## 改什么
+
+- `engine/clean.ts`：能删的位置全写在这里（崩溃记录和两周没写过的日志、浏览器缓存、开发工具缓存、不可用的模拟器、废纸篓）。文件夹本身保留，路径上有链接就整个不碰。删完重新量一遍，按实际少掉的报告。
+- `engine/toggle.ts`：只处理 `~/Library/LaunchAgents`。先把原状态写进记录，再 `launchctl disable` / `bootout`，然后读回核对；读不到原状态就不改。配置文件不动。
+- `engine/records.ts`：记录文件在应用数据目录；损坏时停止一切改动，不覆盖它。
+- 程序已经不在的启动项配置移到废纸篓，不直接删。外接盘上的程序不算“不在”。
+
+## 试用
+
+用编造的主目录启动，界面读不到你的个人文件，也不会执行系统改动（清理和移动只作用于这个目录）：
+
+```bash
+npm run mac:build && ISWEEP_HOME=/path/to/fake-home npx electron mac/dist/main.cjs
+```
 
 ## 已知限制
 
+- 关闭和恢复还没有在真实的 `launchd` 上验证过。
+- “缓存和日志”显示的是全部应用缓存，清理页只删其中的浏览器和开发工具缓存。
 - 可用空间不含 macOS 可自动腾出的部分，会比访达显示的小。
 - APFS 副本共享存储，各类相加可能大于实际占用，界面会说明。
 - 应用内嵌组件的开关状态需要管理员权限才能读，这里不猜，引导到系统设置。

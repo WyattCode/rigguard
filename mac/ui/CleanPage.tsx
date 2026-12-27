@@ -1,0 +1,179 @@
+import { useState } from 'react'
+import type { CleanId, CleanItem, CleanOutcome, Disk } from '../shared/types'
+import { size, sizeText } from './format'
+import { Icon } from './Icon'
+import { Rows, Sheet } from './Sheet'
+
+export const CLEAN_META: Record<CleanId, { title: string; about: string; tone: number }> = {
+  logs: { title: '崩溃记录和过期日志', about: '崩溃报告，和两周没写过的日志', tone: 2 },
+  browser: { title: '浏览器缓存', about: '不含 Cookie、密码和历史记录。浏览器开着时可能清不完', tone: 1 },
+  devcache: { title: '开发工具缓存', about: '下次安装或构建时重新下载、生成', tone: 4 },
+  simulators: { title: '不可用的模拟器', about: '系统版本已经没有了。里面的应用数据会一起删除', tone: 3 },
+  leftovers: { title: '卸载残留的启动项', about: '程序已经不在。移到废纸篓，几乎不占空间', tone: 5 },
+  trash: { title: '废纸篓', about: '清空后无法找回', tone: 5 },
+}
+
+export type Clean =
+  | { step: 'loading' }
+  | { step: 'ready'; items: CleanItem[]; picked: CleanId[] }
+  | { step: 'working'; items: CleanItem[]; picked: CleanId[] }
+  | { step: 'done'; outcomes: CleanOutcome[]; before: Disk; after: Disk }
+  | { step: 'failed'; message: string }
+
+interface Props {
+  clean: Clean
+  toggle: (id: CleanId) => void
+  start: () => void
+  reload: () => void
+  openRecords: () => void
+}
+
+export function CleanPage({ clean, toggle, start, reload, openRecords }: Props) {
+  const [asking, setAsking] = useState(false)
+  if (clean.step === 'loading') return <div className="empty" role="status">正在看有什么可以清理…</div>
+  if (clean.step === 'failed')
+    return (
+      <div className="empty" role="alert">
+        <strong>没有完成</strong>
+        <span className="mut">{clean.message}</span>
+        <button type="button" className="quiet" onClick={reload}>重新查看</button>
+      </div>
+    )
+  if (clean.step === 'done') return <Done {...clean} reload={reload} openRecords={openRecords} />
+
+  const { items, picked } = clean
+  const chosen = items.filter((i) => picked.includes(i.id))
+  const bytes = chosen.reduce((n, i) => n + i.bytes, 0)
+  const possible = items.filter((i) => i.id !== 'leftovers').reduce((n, i) => n + i.bytes, 0)
+  const onlyMoves = chosen.length > 0 && chosen.every((i) => i.id === 'leftovers')
+  const action = onlyMoves ? '移到废纸篓' : `清理 ${sizeText(bytes)}`
+  return (
+    <>
+      <div className="head">
+        <div>
+          <h1>{possible > 0 ? `能腾出 ${sizeText(possible)}` : '没有可清理的缓存'}</h1>
+          <div className="mut lead">勾选要删的内容。删除的文件不能恢复。</div>
+        </div>
+        <button type="button" className="quiet" onClick={reload}>重新查看</button>
+      </div>
+      <div className="grid">
+        {items.filter((i) => i.state !== 'absent' || (i.id !== 'devcache' && i.id !== 'simulators')).map((item) => (
+          <CleanCard key={item.id} item={item} on={picked.includes(item.id)} toggle={toggle} />
+        ))}
+      </div>
+      <div className="bar">
+        <strong>{chosen.length ? `已选 ${chosen.length} 项，共 ${sizeText(bytes)}` : '还没有选'}</strong>
+        <button type="button" className="primary" disabled={!chosen.length} onClick={() => setAsking(true)}>{action}</button>
+      </div>
+      {asking && (
+        <Sheet
+          title={onlyMoves ? '移到废纸篓？' : `删除这 ${chosen.length} 项？`}
+          onClose={() => setAsking(false)}
+          actions={
+            <>
+              <button type="button" className="quiet wide" autoFocus onClick={() => setAsking(false)}>取消</button>
+              <button
+                type="button"
+                className="primary wide"
+                onClick={() => {
+                  setAsking(false)
+                  start()
+                }}
+              >
+                {action}
+              </button>
+            </>
+          }
+        >
+          <Rows rows={chosen.map((i) => ({ name: CLEAN_META[i.id].title, value: i.id === 'leftovers' ? `${i.count} 个` : sizeText(i.bytes) }))} />
+          <p className="mut">
+            {!onlyMoves && '删除的文件不能恢复。'}
+            {picked.includes('simulators') && '模拟器里的应用数据会一起删除。'}
+            {picked.includes('leftovers') && '启动项配置移到废纸篓，需要时可以自己放回。'}
+          </p>
+        </Sheet>
+      )}
+      {clean.step === 'working' && (
+        <Sheet title="正在清理…">
+          <p className="mut">文件多时需要一两分钟，请不要退出。</p>
+        </Sheet>
+      )}
+    </>
+  )
+}
+
+function CleanCard({ item, on, toggle }: { item: CleanItem; on: boolean; toggle: (id: CleanId) => void }) {
+  const { title, about, tone } = CLEAN_META[item.id]
+  const denied = item.state === 'denied'
+  const nothing = !denied && item.count === 0
+  const shown = size(item.bytes)
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={on}
+      disabled={denied || nothing}
+      className={on ? 'pick on' : 'pick'}
+      style={{ ['--dot' as string]: `var(--c${tone})`, ['--tint' as string]: `var(--t${tone})` }}
+      onClick={() => toggle(item.id)}
+    >
+      <span className="top">
+        <span className="icon"><Icon name={item.id} size={32} /></span>
+        <span className="tick" aria-hidden>{on && <Icon name="check" size={18} />}</span>
+      </span>
+      {denied ? (
+        <span className="none">{item.id === 'simulators' ? '没能读取' : '没有权限'}</span>
+      ) : nothing ? (
+        <span className="none">没有可清理的</span>
+      ) : (
+        <span className="num value">
+          {item.id === 'leftovers' ? item.count : shown.value}
+          <small> {item.id === 'leftovers' ? '个' : shown.unit}</small>
+        </span>
+      )}
+      <strong>{title}</strong>
+      <span className="mut about">
+        {about}
+        {item.state === 'partial' && ' · 部分没有权限'}
+      </span>
+    </button>
+  )
+}
+
+function Done({ outcomes, before, after, reload, openRecords }: { outcomes: CleanOutcome[]; before: Disk; after: Disk; reload: () => void; openRecords: () => void }) {
+  const freed = outcomes.reduce((n, o) => n + o.freed, 0)
+  const failed = outcomes.filter((o) => o.failed > 0)
+  const moved = outcomes.reduce((n, o) => n + (o.moved ?? 0), 0)
+  const shown = size(freed)
+  return (
+    <div className="done">
+      <div className="mut" style={{ fontSize: 22 }}>清理完成，删掉了</div>
+      <div className="num huge">
+        {shown.value}
+        <small> {shown.unit}</small>
+      </div>
+      <div className="change">
+        <div>
+          <div className="mut">之前可用</div>
+          <div className="num" style={{ color: 'var(--mut)' }}>{sizeText(before.free)}</div>
+        </div>
+        <span aria-hidden className="mut">→</span>
+        <div>
+          <div className="mut">现在可用</div>
+          <div className="num">{sizeText(after.free)}</div>
+        </div>
+      </div>
+      {after.free - before.free < freed / 2 && <p className="mut">本地快照等原因，可用空间可能过一会儿才变化。</p>}
+      {moved > 0 && <p className="mut">{moved} 个启动项配置移到了废纸篓。</p>}
+      {failed.length > 0 && (
+        <p className="bad" role="alert">
+          没能删干净：{failed.map((o) => `${CLEAN_META[o.id].title}（${o.failed} 处）`).join('、')}。可能正在使用或没有权限。
+        </p>
+      )}
+      <div className="actions">
+        <button type="button" className="quiet tall" onClick={openRecords}>查看记录</button>
+        <button type="button" className="primary" onClick={reload}>完成</button>
+      </div>
+    </div>
+  )
+}
