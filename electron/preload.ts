@@ -46,6 +46,7 @@ export interface IGuardApi {
   winToggleMaximize: () => Promise<boolean>;
   winIsMaximized: () => Promise<boolean>;
   winClose: () => Promise<void>;
+  getZoom: () => Promise<number>;
   setZoom: (pct: number) => Promise<number>;
   onZoomChanged: (cb: (pct: number) => void) => () => void;
   onMaximizeChanged: (cb: (maximized: boolean) => void) => () => void;
@@ -132,6 +133,7 @@ const api: IGuardApi = {
   winToggleMaximize: () => ipcRenderer.invoke('iguard:win-toggle-maximize'),
   winIsMaximized: () => ipcRenderer.invoke('iguard:win-is-maximized'),
   winClose: () => ipcRenderer.invoke('iguard:win-close'),
+  getZoom: () => ipcRenderer.invoke('iguard:get-zoom'),
   setZoom: (pct) => ipcRenderer.invoke('iguard:set-zoom', pct),
   onZoomChanged: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, pct: number) => cb(pct);

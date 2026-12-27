@@ -15,7 +15,7 @@ interface BackOn {
   onToggleAction: (action: ActionItem) => void;
 }
 
-/** Startup entries that iGuard switched off and that are on again; nothing when there are none. */
+/** Startup entries that iSweep switched off and that are on again; nothing when there are none. */
 export function backOnSection({ entries, onKeep, selectedActions, onToggleAction }: BackOn): React.ReactNode {
   const back = entries.filter((e) => e.backOn);
   if (back.length === 0) return null;
@@ -55,7 +55,7 @@ export const ClosedList: React.FC<{ entries: TurnedOff[]; busy: boolean; onRecov
   return (
     <Section
       title="可恢复的项目"
-      note={`${entries.length} 项，由 iGuard 更改`}
+      note={`${entries.length} 项，由 iSweep 更改`}
       before={
         entries.length > 6 && (
           <label className="field">

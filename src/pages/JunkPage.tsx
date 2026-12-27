@@ -56,7 +56,7 @@ async function scan(keepError = false) {
   const off = window.iguard.onJunkScan((live) => set({ live }));
   try {
     const report = await window.iguard.junkScan();
-    // Everything found starts ticked, except what the person unticked since iGuard was opened; the confirm dialog still lists it all before anything is deleted.
+    // Everything found starts ticked, except what the person unticked since iSweep was opened; the confirm dialog still lists it all before anything is deleted.
     set({ report, picked: new Set(report.items.filter((i) => shown(i) && !unticked.has(i.id)).map((i) => i.id)) });
   } catch (e) {
     set({ error: `统计失败：${message(e)}` });
@@ -418,7 +418,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
             {report.installers.length > 0 && (
               <Section
                 title="下载文件夹中的安装包"
-                note="个人文件，iGuard 不会删除"
+                note="个人文件，iSweep 不会删除"
                 after={report.installers.length > 8 && <p className="foot">另有 {report.installers.length - 8} 个较小的文件未列出。</p>}
               >
                 {report.installers.slice(0, 8).map((f) => (

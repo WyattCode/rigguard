@@ -30,7 +30,7 @@ interface Props {
   lastSeen: LastSeen | null;
   /** Shown once, the first time the window is open after signing in again. */
   effect: BootEffect | 'soon' | null;
-  /** What programs hold right now, read once when iGuard opens. */
+  /** What programs hold right now, read once when iSweep opens. */
   memory: MemoryRow[];
   run: Run | null;
   snapshots: SnapshotRecord[];

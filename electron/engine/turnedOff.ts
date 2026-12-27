@@ -1,5 +1,5 @@
 /**
- * Everything iGuard switched off and has not switched back on, one entry per program. This is what
+ * Everything iSweep switched off and has not switched back on, one entry per program. This is what
  * answers "something stopped working since": no need to know which day or which change it was.
  * Programs in `leave` are ones the user said to keep: finding those on again is no news.
  * Pure functions, so the rules can be checked without the app.
@@ -15,7 +15,7 @@ export interface TurnedOff {
   when: string;
   /** What to undo, newest change first. */
   refs: { snapshotId: string; actionIds: string[] }[];
-  /** Switched off here, yet starting by itself again although nobody undid it in iGuard. */
+  /** Switched off here, yet starting by itself again although nobody undid it in iSweep. */
   backOn?: StartupItem;
 }
 
@@ -96,7 +96,7 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
       let what: string;
       if (item.kind === 'set_startup') {
         const prev = (item.prevState as { item?: StartupItem } | undefined)?.item;
-        // Only entries iGuard turned off; turning one on is not something to "recover" from.
+        // Only entries iSweep turned off; turning one on is not something to "recover" from.
         // One that did not take is still on, so there is nothing to recover either.
         if (!prev?.enabled || item.failed) continue;
         // Switched back on elsewhere, for example in Task Manager.

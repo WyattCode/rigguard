@@ -4,7 +4,7 @@ import { NT_PROBE } from './scanner';
 import { OPEN_WINDOWS_PROBE } from './windows';
 
 /**
- * Follows the programs the user has blocked while iGuard sits in the tray. Opening one is fine and
+ * Follows the programs the user has blocked while iSweep sits in the tray. Opening one is fine and
  * is never remarked on; what matters is one that starts unasked, or stays behind after its window closed.
  */
 export type WatchState = 'off' | 'open' | 'closing' | 'left' | 'starting' | 'back';

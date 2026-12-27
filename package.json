@@ -1,9 +1,9 @@
 {
-  "name": "iguard",
-  "productName": "iGuard",
+  "name": "isweep",
+  "productName": "iSweep",
   "version": "1.20.0",
   "author": "Wyatt",
-  "description": "iGuard",
+  "description": "iSweep",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev:renderer": "vite",
@@ -36,7 +36,7 @@
   },
   "build": {
     "appId": "com.wyatt.rigguard",
-    "productName": "iGuard",
+    "productName": "iSweep",
     "electronDist": "node_modules/electron/dist",
     "directories": {
       "output": "release"
@@ -63,7 +63,7 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "iGuard-Setup-${version}-x64.${ext}"
+      "artifactName": "iSweep-Setup-${version}-x64.${ext}"
     },
     "publish": [
       {

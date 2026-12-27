@@ -239,7 +239,7 @@ Write-Output '===INV_END==='
   };
 
   for (const r of raw.runs || []) {
-    if (/^iguard$|^electron\.app\.iguard$|^com\.wyatt\.rigguard$/i.test(r.name)) continue; // iGuard's own switch lives in 设置
+    if (/^(iguard|isweep)$|^electron\.app\.(iguard|isweep)$|^com\.wyatt\.rigguard$/i.test(r.name)) continue; // iSweep's own switch lives in 设置
     push({
       key: r.name,
       source: r.src,
@@ -437,7 +437,7 @@ export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cor
     const text = `${app.folder} ${app.label} ${app.publisher} ${app.serviceNames.join(' ')}`;
     const wakesItself = app.serviceNames.length + app.taskNames.length + app.startupIds.length > 0;
     // Leave out Windows itself, security software, ourselves, and anything the user is simply using.
-    if (/microsoft|windowsapps|\\windows /i.test(text) || isSecurity(text) || /iguard|rigguard/i.test(text)) continue;
+    if (/microsoft|windowsapps|\\windows /i.test(text) || isSecurity(text) || /isweep|iguard|rigguard/i.test(text)) continue;
     // Only programs that bring themselves back can meaningfully be "blocked"; the rest show in the ranking.
     if (!wakesItself || [app.label, ...app.processNames].some((n) => whitelist.has(lower(n)))) continue;
     app.memMb = Math.round(app.memMb);

@@ -115,7 +115,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
               {others.length > 0 && `，${others.join('，')}`}
             </p>
             {fixed ? (
-              <p className="mut">{p.isProtected ? '受保护，iGuard 不会结束或暂停该进程。' : '系统进程，无法结束。'}</p>
+              <p className="mut">{p.isProtected ? '受保护，iSweep 不会结束或暂停该进程。' : '系统进程，无法结束。'}</p>
             ) : (
               <QueueButton queued={inFocus} idle="专注时暂停" undo="取消专注时暂停" label={`${inFocus ? '取消专注时暂停' : '专注时暂停'} ${p.label}`} onClick={() => onToggleFocus(p.name)} />
             )}

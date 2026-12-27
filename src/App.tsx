@@ -182,6 +182,8 @@ export default function App() {
   useEffect(() => {
     window.iguard.winIsMaximized().then(setIsMaximized).catch(() => {});
     const offZoom = window.iguard.onZoomChanged(setZoomPct);
+    // The zoom is remembered between starts, and nothing is sent for it then.
+    window.iguard.getZoom().then(setZoomPct).catch(() => {});
     const offMax = window.iguard.onMaximizeChanged(setIsMaximized);
     return () => {
       offZoom();
@@ -567,7 +569,7 @@ export default function App() {
       },
       {
         id: 'cmd_quit',
-        label: '退出 iGuard',
+        label: '退出 iSweep',
         hint: '后台守护将同时停止',
         keywords: 'quit exit close 退出 关闭',
         category: '系统',
@@ -605,7 +607,7 @@ export default function App() {
       <header className="top app-drag">
         <div className="titlebar" onDoubleClick={() => window.iguard.winToggleMaximize()}>
           <img src={appIcon} alt="" draggable={false} />
-          <b>iGuard</b>
+          <b>iSweep</b>
           <nav className="tabs" aria-label="主导航" onDoubleClick={(e) => e.stopPropagation()}>
             {PAGES.map((id) => (
               <button key={id} className="tab app-no-drag" onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}>
@@ -642,7 +644,7 @@ export default function App() {
             <button className="winbtn" onClick={() => window.iguard.winToggleMaximize()} title={isMaximized ? '向下还原' : '最大化'} aria-label={isMaximized ? '向下还原' : '最大化'}>
               {isMaximized ? <Copy /> : <Square />}
             </button>
-            <button className="winbtn close" onClick={() => window.iguard.winClose()} title={resident ? '关闭窗口，iGuard 继续在托盘运行' : '关闭并退出'} aria-label="关闭">
+            <button className="winbtn close" onClick={() => window.iguard.winClose()} title={resident ? '关闭窗口，iSweep 继续在托盘运行' : '关闭并退出'} aria-label="关闭">
               <X />
             </button>
           </div>

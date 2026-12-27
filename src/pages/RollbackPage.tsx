@@ -95,7 +95,7 @@ export const RollbackPage: React.FC<Props> = ({ report, selectedActions, onToggl
     <>
       <Head
         title="更改记录"
-        sub={closed.length > 0 ? '如软件出现异常，可在此恢复。' : 'iGuard 关闭或禁用的程序会显示在此处，可随时恢复。'}
+        sub={closed.length > 0 ? '如软件出现异常，可在此恢复。' : 'iSweep 关闭或禁用的程序会显示在此处，可随时恢复。'}
       />
       {backOnSection({ entries: turnedOff, onKeep, selectedActions, onToggleAction })}
       {closed.length > 0 && <ClosedList entries={closed} busy={rollingBackId !== null} onRecover={onRecover} />}

@@ -26,7 +26,7 @@ function actionFor(t: TuningItem): ActionItem {
 /** Recommended and not done yet; the home page counts them the same way. */
 export const toTune = (list: TuningItem[]) => list.filter((t) => !t.isOptimized && !t.optional);
 
-/** Settings some speed-up tools change. iGuard leaves them alone, and says why. */
+/** Settings some speed-up tools change. iSweep leaves them alone, and says why. */
 const UNTOUCHED: [string, string][] = [
   ['SysMain', 'Windows 预加载服务，关闭后常用程序启动变慢'],
   ['系统安全隔离', '关闭后安全防护减弱，部分游戏的反作弊程序会拒绝运行'],

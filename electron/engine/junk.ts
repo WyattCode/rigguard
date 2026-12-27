@@ -81,7 +81,7 @@ const resolved = (p: string) => {
 };
 
 /** Top-level temp folders left alone: tools that keep work there, and chat apps (their files cannot be got back). */
-const GUARDED_RE = /gemini|antigravity|claude|codex|rigguard|iguard|wechat|weixin|xwechat|wxwork|tencent|qq|dingtalk|feishu|lark/i;
+const GUARDED_RE = /gemini|antigravity|claude|codex|rigguard|iguard|isweep|wechat|weixin|xwechat|wxwork|tencent|qq|dingtalk|feishu|lark/i;
 
 const subfolders = (dir: string, match?: RegExp): string[] => {
   try {
@@ -338,7 +338,7 @@ export async function measureJunk(rules: JunkRule[] = junkRules(), budgetMs = 15
 const INSTALLER_RE = /\.(exe|msi|msix|msixbundle|appx|iso)$/i;
 const WEEK_MS = 7 * 24 * 3600_000;
 
-/** Installers left in Downloads. Listed for the person to decide on; iGuard never deletes them. */
+/** Installers left in Downloads. Listed for the person to decide on; iSweep never deletes them. */
 export async function oldInstallers(d: JunkDirs = junkDirs()): Promise<SpaceEntry[]> {
   const dir = path.join(d.home, 'Downloads');
   let entries: fs.Dirent[];

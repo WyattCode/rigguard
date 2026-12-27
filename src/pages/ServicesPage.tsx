@@ -109,7 +109,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
       onToggleAction(pick);
     };
     return {
-      note: fixed ? (row?.isProtected ? '受保护，iGuard 不会结束该进程。' : '系统进程，无法结束。重启电脑通常可恢复。') : block ? `禁用后不再自动运行。${block.impactNote}` : an.sideEffect,
+      note: fixed ? (row?.isProtected ? '受保护，iSweep 不会结束该进程。' : '系统进程，无法结束。重启电脑通常可恢复。') : block ? `禁用后不再自动运行。${block.impactNote}` : an.sideEffect,
       buttons: (
         <>
           {block && <QueueButton big={big} main={big} icon={big && <Shield />} queued={selectedActions.has(block.id)} idle="禁用" undo="取消禁用" label={`禁用 ${an.label}`} onClick={() => choose(block, end)} />}

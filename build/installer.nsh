@@ -1,11 +1,87 @@
-; Before uninstalling, iGuard offers to switch back on everything it switched off.
+; The app was called iGuard up to 1.20.0. An update puts the new program where the old one was; what
+; still carries the old name is moved here, because the update may be installed while the app is
+; closed and the next start with Windows must already find the new program.
+!ifndef OLD_PRODUCT_NAME
+  !define OLD_PRODUCT_NAME "iGuard"
+!endif
+!define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define RUN_APPROVED_KEY "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+
+!ifndef BUILD_UNINSTALLER
+  Var dropDesktopLink
+  Var oldFolder
+
+  ; A folder called iGuard becomes iSweep, unless something else is in the way. Otherwise the wizard
+  ; would put the program into iGuard\iSweep.
+  !macro useNewFolder
+    StrCpy $oldFolder ""
+    ${GetFileName} "$INSTDIR" $0
+    ${GetParent} "$INSTDIR" $1
+    ${DirState} "$1\${PRODUCT_FILENAME}" $2
+    ${If} $0 == "${OLD_PRODUCT_NAME}"
+    ${AndIf} $2 != 1
+      StrCpy $oldFolder "$INSTDIR"
+      StrCpy $INSTDIR "$1\${PRODUCT_FILENAME}"
+    ${EndIf}
+  !macroend
+
+  ; The wizard's first page sets the folder again when it is left, so it is changed again after that.
+  !macro customWelcomePage
+    Function useNewFolderAfterMode
+      !insertmacro useNewFolder
+    FunctionEnd
+    !define MUI_PAGE_CUSTOMFUNCTION_LEAVE useNewFolderAfterMode
+  !macroend
+
+  !macro customInit
+    !insertmacro useNewFolder
+
+    ; The new name makes the installer create the desktop shortcut again; someone who had deleted it
+    ; does not get it back.
+    StrCpy $dropDesktopLink "0"
+    ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ${If} $0 != ""
+    ${AndIf} ${FileExists} "$0\${OLD_PRODUCT_NAME}.exe"
+    ${AndIfNot} ${FileExists} "$DESKTOP\${OLD_PRODUCT_NAME}.lnk"
+      StrCpy $dropDesktopLink "1"
+    ${EndIf}
+  !macroend
+
+  !macro customInstall
+    ; The old uninstaller empties its folder but leaves it behind; without /r nothing else is touched.
+    ${If} $oldFolder != ""
+      RMDir "$oldFolder"
+    ${EndIf}
+
+    ${If} $dropDesktopLink == "1"
+      Delete "$newDesktopLink"
+    ${EndIf}
+
+    ReadRegStr $0 HKCU "${RUN_KEY}" "${OLD_PRODUCT_NAME}"
+    ${If} $0 != ""
+      WriteRegStr HKCU "${RUN_KEY}" "${PRODUCT_NAME}" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --tray'
+      ; Whether Task Manager has it switched on or off goes along (HKCU, binary value).
+      System::Alloc 64
+      Pop $1
+      System::Call 'advapi32::RegGetValueW(p 0x80000001, w "${RUN_APPROVED_KEY}", w "${OLD_PRODUCT_NAME}", i 8, p 0, p r1, *i 64 r2) i .r3'
+      ${If} $3 == 0
+        System::Call 'advapi32::RegSetKeyValueW(p 0x80000001, w "${RUN_APPROVED_KEY}", w "${PRODUCT_NAME}", i 3, p r1, i r2)'
+      ${EndIf}
+      System::Free $1
+      DeleteRegValue HKCU "${RUN_KEY}" "${OLD_PRODUCT_NAME}"
+      DeleteRegValue HKCU "${RUN_APPROVED_KEY}" "${OLD_PRODUCT_NAME}"
+    ${EndIf}
+  !macroend
+!endif
+
+; Before uninstalling, iSweep offers to switch back on everything it switched off.
 ; An upgrade runs the old uninstaller silently, so it never asks.
 !macro customUnInit
   ${IfNot} ${Silent}
     ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
       ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --restore-all'
       ; What that run kept in the temp folder.
-      RMDir /r "$TEMP\iguard-restore"
+      RMDir /r "$TEMP\isweep-restore"
     ${EndIf}
   ${EndIf}
 !macroend
@@ -13,7 +89,7 @@
 ; The "start with Windows" entry would otherwise point at a program that is gone.
 !macro customUnInstall
   ${IfNot} ${Silent}
-    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCT_NAME}"
-    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCT_NAME}"
+    DeleteRegValue HKCU "${RUN_KEY}" "${PRODUCT_NAME}"
+    DeleteRegValue HKCU "${RUN_APPROVED_KEY}" "${PRODUCT_NAME}"
   ${EndIf}
 !macroend

@@ -39,7 +39,7 @@ export interface PlanProgram {
   /** Every key this program goes by, for matching what the user decided before. */
   keys?: string[];
   note?: string;
-  /** What the program is, when iGuard knows it. */
+  /** What the program is, when iSweep knows it. */
   about?: string;
   /** Listed but not ticked: the user may be using it, so choosing it is up to them. */
   optional?: boolean;
@@ -160,7 +160,7 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
 }
 
 /**
- * The blockable program a process belongs to, if iGuard can keep it from starting by itself. Chat, sync,
+ * The blockable program a process belongs to, if iSweep can keep it from starting by itself. Chat, sync,
  * remote access and driver software is left out: being busy is no reason to switch those off for good.
  */
 export function ownerOf(processName: string, report: SystemScanReport): BackgroundApp | SealedTargetStatus | undefined {

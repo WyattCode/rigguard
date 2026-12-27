@@ -148,7 +148,7 @@ export function splitBySeen(rows: MemoryRow[], names: string[]): Split {
   return { save: { mb: mine.reduce((a, r) => a + r.memMb, 0), names: mine.map((r) => r.name.toLowerCase()) }, cut: NOTHING, cutName: '' };
 }
 
-/** Process names behind everything a check would list, kept for the next time iGuard opens. */
+/** Process names behind everything a check would list, kept for the next time iSweep opens. */
 export function suggestedNames(report: SystemScanReport, prefs: Prefs): string[] {
   return [...new Set(diagnose(report, prefs).groups.flatMap((g) => g.programs).flatMap((p) => namesOf(p, report)))];
 }

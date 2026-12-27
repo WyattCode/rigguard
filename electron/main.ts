@@ -21,21 +21,26 @@ import { memoryNow, sampleNow } from './engine/liveSample';
 import { FEEDBACK_URL, feedbackText } from './engine/feedback';
 
 // A settings-style window gains nothing from the GPU, and the GPU process is the largest thing left
-// in memory while iGuard sits in the tray.
+// in memory while iSweep sits in the tray.
 app.disableHardwareAcceleration();
 
-// Started by the uninstaller: no window, and it must run even while iGuard sits in the tray, so it
+// Started by the uninstaller: no window, and it must run even while iSweep sits in the tray, so it
 // takes no lock and keeps Chromium's own files away from the running copy's.
 const restoreMode = process.argv.includes('--restore-all');
-if (restoreMode) app.setPath('userData', path.join(os.tmpdir(), 'iguard-restore'));
+if (restoreMode) app.setPath('userData', path.join(os.tmpdir(), 'isweep-restore'));
+
+/** The zoom kept from before the app was renamed, for the first window only. */
+let keptZoom = 0;
 
 // Strict single-instance lock so we never spawn duplicate Chromium instances
 const gotLock = restoreMode || app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
-} else if (!restoreMode) {
+} else {
   // Only the instance holding the lock may copy, and it must do so before Chromium opens its storage.
-  migrateLegacyData();
+  // The uninstaller's run copies too: after an update that was never opened, the backups are still
+  // under the old name.
+  keptZoom = migrateLegacyData();
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -67,7 +72,7 @@ function createWindow(): void {
     minWidth: 940,
     minHeight: 620,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0c0c0d' : '#eeeef1',
-    title: 'iGuard',
+    title: 'iSweep',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     frame: false,
     autoHideMenuBar: true,
@@ -106,6 +111,13 @@ function createWindow(): void {
   mainWindow.on('unmaximize', () => {
     mainWindow?.webContents.send('iguard:maximize-changed', false);
   });
+
+  if (keptZoom) {
+    const win = mainWindow;
+    const factor = keptZoom;
+    keptZoom = 0;
+    win.webContents.once('did-finish-load', () => applyZoom(win, factor));
+  }
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) {
@@ -157,7 +169,7 @@ app.whenReady().then(async () => {
 });
 
 // Unless the user switched the guard on (or focus mode is running), closing the window ends everything.
-// The window itself is destroyed either way, so a resident iGuard holds no page in memory.
+// The window itself is destroyed either way, so a resident iSweep holds no page in memory.
 app.on('window-all-closed', () => {
   if (!restoreMode && !staysResident()) app.quit();
 });
@@ -395,6 +407,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('iguard:win-close', () => {
     mainWindow?.close();
   });
+
+  ipcMain.handle('iguard:get-zoom', () => (mainWindow ? Math.round(mainWindow.webContents.getZoomFactor() * 100) : 100));
 
   ipcMain.handle('iguard:set-zoom', (_event, pct: number) => {
     if (!mainWindow) return 100;

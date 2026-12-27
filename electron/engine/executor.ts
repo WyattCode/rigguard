@@ -524,7 +524,7 @@ export async function executeActionPlan(
   // 1. Always write standalone rollback.ps1 and snapshot.json BEFORE changing system state
   const rollbackBlocks = snapItems.map(buildRollbackPsForItem).filter(Boolean);
   const rollbackScriptPath = path.join(snapDir, 'rollback.ps1');
-  const rollbackScript = `\uFEFF[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n# iGuard Auto-Generated Rollback Script (${snapshotId})\n${rollbackBlocks.join('\n\n')}\nWrite-Output "Rollback completed for ${snapshotId}."\n`;
+  const rollbackScript = `\uFEFF[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n# iSweep Auto-Generated Rollback Script (${snapshotId})\n${rollbackBlocks.join('\n\n')}\nWrite-Output "Rollback completed for ${snapshotId}."\n`;
   fs.writeFileSync(rollbackScriptPath, rollbackScript, 'utf8');
 
   const record: SnapshotRecord = {
@@ -621,7 +621,7 @@ try {
   if (adminSnippets.length > 0) {
     const mergedAdminPs = adminSnippets.join('\n\n');
     onStep('admin');
-    const elev = await runPsElevated(mergedAdminPs, 'iguard_exec', () => onStep('approved'));
+    const elev = await runPsElevated(mergedAdminPs, 'isweep_exec', () => onStep('approved'));
     if (elev.uacCancelled) {
       // The backup must not claim changes that were never made: keep only what ran without the prompt.
       const ran = new Set(actions.filter((a) => !a.requiresAdmin).map((a) => a.id));
@@ -748,7 +748,7 @@ async function undo(undos: Undo[]): Promise<ExecuteResult> {
   let userOk = true;
   if (userBlocks.length > 0) userOk = (await runPsReadOnly(["$ErrorActionPreference = 'Stop'", ...userBlocks].join('\n'), 30000)).exitCode === 0;
   const elev = adminBlocks.length > 0
-    ? await runPsElevated(adminBlocks.join('\n\n'), 'iguard_rollback')
+    ? await runPsElevated(adminBlocks.join('\n\n'), 'isweep_rollback')
     : { success: true, uacCancelled: false };
   const adminOk = !elev.uacCancelled && elev.success;
   const done = targetItems.filter((it) => (isUserLevel(it) ? userOk : adminOk));
@@ -780,7 +780,7 @@ export async function rollbackSnapshot(snapshotId: string, actionIds?: string[])
   return { ...(await undo([one])), snapshotId };
 }
 
-/** Several backups at once, for putting everything back before iGuard is removed. */
+/** Several backups at once, for putting everything back before iSweep is removed. */
 export async function rollbackMany(refs: { snapshotId: string; actionIds: string[] }[]): Promise<ExecuteResult> {
   const byId = new Map<string, string[]>();
   for (const r of refs) byId.set(r.snapshotId, [...(byId.get(r.snapshotId) ?? []), ...r.actionIds]);

@@ -12,7 +12,7 @@ export interface StartupRef {
 
 export function getDataDir(): string {
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-  const dir = path.join(appData, 'iGuard');
+  const dir = path.join(appData, 'iSweep');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -50,7 +50,7 @@ export const DEFAULT_CONFIG: UserConfig = {
     'System',
     'MsMpEng',
     'language_server',
-    'iGuard',
+    'iSweep',
     'electron'
   ],
   handleLeakThreshold: 15000,
@@ -78,9 +78,9 @@ export function loadUserConfig(): UserConfig {
         ? parsed.whitelistProcesses
         : DEFAULT_CONFIG.whitelistProcesses;
       return {
-        // A list saved as RigGuard must keep protecting the app under its new name. Renaming the
+        // A list saved as RigGuard or iGuard must keep protecting the app under its new name. Renaming the
         // entry (rather than adding one) leaves the user free to remove it afterwards.
-        whitelistProcesses: [...new Set(whitelist.map((name) => (name === 'RigGuard' ? 'iGuard' : name)))],
+        whitelistProcesses: [...new Set(whitelist.map((name) => (name === 'RigGuard' || name === 'iGuard' ? 'iSweep' : name)))],
         handleLeakThreshold:
           typeof parsed.handleLeakThreshold === 'number'
             ? parsed.handleLeakThreshold

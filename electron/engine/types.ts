@@ -143,7 +143,7 @@ export interface ProcessRow {
   /** Never ended or paused: remote access, input method, peripheral and cooling software. */
   isProtected: boolean;
   iconPath?: string;
-  /** What the program is and what stops working without it; absent when iGuard does not know it. */
+  /** What the program is and what stops working without it; absent when iSweep does not know it. */
   about?: string;
 }
 
@@ -158,7 +158,7 @@ export interface StartupItem {
   publisher: string;
   enabled: boolean;
   requiresAdmin: boolean;
-  /** Security software and iGuard's own protected services cannot be switched off. */
+  /** Security software and iSweep's own protected services cannot be switched off. */
   locked: boolean;
   /** Set when switching it off deserves a second thought. */
   caution?: string;
@@ -176,7 +176,7 @@ export interface StartupItem {
   hasWindow: boolean;
   /** The program's exe, for its icon. */
   iconPath?: string;
-  /** What the program is and what stops working without it; absent when iGuard does not know it. */
+  /** What the program is and what stops working without it; absent when iSweep does not know it. */
   about?: string;
 }
 
@@ -198,7 +198,7 @@ export interface BackgroundApp {
   /** Has a tray icon, so the user may well be using it. */
   tray?: boolean;
   caution?: string;
-  /** What the program is and what stops working without it; absent when iGuard does not know it. */
+  /** What the program is and what stops working without it; absent when iSweep does not know it. */
   about?: string;
 }
 

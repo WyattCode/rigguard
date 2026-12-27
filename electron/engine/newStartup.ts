@@ -40,7 +40,7 @@ foreach ($f in @(
 Write-Output 'R-END'
 `;
 
-const OWN = /^iguard$|^electron\.app\.iguard$|^com\.wyatt\.rigguard$/i;
+const OWN = /^(iguard|isweep)$|^electron\.app\.(iguard|isweep)$|^com\.wyatt\.rigguard$/i;
 
 /** Null when the list did not arrive whole: an entry that is merely missing must not look new later. */
 export function parseRunEntries(stdout: string): RunEntry[] | null {

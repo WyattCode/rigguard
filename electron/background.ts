@@ -9,7 +9,7 @@ import { RUN_ENTRIES_PS, findNew, forgetSeen, newStartupText, parseRunEntries, r
 
 /**
  * Everything that happens while no window is open. All of it is opt-in: with the guard off,
- * closing the window still ends every iGuard process.
+ * closing the window still ends every iSweep process.
  */
 const CHECK_EVERY_MS = 5 * 60 * 1000;
 const QUIET_FOR_MS = 6 * 60 * 60 * 1000;
@@ -52,7 +52,9 @@ export function staysResident(): boolean {
 export function applyBackgroundSettings(): void {
   const cfg = loadUserConfig();
   if (app.isPackaged) {
-    app.setLoginItemSettings({ openAtLogin: cfg.guardEnabled && cfg.launchAtLogin, name: 'iGuard', args: ['--tray'] });
+    // The installer moves this entry to the new name; a copy that was never installed has to do it here.
+    app.setLoginItemSettings({ openAtLogin: false, name: 'iGuard' });
+    app.setLoginItemSettings({ openAtLogin: cfg.guardEnabled && cfg.launchAtLogin, name: 'iSweep', args: ['--tray'] });
   }
 
   if (staysResident()) {
@@ -83,10 +85,10 @@ export function applyBackgroundSettings(): void {
 function refreshTray(): void {
   if (!tray) return;
   const focusing = focusState().active;
-  tray.setToolTip(focusing ? 'iGuard · 专注模式中' : 'iGuard · 后台守护中');
+  tray.setToolTip(focusing ? 'iSweep · 专注模式中' : 'iSweep · 后台守护中');
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: '打开 iGuard', click: () => hooks.open() },
+      { label: '打开 iSweep', click: () => hooks.open() },
       ...(focusing
         ? [{
             label: '结束专注模式',
@@ -138,12 +140,12 @@ function tellLeftover(def: SealedTargetDef, now: { count: number; mb: number }):
 
 let asking = false;
 
-/** iGuard often has no window open here, so the box gets a hidden owner that keeps it above other programs. */
+/** iSweep often has no window open here, so the box gets a hidden owner that keeps it above other programs. */
 async function showBox(options: Electron.MessageBoxOptions): Promise<number> {
   const owner = new BrowserWindow({ show: false, width: 1, height: 1, frame: false, skipTaskbar: true, alwaysOnTop: true });
   owner.center();
   try {
-    return (await dialog.showMessageBox(owner, { title: 'iGuard', noLink: true, ...options })).response;
+    return (await dialog.showMessageBox(owner, { title: 'iSweep', noLink: true, ...options })).response;
   } finally {
     owner.destroy();
   }
@@ -169,7 +171,7 @@ async function askToEnd(def: SealedTargetDef): Promise<void> {
     if (response !== 0) return;
     const res = await endLeftover(def);
     if (res.window) await tell(`${def.label} 有打开的窗口，未结束。`);
-    else if (res.left > 0) await tell(`${def.label} 仍有 ${res.left} 个进程未结束。`, '可能需要管理员权限。可在 iGuard 的“后台程序”中重新禁用。');
+    else if (res.left > 0) await tell(`${def.label} 仍有 ${res.left} 个进程未结束。`, '可能需要管理员权限。可在 iSweep 的“后台程序”中重新禁用。');
   } catch (e) {
     await tell(`结束 ${def.label} 失败。`, e instanceof Error ? e.message : String(e));
   } finally {
@@ -232,10 +234,10 @@ ${RUN_ENTRIES_PS}
     const hot = new Set<string>();
     for (const p of procs) {
       const name = p.name.toLowerCase();
-      if (whitelist.has(name) || ['idle', 'powershell', 'wmiprvse', 'iguard'].includes(name)) continue;
+      if (whitelist.has(name) || ['idle', 'powershell', 'wmiprvse', 'isweep', 'iguard'].includes(name)) continue;
       if (p.cpu >= cfg.cpuSpikeThresholdPct || p.handles >= cfg.handleLeakThreshold) {
         hot.add(name);
-        if (lastHot.has(name)) notify(`hot_${name}`, `${p.name} 占用持续过高`, '点击打开 iGuard 处理。');
+        if (lastHot.has(name)) notify(`hot_${name}`, `${p.name} 占用持续过高`, '点击打开 iSweep 处理。');
       }
     }
     lastHot = hot;

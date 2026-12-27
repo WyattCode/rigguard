@@ -7,10 +7,10 @@ import type { UpdateState } from './engine/types';
 
 /**
  * New versions come from the project's GitHub releases. They download on their own and are installed
- * when iGuard quits, or straight away if the user asks. Only an installed copy can update itself.
+ * when iSweep quits, or straight away if the user asks. Only an installed copy can update itself.
  */
 const FIRST_CHECK_MS = 8 * 1000;
-// iGuard can sit in the tray for days, so a single check at start is not enough.
+// iSweep can sit in the tray for days, so a single check at start is not enough.
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 let state: UpdateState = { status: 'idle', current: app.getVersion() };
@@ -41,6 +41,8 @@ export function initUpdater(onChange: (next: UpdateState) => void): void {
     set({ status: 'unsupported' });
     return;
   }
+  // Installers downloaded while the app was called iGuard; nothing reads them any more.
+  if (process.env.LOCALAPPDATA) fs.rm(path.join(process.env.LOCALAPPDATA, 'iguard-updater'), { recursive: true, force: true }, () => {});
   autoUpdater.autoDownload = true;
   autoUpdater.on('checking-for-update', () => set({ status: 'checking', message: undefined }));
   autoUpdater.on('update-not-available', () => set({ status: 'latest' }));

@@ -172,7 +172,7 @@ export function toProcessRows(allProcs: ProcessMetric[], whitelistSet: Set<strin
       memMb: Math.round(p.wsMb),
       ioMbps: p.ioMbps || 0,
       // No readable path means it runs under an account we cannot touch.
-      isSystem: !p.path || /^[a-z]:\\windows\\/i.test(p.path) || /^(iguard|electron)$/i.test(p.name),
+      isSystem: !p.path || /^[a-z]:\\windows\\/i.test(p.path) || /^(isweep|iguard|electron)$/i.test(p.name),
       whitelisted: whitelisted(p.name),
       isProtected: isProtectedProgram(p.name),
       iconPath: p.path || undefined,
@@ -669,7 +669,7 @@ Write-Output "===JSON_END==="
     (a) => !blockedFolders.has(a.folder.toLowerCase()) && !a.processNames.some((n) => covered.has(n.toLowerCase()))
   );
 
-  // Things the user told us to leave alone say so in the startup list too. The names iGuard ships in
+  // Things the user told us to leave alone say so in the startup list too. The names iSweep ships in
   // that list only keep it quiet about heavy use; they are not something the user asked for.
   const stock = new Set(DEFAULT_CONFIG.whitelistProcesses.map((w) => w.toLowerCase()));
   const chosen = (name: string) => whitelistSet.has(name) && !stock.has(name);

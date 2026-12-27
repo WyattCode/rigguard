@@ -1,6 +1,6 @@
 /**
  * What the last changes did once Windows had been signed in to again. Read-only, and only the programs
- * iGuard switched off are looked at: opening the app still does not check the computer.
+ * iSweep switched off are looked at: opening the app still does not check the computer.
  */
 import { findTarget, type SealedTargetDef } from './config';
 import { listSnapshots } from './executor';
@@ -15,7 +15,7 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /** Programs are still starting for a while after sign-in; measuring earlier would flatter the result. */
 const SETTLE_MS = 2 * 60 * 1000;
 
-/** One program iGuard switched off, as it was before. */
+/** One program iSweep switched off, as it was before. */
 export interface Change {
   name: string;
   /** Its startup entries that were turned off. */

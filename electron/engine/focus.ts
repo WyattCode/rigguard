@@ -10,7 +10,7 @@ import type { FocusState } from './types';
  */
 const file = () => path.join(getDataDir(), 'focus.json');
 
-const NEVER = new Set(['system', 'idle', 'explorer', 'dwm', 'csrss', 'winlogon', 'services', 'lsass', 'svchost', 'wininit', 'smss', 'fontdrvhost', 'sihost', 'ctfmon', 'iguard', 'electron', 'powershell', 'audiodg', 'wetype_server']);
+const NEVER = new Set(['system', 'idle', 'explorer', 'dwm', 'csrss', 'winlogon', 'services', 'lsass', 'svchost', 'wininit', 'smss', 'fontdrvhost', 'sihost', 'ctfmon', 'isweep', 'iguard', 'electron', 'powershell', 'audiodg', 'wetype_server']);
 
 const NATIVE = `
 Add-Type -Namespace IG -Name Proc -MemberDefinition @'
