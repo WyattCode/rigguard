@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Api, CleanId, CleanItem, Disk } from '../shared/types'
+import type { Api, CategoryId, CleanId, CleanItem, Disk } from '../shared/types'
 import { BackgroundPage, type Load } from './BackgroundPage'
 import { CleanPage, type Clean } from './CleanPage'
 import { Icon } from './Icon'
 import { LogPage, type Log } from './LogPage'
+import { Sheet } from './Sheet'
 import { SpacePage, type Scan } from './SpacePage'
 
 declare global {
@@ -38,15 +39,6 @@ export function App() {
     }
   }, [])
 
-  const analyses = useRef(0)
-  const analyze = useCallback(() => {
-    const no = ++analyses.current
-    setScan({ step: 'running', done: [] })
-    window.isweep.analyze().then(
-      (result) => no === analyses.current && setScan({ step: 'done', result }),
-      (e) => no === analyses.current && setScan({ step: 'failed', message: message(e) }),
-    )
-  }, [])
 
   const reload = useCallback(() => {
     setLoad({ step: 'loading' })
@@ -65,13 +57,14 @@ export function App() {
     const wanted = picks.current ?? ['logs']
     const picked = items.filter((i) => wanted.includes(i.id) && i.count > 0).map((i) => i.id)
     picks.current = picked
-    setClean({ step: 'ready', items, picked })
+    setClean({ step: 'ready', items, picked, refreshing: false })
     return picked.length
   }, [])
 
   const reloadClean = useCallback(() => {
     const no = ++cleanScans.current
-    setClean({ step: 'loading' })
+    // What was there stays on screen while it is measured again.
+    setClean((c) => (c?.step === 'ready' ? { ...c, refreshing: true } : { step: 'loading' }))
     window.isweep.cleanScan().then(
       (items) => no === cleanScans.current && show(items),
       (e) => no === cleanScans.current && setClean({ step: 'failed', message: message(e) }),
@@ -90,6 +83,23 @@ export function App() {
       return false
     }
   }
+
+  const current = useRef(page)
+  current.current = page
+  const analyses = useRef(0)
+  const analyze = useCallback(() => {
+    const no = ++analyses.current
+    setScan({ step: 'running', done: [] })
+    window.isweep.analyze().then(
+      (result) => {
+        if (no !== analyses.current) return
+        setScan({ step: 'done', result })
+        // So each card can say how much of it can be cleaned. Not while the clean page is in use.
+        if (current.current !== 'clean') reloadClean()
+      },
+      (e) => no === analyses.current && setScan({ step: 'failed', message: message(e) }),
+    )
+  }, [reloadClean])
 
   const reloadLog = useCallback(() => {
     window.isweep.records().then(
@@ -121,7 +131,7 @@ export function App() {
 
   const startClean = async () => {
     if (clean?.step !== 'ready') return
-    setClean({ ...clean, step: 'working' })
+    setClean({ step: 'working', items: clean.items, picked: clean.picked })
     try {
       const before = await window.isweep.disk()
       const { outcomes, recorded } = await window.isweep.clean(clean.picked)
@@ -136,6 +146,16 @@ export function App() {
     analyses.current++
     setScan({ step: 'idle' })
     setLoad(null)
+  }
+
+  /** How much of each analysis card the clean page could remove; nothing while that is not known. */
+  const cleanable = (): Partial<Record<CategoryId, number>> => {
+    if (clean?.step !== 'ready') return {}
+    const sum = (ids: CleanId[]) => {
+      const found = clean.items.filter((i) => ids.includes(i.id) && i.state !== 'absent')
+      return found.some((i) => i.state === 'denied') ? undefined : found.reduce((n, i) => n + i.bytes, 0)
+    }
+    return { dev: sum(['devcache', 'simulators']), cache: sum(['logs', 'browser']), trash: sum(['trash']) }
   }
 
   const tabs = [
@@ -161,13 +181,13 @@ export function App() {
       </header>
       <main>
         {page === 'space' && (
-          <SpacePage disk={disk} scan={scan} analyze={analyze} openAccess={() => void window.isweep.openSettings('fullDisk')} openClean={() => setPage('clean')} />
+          <SpacePage disk={disk} scan={scan} cleanable={cleanable()} analyze={analyze} openAccess={openAccess} openClean={() => setPage('clean')} />
         )}
         {page === 'background' && (
-          <BackgroundPage load={load ?? { step: 'loading' }} reload={reload} queued={queued} setQueued={setQueued} close={(ids) => window.isweep.close(ids)} openRecords={() => setPage('log')} />
+          <BackgroundPage load={load ?? { step: 'loading' }} reload={reload} queued={queued} setQueued={setQueued} close={(ids) => window.isweep.close(ids)} openRecords={() => setPage('log')} openClean={() => setPage('clean')} />
         )}
         {page === 'clean' && (
-          <CleanPage clean={clean ?? { step: 'loading' }} toggle={toggleClean} recheck={recheckClean} start={() => void startClean()} reload={reloadClean} openRecords={() => setPage('log')} />
+          <CleanPage clean={clean ?? { step: 'loading' }} toggle={toggleClean} recheck={recheckClean} start={() => void startClean()} reload={reloadClean} openRecords={() => setPage('log')} openAccess={openAccess} />
         )}
         {page === 'log' && (
           <LogPage
@@ -188,6 +208,9 @@ export function App() {
   function closeSettings() {
     setSettings(false)
   }
+  function openAccess() {
+    void window.isweep.openSettings('fullDisk')
+  }
 }
 
 function Settings({ close }: { close: () => void }) {
@@ -195,27 +218,18 @@ function Settings({ close }: { close: () => void }) {
   useEffect(() => {
     const check = () => void window.isweep.fullDiskAccess().then(setAccess)
     check()
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
     // The switch is flipped in System Settings; look again when the window comes back.
     window.addEventListener('focus', check)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('focus', check)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [close])
+    return () => window.removeEventListener('focus', check)
+  }, [])
   const text = access === undefined ? '正在检查…' : access === null ? '无法确认' : access ? '已授予' : '未授予'
   return (
-    <div className="dim" onClick={(e) => e.target === e.currentTarget && close()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label="设置">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-          <h2>设置</h2>
-          <button type="button" className="quiet" autoFocus onClick={close}>完成</button>
-        </div>
+    <Sheet title="设置" onClose={close} backdropCloses actions={<button type="button" className="primary wide" autoFocus onClick={close}>完成</button>}>
+      <div className="items">
         <div className="item">
           <div>
             <strong>完全磁盘访问权限：{text}</strong>
-            <div className="mut">用来统计废纸篓等受保护的位置。改动后需要退出并重新打开 iSweep。</div>
+            <div className="mut">用来读取废纸篓等受保护的位置。不授予也能用其他功能。改动后需要退出并重新打开 iSweep。</div>
           </div>
           <button type="button" className="quiet" onClick={() => void window.isweep.openSettings('fullDisk')}>系统设置</button>
         </div>
@@ -225,7 +239,13 @@ function Settings({ close }: { close: () => void }) {
             <div className="mut">删掉的文件不能恢复；关掉的后台项可以在“记录”里恢复。iSweep 不联网。</div>
           </div>
         </div>
+        <div className="item">
+          <div>
+            <strong>iSweep {window.isweep.version}</strong>
+            <div className="mut">预览版，没有自动更新。</div>
+          </div>
+        </div>
       </div>
-    </div>
+    </Sheet>
   )
 }

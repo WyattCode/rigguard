@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Change, Entry } from '../shared/types'
+import { CLEAN_META } from './CleanPage'
 import { sizeText } from './format'
 import { Rows, Sheet } from './Sheet'
 
@@ -50,8 +51,8 @@ export function LogPage({ log, reload, restore }: { log: Log; reload: () => void
           {e.kind === 'close' ? (
             <>
               <div className="what">
-                <strong>关闭 {e.name}</strong>
-                <span className="mut">{e.label}</span>
+                <strong>{e.status === 'failed' ? '没能关闭' : '关闭'} {e.name}</strong>
+                {e.label !== e.name && <span className="mut">{e.label}</span>}
               </div>
               {e.status === 'closed' || e.status === 'pending' ? (
                 <>
@@ -86,21 +87,27 @@ function CleanEntry({ entry }: { entry: Extract<Entry, { kind: 'clean' }> }) {
   const failed = outcomes.reduce((n, o) => n + o.failed, 0)
   const files = (unfinished ? entry.files : outcomes.flatMap((o) => o.files ?? [])) ?? []
   const moved = outcomes.some((o) => o.moved)
+  // Start-up files are moved, not deleted; the rest is deleted.
+  const deleted = outcomes.filter((o) => !o.moved)
+  const what = deleted.map((o) => CLEAN_META[o.id]?.title ?? o.id).join('、')
   return (
     <>
       <div className="what">
-        <strong>{unfinished ? '清理没有正常结束' : freed > 0 ? `清理删掉了 ${sizeText(freed)}` : moved ? '移走了残留启动项' : '清理没有删掉任何内容'}</strong>
-        <span className={failed > 0 || unfinished ? 'bad' : 'mut'}>
-          {unfinished ? '删了多少不确定' : `${outcomes.length} 类${failed > 0 ? `，有 ${failed} 处没删掉` : ''}`}
-        </span>
+        <strong>{unfinished ? '清理没有正常结束' : freed > 0 ? `清理删掉了 ${sizeText(freed)}` : moved ? '把残留启动项移到了废纸篓' : '清理没有删掉任何内容'}</strong>
+        {(unfinished || what || failed > 0) && (
+          <span className={failed > 0 || unfinished ? 'bad' : 'mut'}>
+            {unfinished ? '删了多少不确定' : `${what}${failed > 0 ? `${what ? '。' : ''}有 ${failed} 处没处理成` : ''}`}
+          </span>
+        )}
         {files.length > 0 && (
           <span className="mut wrap">
-            {unfinished ? '当时打算移走：' : '启动项配置移到了废纸篓（清空后找不回来），原来在：'}
+            {unfinished ? '当时打算移到废纸篓的启动项配置：' : '启动项配置移到了废纸篓，原来在：'}
             {files.join('、')}
           </span>
         )}
       </div>
-      <span className="mut">不能恢复</span>
+      {/* Deleted files are gone. Moved ones can be put back only until the Trash is emptied, which is not known here. */}
+      <span className="mut">{unfinished ? '请自己核对' : freed > 0 ? '删掉的不能恢复' : moved ? '清空废纸篓前可以放回' : ''}</span>
     </>
   )
 }

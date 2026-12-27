@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readlinkSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import type { BackgroundItem, BackgroundList, Group, RunState, Scope } from '../shared/types.ts'
-import { describe, KEEP } from './catalog.ts'
+import { describe, KEEP, target } from './catalog.ts'
 
 export type Run = (cmd: string, args: string[]) => string
 
@@ -162,6 +162,8 @@ export function listBackground(options: AgentOptions): BackgroundList {
   }
 
   const items: BackgroundItem[] = []
+  /** Names taken from an app that was found on disk, as opposed to a bare identifier. */
+  const owners = new Set<string>()
   const add = (item: {
     file: string
     label: string
@@ -177,6 +179,9 @@ export function listBackground(options: AgentOptions): BackgroundList {
     const known = describe(item.label)
     const owner = item.owner ?? (item.program ? appNameIn(item.program) : undefined)
     const keep = KEEP.test(`${item.label} ${owner ?? ''}`)
+    if (owner) owners.add(owner)
+    // The launcher's own arguments say what a script item really runs.
+    const runs = target(item.program, item.plist?.ProgramArguments?.slice(1) ?? [])
 
     let group: Group = 'closable'
     if (orphan) group = 'look'
@@ -188,16 +193,17 @@ export function listBackground(options: AgentOptions): BackgroundList {
     if (orphan) note = '它要运行的程序已经不在了'
     else if (keep) note = '远程控制、输入法或安全类软件，不建议关闭'
     else if (item.scope === 'embedded') note = '只能在系统设置里开关'
-    else if (item.scope !== 'user') note = `系统级，需要管理员权限，这一版只显示。${note}`
+    else if (item.scope !== 'user') note = `系统级，改动需要管理员权限。${note}`
 
     items.push({
       id: idFor(item.file),
-      name: known?.name ?? owner ?? item.label,
+      name: known ? (known.each ? `${known.name} · ${item.label.replace(known.match, '') || item.label}` : known.name) : (owner ?? item.label),
       // One app often ships several helpers; the end of the identifier tells them apart.
       what: item.scope === 'embedded' ? `内嵌组件 ${item.label.split('.').pop()}` : (known?.what ?? kind),
       note,
       label: item.label,
       file: item.file,
+      program: runs?.startsWith(`${home}/`) ? `~${runs.slice(home.length)}` : runs,
       scope: item.scope,
       state: item.state,
       group,
@@ -250,6 +256,17 @@ export function listBackground(options: AgentOptions): BackgroundList {
         add({ file, label: plist?.Label ?? basename(name, '.plist'), scope: 'embedded', owner: app.name, plist: plist ?? undefined, state: 'unknown' })
       }
     }
+  }
+
+  // An item known only by its identifier often belongs to an app found above: so.example.tern.login and Tern.
+  // Only a whole part of the identifier counts, and only names long enough not to match by accident.
+  for (const item of items) {
+    if (item.name !== item.label) continue
+    const parts = item.label.toLowerCase().split(/[.\-_]/)
+    const owner = [...owners].find((o) => o.length >= 4 && parts.includes(o.toLowerCase()))
+    if (!owner) continue
+    item.name = owner
+    if (item.note === '没有收录它的说明') item.note = `看标识像是 ${owner} 的组件，没有收录它的说明`
   }
 
   items.sort((a, b) => a.name.localeCompare(b.name, 'zh'))

@@ -33,7 +33,7 @@ npm run mac:package    # 打出 release/mac/ 下的 iSweep.app 和 zip
 
 ## 试用
 
-用编造的主目录启动，界面读不到你的个人文件，也不会执行系统改动（清理和移动只作用于这个目录）：
+用编造的主目录启动，界面读不到你的个人文件，也不会执行系统改动。清理只删这个目录里的内容；但“卸载残留的启动项”会把这个目录里的配置文件移进你真实的废纸篓，试用时不要勾它：
 
 ```bash
 npm run mac:build && ISWEEP_HOME=/path/to/fake-home mac/node_modules/.bin/electron mac/dist/main.cjs
@@ -47,3 +47,4 @@ npm run mac:build && ISWEEP_HOME=/path/to/fake-home mac/node_modules/.bin/electr
 - APFS 副本共享存储，各类相加可能大于实际占用，界面会说明。
 - 应用内嵌组件的开关状态需要管理员权限才能读，这里不猜，引导到系统设置。
 - 在终端里启动时，macOS 的授权提示记在终端名下；打包签名后才记在 iSweep 名下。
+- 后台项用首字母色块，不是应用图标：Electron 的取图标接口在 macOS 27 上对所有应用都返回同一个占位图。

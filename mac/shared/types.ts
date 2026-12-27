@@ -40,6 +40,8 @@ export interface BackgroundItem {
   note: string
   label: string
   file: string
+  /** What it runs, with the home folder written as ~. */
+  program?: string
   scope: Scope
   state: RunState
   group: Group
@@ -78,6 +80,8 @@ export interface CleanResult {
 
 export interface Change {
   name: string
+  /** The identifier, to tell apart two parts of one program. */
+  label?: string
   ok: boolean
   message: string
 }
@@ -114,6 +118,7 @@ export interface BackgroundList {
 export type SettingsPane = 'loginItems' | 'fullDisk'
 
 export interface Api {
+  version: string
   disk(): Promise<Disk>
   analyze(): Promise<SpaceResult>
   onProgress(cb: (done: CategoryId) => void): () => void

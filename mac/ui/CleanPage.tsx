@@ -15,7 +15,7 @@ export const CLEAN_META: Record<CleanId, { title: string; about: string; tone: n
 
 export type Clean =
   | { step: 'loading' }
-  | { step: 'ready'; items: CleanItem[]; picked: CleanId[] }
+  | { step: 'ready'; items: CleanItem[]; picked: CleanId[]; /** Being measured again; what is shown may be a little old. */ refreshing: boolean }
   | { step: 'working'; items: CleanItem[]; picked: CleanId[] }
   | { step: 'done'; outcomes: CleanOutcome[]; recorded: boolean; before: Disk; after: Disk }
   | { step: 'failed'; message: string }
@@ -28,9 +28,10 @@ interface Props {
   start: () => void
   reload: () => void
   openRecords: () => void
+  openAccess: () => void
 }
 
-export function CleanPage({ clean, toggle, recheck, start, reload, openRecords }: Props) {
+export function CleanPage({ clean, toggle, recheck, start, reload, openRecords, openAccess }: Props) {
   const [asking, setAsking] = useState<'no' | 'measuring' | 'ask'>('no')
   const request = useRef(0)
   const ask = async () => {
@@ -55,28 +56,56 @@ export function CleanPage({ clean, toggle, recheck, start, reload, openRecords }
   if (clean.step === 'done') return <Done {...clean} reload={reload} openRecords={openRecords} />
 
   const { items, picked } = clean
+  const refreshing = clean.step === 'ready' && clean.refreshing
   const chosen = items.filter((i) => picked.includes(i.id))
   const bytes = chosen.reduce((n, i) => n + i.bytes, 0)
   const possible = items.filter((i) => i.id !== 'leftovers').reduce((n, i) => n + i.bytes, 0)
   const onlyMoves = chosen.length > 0 && chosen.every((i) => i.id === 'leftovers')
   const action = onlyMoves ? '移到废纸篓' : `清理 ${sizeText(bytes)}`
+  // Only what can be ticked gets a card. The rest is one line, so it does not fill the page.
+  const cards = items.filter((i) => i.state !== 'denied' && i.count > 0)
+  const locked = items.filter((i) => i.state === 'denied' && i.id === 'trash')
+  const unread = items.filter((i) => i.state === 'denied' && i.id !== 'trash')
+  const nothing = items.filter((i) => i.state !== 'denied' && i.count === 0 && (i.state !== 'absent' || (i.id !== 'devcache' && i.id !== 'simulators')))
+  const names = (list: CleanItem[]) => list.map((i) => CLEAN_META[i.id].title).join('、')
+  const title = onlyMoves ? `已选 ${chosen[0].count} 个启动项` : chosen.length ? `已选 ${sizeText(bytes)}` : possible > 0 ? `最多能腾出 ${sizeText(possible)}` : '现在没有可清理的'
   return (
     <>
       <div className="head">
         <div>
-          <h1>{possible > 0 ? `能腾出 ${sizeText(possible)}` : '没有可清理的缓存'}</h1>
-          <div className="mut lead">勾选要删的内容。删除的文件不能恢复。</div>
+          <h1>{title}</h1>
+          <div className="mut lead">
+            {chosen.length > 0 && possible > bytes ? `全部勾上最多 ${sizeText(possible)}。` : chosen.length === 0 && possible > 0 ? '勾选要删的内容。' : ''}
+            删除后不能恢复。还能用的模拟器、软件本体和个人文件不在清理范围。
+          </div>
         </div>
-        <button type="button" className="quiet" onClick={reload}>重新查看</button>
+        <button type="button" className="quiet" disabled={refreshing} onClick={reload}>{refreshing ? '正在更新…' : '重新查看'}</button>
       </div>
       <div className="grid">
-        {items.filter((i) => i.state !== 'absent' || (i.id !== 'devcache' && i.id !== 'simulators')).map((item) => (
+        {cards.map((item) => (
           <CleanCard key={item.id} item={item} on={picked.includes(item.id)} toggle={toggle} />
         ))}
+        {locked.map((item) => (
+          <div key={item.id} className="pick locked" style={{ ['--dot' as string]: `var(--c${CLEAN_META[item.id].tone})` }}>
+            <span className="top">
+              <span className="icon"><Icon name={item.id} size={32} /></span>
+              <button type="button" className="quiet" onClick={openAccess}>去授权</button>
+            </span>
+            <span className="none">读不到</span>
+            <strong>{CLEAN_META[item.id].title}</strong>
+            <span className="mut about">需要“完全磁盘访问权限”。授权后退出并重新打开 iSweep。</span>
+          </div>
+        ))}
       </div>
+      {(nothing.length > 0 || unread.length > 0) && (
+        <div className="leftout">
+          {nothing.length > 0 && <span>没有可清理的：{names(nothing)}</span>}
+          {unread.length > 0 && <span>没能读取：{names(unread)}</span>}
+        </div>
+      )}
       <div className="bar">
-        <strong>{chosen.length ? `已选 ${chosen.length} 项，共 ${sizeText(bytes)}` : '还没有选'}</strong>
-        <button type="button" className="primary" disabled={!chosen.length} onClick={() => void ask()}>{action}</button>
+        <strong>{chosen.length ? `已选 ${chosen.length} 项` : '还没有选'}</strong>
+        <button type="button" className="primary" disabled={!chosen.length || refreshing} onClick={() => void ask()}>{refreshing && chosen.length ? '正在更新…' : action}</button>
       </div>
       {asking === 'measuring' && (
         <Sheet title="正在重新量一遍…" onClose={cancel} actions={<button type="button" className="quiet wide" onClick={cancel}>取消</button>}>
@@ -139,33 +168,17 @@ export function CleanPage({ clean, toggle, recheck, start, reload, openRecords }
 
 function CleanCard({ item, on, toggle }: { item: CleanItem; on: boolean; toggle: (id: CleanId) => void }) {
   const { title, about, tone } = CLEAN_META[item.id]
-  const denied = item.state === 'denied'
-  const nothing = !denied && item.count === 0
   const shown = size(item.bytes)
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={on}
-      disabled={denied || nothing}
-      className={on ? 'pick on' : 'pick'}
-      style={{ ['--dot' as string]: `var(--c${tone})`, ['--tint' as string]: `var(--t${tone})` }}
-      onClick={() => toggle(item.id)}
-    >
+    <button type="button" role="checkbox" aria-checked={on} className={on ? 'pick on' : 'pick'} style={{ ['--dot' as string]: `var(--c${tone})` }} onClick={() => toggle(item.id)}>
       <span className="top">
         <span className="icon"><Icon name={item.id} size={32} /></span>
         <span className="tick" aria-hidden>{on && <Icon name="check" size={18} />}</span>
       </span>
-      {denied ? (
-        <span className="none">{item.id === 'simulators' ? '没能读取' : '没有权限'}</span>
-      ) : nothing ? (
-        <span className="none">没有可清理的</span>
-      ) : (
-        <span className="num value">
-          {item.id === 'leftovers' ? item.count : shown.value}
-          <small> {item.id === 'leftovers' ? '个' : shown.unit}</small>
-        </span>
-      )}
+      <span className="num value">
+        {item.id === 'leftovers' ? item.count : shown.value}
+        <small> {item.id === 'leftovers' ? '个' : shown.unit}</small>
+      </span>
       <strong>{title}</strong>
       <span className="mut about">
         {about}

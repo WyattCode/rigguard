@@ -196,9 +196,9 @@ export function registerIpc(env: Env): void {
       const item = items.get(id)
       if (!item?.canClose) return { name: item?.name ?? '某一项', ok: false, message: '列表已经变了，没有改动' }
       try {
-        return closeAgent(item, toggle)
+        return { ...closeAgent(item, toggle), label: item.label }
       } catch {
-        return { name: item.name, ok: false, message: '出错了，请在“记录”里核对' }
+        return { name: item.name, label: item.label, ok: false, message: '出错了，请在“记录”里核对' }
       }
     })
 

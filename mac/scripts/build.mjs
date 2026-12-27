@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { build as viteBuild } from 'vite'
 
@@ -14,6 +14,7 @@ await build({
   format: 'cjs',
   target: 'node22',
   external: ['electron'],
+  define: { __VERSION__: JSON.stringify(JSON.parse(readFileSync(at('package.json'), 'utf8')).version) },
   logLevel: 'warning',
 })
 await viteBuild({ configFile: at('vite.config.ts'), logLevel: 'warn' })

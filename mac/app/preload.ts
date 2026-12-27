@@ -7,7 +7,10 @@ const subscribe = <T>(channel: string, cb: (value: T) => void) => {
   return () => void ipcRenderer.removeListener(channel, listener)
 }
 
+declare const __VERSION__: string
+
 const api: Api = {
+  version: __VERSION__,
   disk: () => ipcRenderer.invoke('disk'),
   analyze: () => ipcRenderer.invoke('space:analyze'),
   onProgress: (cb) => subscribe<CategoryId>('space:progress', cb),
