@@ -48,6 +48,22 @@ export function programKeyOf(command: string): string {
   return (installFolder(exe) ?? exe).toLowerCase();
 }
 
+/** "so.stencil.tern.remote" is a name for machines; the folder the program is installed in is one for people. */
+export function readable(label: string, command: string): string {
+  if (!/^(com|org|net|io|so|cn|app|dev|ai|co)(\.[\w-]+){2,}$/i.test(label)) return label;
+  // Electron apps installed by Squirrel say their own name; the exe on the start entry is its updater.
+  const squirrel = label.match(/^com\.squirrel\.([\w-]+)/i)?.[1];
+  if (squirrel) return squirrel[0].toUpperCase() + squirrel.slice(1);
+  const exe = exeFromCommand(command);
+  // A host such as cmd or node runs whatever it is given, so where it sits says nothing about the program.
+  if (!programKeyOf(command) || /\\(node|pythonw?|javaw?|pwsh)\.exe$|\\windowsapps\\/i.test(exe)) return label;
+  const name = (installFolder(exe) ?? exe).split('\\').pop()!.replace(/\.exe$/i, '');
+  return name && !/^(update|updater|launcher|setup)$/i.test(name) ? name[0].toUpperCase() + name.slice(1) : label;
+}
+
+/** Some services end the name they show with their own service name, version number and all. */
+export const serviceLabel = (name: string, display: string) => (display.endsWith(` (${name})`) ? display.slice(0, -name.length - 3).trim() : display) || name;
+
 /** The exe whose icon stands for a command line, if it names one outright. */
 export function iconOf(command: string): string | undefined {
   const exe = exeFromCommand(command);
@@ -56,6 +72,9 @@ export function iconOf(command: string): string | undefined {
 
 /** Pulls the program path out of a command line such as "C:\a b\x.exe" --flag */
 export function exeFromCommand(command: string): string {
+  // "conhost --headless x.exe" only hides x's console window; x is the program.
+  const hidden = command.match(/^\s*(?:"[^"]*\\conhost(?:\.exe)?"|[^"]*?\\conhost(?:\.exe)?|conhost(?:\.exe)?)\s+--headless\s+(.+)$/i);
+  if (hidden) return exeFromCommand(hidden[1]);
   const found = firstPath(command);
   // ".." left in the path would file the program under the folder it only passes through.
   return /\\\.{1,2}\\/.test(found) ? path.win32.normalize(found) : found;
@@ -82,6 +101,8 @@ const INPUT_RE = /wetype|输入法|sogou.*(pinyin|input|ime|cloud)|sgtool|baidup
 export const cautionFor = (text: string): string | undefined =>
   INPUT_RE.test(text) ? '输入法组件，关闭后可能无法输入中文' : HARDWARE_RE.test(text) || CONTROL_RE.test(text) ? '与硬件驱动相关，关闭后对应功能可能失效' : undefined;
 export const isSecurity = (text: string) => SECURITY_RE.test(text);
+/** A collector of usage data sits in a hardware maker's folder, but nothing on the computer needs it. */
+const collects = (about: string | undefined) => Boolean(about?.includes('使用数据'));
 
 // Browsers and a few others register under names nobody would recognise.
 const KNOWN_NAMES: [RegExp, string][] = [
@@ -138,7 +159,10 @@ $tasks = @(Get-ScheduledTask | Where-Object {
   $_.TaskPath -notlike '\\Microsoft\\*' -and ($_.Triggers | Where-Object { $_.CimClass.CimClassName -match 'LogonTrigger|BootTrigger' })
 } | ForEach-Object {
   $a = $_.Actions | Where-Object { $_.Execute } | Select-Object -First 1
-  @{ path=$_.TaskPath; name=$_.TaskName; disabled=($_.State -eq 'Disabled'); command=[string]$a.Execute; author=[string]$_.Author }
+  $run = [string]$a.Execute
+  # conhost --headless only hides a console window; the program is in the arguments.
+  if ($run -match 'conhost(\\.exe)?"?$') { $run = "$run $($a.Arguments)" }
+  @{ path=$_.TaskPath; name=$_.TaskName; disabled=($_.State -eq 'Disabled'); command=$run; author=[string]$_.Author }
 })
 $managed = @(${managedServices.map(psq).join(', ')})
 $services = @(Get-CimInstance Win32_Service | Where-Object {
@@ -221,7 +245,7 @@ Write-Output '===INV_END==='
     const pkg = rest.command.match(/\\WindowsApps\\([^_\\]+)_/i)?.[1];
     startup.push({
       ...rest,
-      label: productName([rest.name, exe]) ?? rest.label,
+      label: productName([rest.name, exe]) ?? readable(rest.label, rest.command),
       iconPath: rest.iconPath ?? iconOf(rest.command),
       id: `${rest.source}|${key}`,
       programKey: programKey ?? programKeyOf(rest.command),
@@ -233,7 +257,7 @@ Write-Output '===INV_END==='
         isSecurity(text) ||
         isProtectedProgram(rest.name) ||
         isProtectedProgram(exeFromCommand(rest.command).split('\\').pop()!.replace(/\.exe$/i, '')),
-      caution: cautionFor(text),
+      caution: collects(aboutProgram([pkg, rest.name, rest.label, exe])) ? undefined : cautionFor(text),
       about: aboutProgram([pkg, rest.name, rest.label, exe], rest.publisher)
     });
   };
@@ -273,7 +297,7 @@ Write-Output '===INV_END==='
       key: s.name,
       source: 'service',
       name: s.name,
-      label: s.display || s.name,
+      label: serviceLabel(s.name, s.display || ''),
       command: s.command,
       publisher: s.company,
       enabled: s.mode === 'Auto',
@@ -442,7 +466,9 @@ export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cor
     if (!wakesItself || [app.label, ...app.processNames].some((n) => whitelist.has(lower(n)))) continue;
     app.memMb = Math.round(app.memMb);
     app.cpuPct = Math.round(app.cpuPct * 10) / 10;
-    app.caution = cautionFor(text);
+    // Only when everything in the folder is such a collector: a graphics app that ships one stays as it is.
+    const parts = [...app.processNames, ...app.serviceNames];
+    app.caution = parts.length > 0 && parts.every((n) => collects(aboutProgram([n]))) ? undefined : cautionFor(text);
     app.about = aboutProgram([app.label, ...app.processNames, ...app.serviceNames], app.publisher);
     app.tray = hasTrayIcon(trayPaths, app.folder, []);
     // Last, because everything above goes by the folder's own name.

@@ -5,7 +5,7 @@ import { startupToAction, STARTUP_SOURCE_LABEL } from '../lib/actions';
 import { UNKNOWN_PROGRAM, type PageId } from '../lib/labels';
 import { bootPrograms, ignoredKeys, leftAlone, type Prefs } from '../lib/diagnose';
 import { isFixed, startSections, type StartRow } from '../lib/startupGroups';
-import { aboutWhen, ifItStops } from '../lib/text';
+import { aboutWhen, ifItStops, madeBy } from '../lib/text';
 import { Head } from '../components/Head';
 import { Row, Section, Settling, Switch, memBar, fmtMb } from '../components/ui';
 
@@ -63,7 +63,7 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
         name={r.name}
         off={!r.locked && !on}
         queued={pending > 0}
-        sub={change || (r.leftover ? listed ? '已关闭，但仍在后台运行，展开可处理' : '已关闭，但仍在后台运行' : r.about ? ifItStops(r.about, '关闭自启后') : r.locked ? '' : r.caution || r.publisher)}
+        sub={change || (r.leftover ? listed ? '已关闭，但仍在后台运行，展开可处理' : '已关闭，但仍在后台运行' : r.about ? ifItStops(r.about, '关闭自启后') : r.locked ? '' : r.caution || (r.publisher && madeBy(r.publisher)))}
         warn={warn}
         bar={sections.off.includes(r) ? 0 : memBar(r.mb, biggest)}
         value={r.mb >= 1 ? fmtMb(r.mb) : r.running || r.runningUnknown ? '' : <small>未运行</small>}

@@ -14,12 +14,12 @@
   ; A folder called iGuard becomes iSweep, unless something else is in the way. Otherwise the wizard
   ; would put the program into iGuard\iSweep.
   !macro useNewFolder
-    StrCpy $oldFolder ""
     ${GetFileName} "$INSTDIR" $0
     ${GetParent} "$INSTDIR" $1
     ${DirState} "$1\${PRODUCT_FILENAME}" $2
     ${If} $0 == "${OLD_PRODUCT_NAME}"
     ${AndIf} $2 != 1
+    ${AndIf} ${FileExists} "$INSTDIR\${OLD_PRODUCT_NAME}.exe"
       StrCpy $oldFolder "$INSTDIR"
       StrCpy $INSTDIR "$1\${PRODUCT_FILENAME}"
     ${EndIf}
@@ -33,13 +33,26 @@
     !define MUI_PAGE_CUSTOMFUNCTION_LEAVE useNewFolderAfterMode
   !macroend
 
+  ; That first page is skipped when installing for all users (the elevated run) or with /currentuser,
+  ; so it is done once more when copying is about to start. This takes the place of electron-builder's
+  ; instFilesPre on that page and calls it afterwards; a page of its own would rename the Install button.
+  !macro customPageAfterChangeDir
+    Function useNewFolderBeforeInstall
+      !insertmacro useNewFolder
+      Call instFilesPre
+    FunctionEnd
+    !undef MUI_PAGE_CUSTOMFUNCTION_PRE
+    !define MUI_PAGE_CUSTOMFUNCTION_PRE useNewFolderBeforeInstall
+  !macroend
+
   !macro customInit
+    StrCpy $oldFolder ""
     !insertmacro useNewFolder
 
     ; The new name makes the installer create the desktop shortcut again; someone who had deleted it
     ; does not get it back.
     StrCpy $dropDesktopLink "0"
-    ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ReadRegStr $0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation
     ${If} $0 != ""
     ${AndIf} ${FileExists} "$0\${OLD_PRODUCT_NAME}.exe"
     ${AndIfNot} ${FileExists} "$DESKTOP\${OLD_PRODUCT_NAME}.lnk"

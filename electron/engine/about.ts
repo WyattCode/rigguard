@@ -101,6 +101,7 @@ const TABLE: [RegExp, string][] = [
   [/^atie[cs][lr]xx/i, 'AMD 显卡驱动的组件，处理显示器插拔和热键。'],
   [/nvcontainer|^nvdisplay|^nvsphelper|nvidia|nvbackend|geforce/i, 'NVIDIA 显卡驱动的附带程序，负责控制面板、录像和驱动更新。禁用后录像等功能可能无法使用。显示不受影响。'],
   [/radeonsoftware|amdrsserv|amd software|amd external events|^cncmd$|^amdow$/i, 'AMD 显卡驱动的附带程序，负责控制面板、录像和驱动更新。禁用后录像等功能可能无法使用。显示不受影响。'],
+  [/^amdnoisesuppression/i, 'AMD 的麦克风降噪。禁用后降噪功能失效。'],
   [/amd3dvcache/i, 'AMD 处理器的调度服务，影响游戏性能。受 iSweep 保护。'],
   [/igfx|intel\(r\)|intel ?(graphics|driver|management|rapid|arc)|^igcc/i, 'Intel 的硬件组件。禁用后对应的硬件功能可能失效。'],
   [/sonic ?studio|^ss[23]svc/i, '华硕 Sonic Studio 音效。禁用后音效设置不生效。'],
@@ -226,6 +227,9 @@ const BY_MAKER: [RegExp, string][] = [
 /** Names people know, for programs that register under one nobody would recognise. */
 const PRODUCTS: [RegExp, string][] = [
   [/^gameviewer/i, 'UU 远程'],
+  [/^(mumu|nemu)/i, 'MuMu 模拟器'],
+  [/^googleupdate(r)?$/i, 'Google 更新程序'],
+  [/^amdnoisesuppression/i, 'AMD 降噪'],
   [/^rtkauduservice|^rthdvcpl/i, 'Realtek 声卡'],
   [/^razerappengine/i, '雷蛇外设软件'],
   [/^securityhealth/i, 'Windows 安全中心'],

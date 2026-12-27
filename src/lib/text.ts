@@ -25,6 +25,9 @@ export function whatItIs(name: string, about: string | undefined): string | unde
   const s = sentences(about ?? '').find((x) => !/^(禁用后|关闭自启后)/.test(x));
   if (!s) return undefined;
   const short = s.length > 20 ? s.split('，')[0] : s;
+  // 'Codex（…）' beside the name Codex: only what is in the brackets is news.
+  const gloss = short.match(/^([^（]+)（(.+)）$/);
+  if (gloss && gloss[1] === name) return gloss[2];
   const [first, ...rest] = short.split(' ');
   const said = name.includes(first) && rest.every((w) => w.length <= 3 || name.includes(w));
   return said ? undefined : short;
@@ -33,3 +36,16 @@ export function whatItIs(name: string, about: string | undefined): string | unde
 /** Something stops working, and opening it by hand does not bring it back: listed, but never ticked in advance. */
 export const breaksSomething = (about: string | undefined) =>
   sentences(about ?? '').some((s) => /^(禁用后|关闭自启后).*(无法|失效|不生效|才能进入)/.test(s) && !s.includes('手动打开后恢复'));
+
+/** A publisher's legal name is mostly boilerplate: "Tencent Technology (Shenzhen) Company Limited" is Tencent. */
+export function madeBy(publisher: string): string {
+  let name = publisher
+    .replace(/[（(][^（()）]*[)）]/g, ' ')
+    // The city in brackets goes without leaving a gap inside a Chinese name.
+    .replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1')
+    .replace(/(在线)?(网络)?(信息)?(科技|技术)?(股份)?有限(责任)?公司$/, '');
+  const tail = /\b(company|co|limited|ltd|inc|incorporated|corporation|corp|llc|gmbh|pte|technology|technologies)\.?$/i;
+  const tidy = () => (name = name.replace(/\s+/g, ' ').replace(/[\s,，]+$/, '').trim());
+  while (tail.test(tidy())) name = name.replace(tail, '');
+  return `发布者：${name || publisher}`;
+}

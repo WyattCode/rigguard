@@ -166,7 +166,8 @@ export function memorySlices(facts: QuickFacts | null, rows: MemoryRow[], split:
   const list: Slice[] = [
     { key: 'other', name: top ? '系统和其他程序' : '已用', mb: other, kind: 'other' },
     { key: 'prog', name: top?.label ?? '', mb: top?.memMb ?? 0, kind: 'prog' },
-    { key: 'save', name: '可释放', mb: save.mb, kind: 'save' },
+    // Beside what is about to go, "可释放" reads like the same thing twice.
+    { key: 'save', name: cut.mb >= 20 ? '另可释放' : '可释放', mb: save.mb, kind: 'save' },
     { key: 'cut', name: split?.cutName ?? '', mb: cut.mb, kind: 'cut' },
     { key: 'free', name: '可用', mb: free, kind: 'free' }
   ];

@@ -97,7 +97,7 @@ function effectRows(effect: BootEffect | 'soon' | null): React.ReactNode[] {
     effect.startupOff > 0 && <Row key="off" name="开机启动程序减少" value={`${effect.startupOff} 个`} />,
     real && <Row key="mem" name="内存占用减少" sub={`已关闭的程序处理前占用 ${fmtMb(effect.beforeMb)}，${effect.nowMb >= 1 ? `当前占用 ${fmtMb(effect.nowMb)}` : '当前未占用内存'}`} value={fmtMb(saved)} />,
     same && <Row key="mem" name="内存占用无明显变化" sub={`已关闭的程序处理前占用 ${fmtMb(effect.beforeMb)}，当前占用 ${fmtMb(effect.nowMb)}`} />,
-    effect.back.length > 0 && <Row key="back" wrap name={`${effect.back.join('、')} 已重新自动运行`} warn sub="可在更改记录中再次关闭" />
+    effect.back.length > 0 && <Row key="back" wrap name={`${effect.back.join('、')} 已重新自动运行`} warn sub="可在“更改记录”中再次关闭" />
   ].filter(Boolean);
 }
 
@@ -204,6 +204,9 @@ const GROUP_TEXT: Record<PlanKind, { title: string; note: string }> = {
   background: { title: '禁止后台运行', note: '不卸载软件，可撤销' },
   startup: { title: '关闭开机启动', note: '不卸载软件，可撤销' }
 };
+
+/** Nothing in it is ticked to begin with, so it goes below what is. A busy program is the news either way. */
+const untickedGroup = (g: PlanGroup) => g.kind !== 'runaway' && g.programs.every((p) => p.optional);
 
 const memLabel = (p: PlanProgram) => (p.memMb >= 1 ? fmtMb(p.memMb) : p.running ? '< 1 MB' : p.runningUnknown ? '' : <small>未运行</small>);
 
@@ -370,7 +373,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
         }
       />
       {listed.length === 0 && !more && boot.length > 0 && <BootList max={8} programs={boot} onOpen={onOpen} />}
-      {d.groups.map((g) => (
+      {[...d.groups].sort((a, b) => Number(untickedGroup(a)) - Number(untickedGroup(b))).map((g) => (
         <Group key={g.kind} group={g} max={max} choices={choices} onTick={onTick} onIgnore={onIgnore} />
       ))}
       {notes(noteRows(d, report, props))}

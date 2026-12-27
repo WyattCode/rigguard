@@ -41,7 +41,6 @@
   --onsave: #ffffff;
   --can: #d6d6dc;
   --oncan: #18181a;
-  --onfree: #606066;
   --bar: #606066;
   --use: #d6d6dc;
   --ok: #18181a;
@@ -101,7 +100,6 @@
   --onsave: #18181a;
   --can: #38383c;
   --oncan: #f3f3f5;
-  --onfree: #a4a4ab;
   --low: #ffc05c;
 }
 
@@ -373,11 +371,6 @@ svg.lucide {
 .sg.cut2 {
   background: var(--save);
   color: var(--onsave);
-}
-/* The same block as the ones in use; its grey words set it apart. */
-.sg.free {
-  background: var(--card);
-  color: var(--onfree);
 }
 
 /* Without the bar, what scrolls by would touch the logo. */
@@ -1159,13 +1152,46 @@ ul:has(> .r > .mo) > .r:not(:has(> .mo))::after {
   }
 }
 
-/* With a focus or update button in the row, the name and the labels make room for the tabs. */
-@media (max-width: 1260px) {
+/*
+ * With a focus or update button in the row, the name and the search label make room for the tabs,
+ * only once they no longer fit: one button needs about 1050px, both about 1150px, the zoom button 90px more.
+ */
+@media (max-width: 1070px) {
   .titlebar:has(.upd, .pause) > b,
   .titlebar:has(.upd, .pause) .find > :not(svg) {
     display: none;
   }
   .titlebar:has(.upd, .pause) .find {
+    flex: none;
+    min-width: var(--toolh);
+  }
+}
+@media (max-width: 1180px) {
+  .titlebar:has(.upd):has(.pause) > b,
+  .titlebar:has(.upd):has(.pause) .find > :not(svg) {
+    display: none;
+  }
+  .titlebar:has(.upd):has(.pause) .find {
+    flex: none;
+    min-width: var(--toolh);
+  }
+}
+@media (max-width: 1160px) {
+  .titlebar:has(.num):has(.upd, .pause) > b,
+  .titlebar:has(.num):has(.upd, .pause) .find > :not(svg) {
+    display: none;
+  }
+  .titlebar:has(.num):has(.upd, .pause) .find {
+    flex: none;
+    min-width: var(--toolh);
+  }
+}
+@media (max-width: 1270px) {
+  .titlebar:has(.num):has(.upd):has(.pause) > b,
+  .titlebar:has(.num):has(.upd):has(.pause) .find > :not(svg) {
+    display: none;
+  }
+  .titlebar:has(.num):has(.upd):has(.pause) .find {
     flex: none;
     min-width: var(--toolh);
   }

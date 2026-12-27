@@ -504,12 +504,12 @@ export default function App() {
         run: () => setPage('overview')
       },
       {
-        id: 'cmd_nav_services',
-        label: `前往：${PAGE_LABEL.services}`,
-        keywords: 'services process adu asus onedrive ccleaner 进程 服务 封印 白名单 后台 后台程序 偷跑 占用',
+        id: 'cmd_nav_clean',
+        label: `前往：${PAGE_LABEL.clean}`,
+        keywords: 'junk clean cache temp storage recycle 缓存 磁盘 空间 空间清理 清理空间 临时 垃圾 清理 回收站 安装包 大文件',
         category: '页面跳转',
-        icon: 'activity',
-        run: () => setPage('services')
+        icon: 'trash',
+        run: () => setPage('clean')
       },
       {
         id: 'cmd_nav_startup',
@@ -520,12 +520,12 @@ export default function App() {
         run: () => setPage('startup')
       },
       {
-        id: 'cmd_nav_clean',
-        label: `前往：${PAGE_LABEL.clean}`,
-        keywords: 'junk clean cache temp storage recycle 缓存 磁盘 空间 空间清理 清理空间 临时 垃圾 清理 回收站 安装包 大文件',
+        id: 'cmd_nav_services',
+        label: `前往：${PAGE_LABEL.services}`,
+        keywords: 'services process adu asus onedrive ccleaner 进程 服务 封印 白名单 后台 后台程序 偷跑 占用',
         category: '页面跳转',
-        icon: 'trash',
-        run: () => setPage('clean')
+        icon: 'activity',
+        run: () => setPage('services')
       },
       {
         id: 'cmd_nav_tuning',

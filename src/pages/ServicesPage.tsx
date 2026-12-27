@@ -5,7 +5,7 @@ import { anomalyToAction, blockToAction } from '../lib/actions';
 import { ownerOf } from '../lib/diagnose';
 import { UNKNOWN_PROGRAM } from '../lib/labels';
 import { ignoredKeys, leftAlone, shouldKeep, type Prefs } from '../lib/diagnose';
-import { aboutWhen, ifItStops } from '../lib/text';
+import { aboutWhen, ifItStops, madeBy } from '../lib/text';
 import { ProcessRanking } from '../components/ProcessRanking';
 import { Head } from '../components/Head';
 import { QueueButton, Row, Section, fmtMb, memBar } from '../components/ui';
@@ -69,7 +69,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
       <Row
         key={a.key}
         name={a.label}
-        sub={queued ? '将禁用，待应用' : isApp ? a.caution || (about ? ifItStops(about, '禁用后') : a.publisher !== a.label && a.publisher) : (a.brief ?? a.sideEffect.replace(/。$/, ''))}
+        sub={queued ? '将禁用，待应用' : isApp ? a.caution || (about ? ifItStops(about, '禁用后') : a.publisher && a.publisher !== a.label && madeBy(a.publisher)) : (a.brief ?? a.sideEffect.replace(/。$/, ''))}
         warn={queued || Boolean(isApp && a.caution)}
         queued={queued}
         bar={memBar(a.memMb, biggest)}
@@ -229,7 +229,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
       {blocked.length > 0 && (
             <Section
               title="已禁用的程序"
-              note="可在更改记录中恢复"
+              note="可在“更改记录”中恢复"
               right={
                 quiet.length > 0 &&
                 dirty.length > 0 && (

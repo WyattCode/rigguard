@@ -4,7 +4,7 @@
  */
 import type { ActionItem, AnomalyItem, BackgroundApp, SealedTargetStatus, StartupItem, SystemAlert, SystemScanReport } from '../../electron/engine/types';
 import { anomalyToAction, blockToAction, startupToAction } from './actions';
-import { breaksSomething, ifItStops } from './text';
+import { breaksSomething, ifItStops, madeBy } from './text';
 
 /**
  * Things people expect to be running even though they never open them. Switching one off "works" and
@@ -134,7 +134,7 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
       running: true,
       hasWindow: false,
       programKey: a.folder.toLowerCase(),
-      note: breaksSomething(a.about) ? ifItStops(a.about!, '禁用后') : trayNote(a.tray) || a.publisher || a.folder,
+      note: breaksSomething(a.about) ? ifItStops(a.about!, '禁用后') : trayNote(a.tray) || (a.publisher ? madeBy(a.publisher) : a.folder),
       about: a.about,
       optional: a.tray !== false || breaksSomething(a.about),
       actions: [blockToAction(a)]
@@ -265,7 +265,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
       runningUnknown: items.every((i) => i.runningUnknown),
       hasWindow: items.some((i) => i.hasWindow),
       programKey: key,
-      note: breaksSomething(about) ? ifItStops(about!, '关闭自启后') : first.publisher || undefined,
+      note: breaksSomething(about) ? ifItStops(about!, '关闭自启后') : first.publisher ? madeBy(first.publisher) : undefined,
       about,
       optional: breaksSomething(about),
       actions: items.map(startupToAction)
