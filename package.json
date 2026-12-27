@@ -13,7 +13,11 @@
     "icons": "electron scripts/build-icons.cjs",
     "start": "npm run build && electron .",
     "pack:portable": "npm run build && electron-builder --win dir",
-    "dist": "npm run build && electron-builder --win nsis --publish never"
+    "dist": "npm run build && electron-builder --win nsis --publish never",
+    "mac:build": "node mac/scripts/build.mjs",
+    "mac:start": "npm run mac:build && electron mac/dist/main.cjs",
+    "mac:test": "node --experimental-strip-types --no-warnings --test mac/test/*.test.mjs",
+    "mac:typecheck": "tsc -p mac/tsconfig.json"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
