@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 /** The sheets that are up, the top one last, and what had the keyboard before the first of them. */
 const stack: HTMLElement[] = []
 let origin: HTMLElement | null = null
+
+/** Only the top sheet takes clicks and keys: one underneath may hold a button that deletes. */
+const rank = () => stack.forEach((panel, i) => (panel.parentElement!.inert = i < stack.length - 1))
 
 interface Props {
   title: string
@@ -24,17 +27,20 @@ export function Sheet({ title, children, actions, onClose, backdropCloses }: Pro
   // Read while rendering: by the time effects run, autoFocus has already moved the keyboard.
   const [before] = useState(() => document.activeElement as HTMLElement | null)
 
-  useEffect(() => {
+  // A layout effect: the sheet must be on the stack before the sheet underneath looks at who is on top.
+  useLayoutEffect(() => {
     const root = document.getElementById('root')!
     const self = panel.current!
     if (root.contains(before)) origin = before
     stack.push(self)
+    rank()
     root.inert = true
     if (!self.contains(document.activeElement)) self.focus()
     return () => {
       stack.splice(stack.indexOf(self), 1)
       // One sheet often replaces another in the same update; wait to see whether that happened.
       queueMicrotask(() => {
+        rank()
         const top = stack.at(-1)
         if (top) {
           // A sheet underneath gets the keyboard back.
@@ -49,6 +55,12 @@ export function Sheet({ title, children, actions, onClose, backdropCloses }: Pro
       })
     }
   }, [before])
+
+  // The buttons can change while the sheet is up; the keyboard must not fall out of it when the focused one goes.
+  useEffect(() => {
+    const self = panel.current!
+    if (stack.at(-1) === self && !self.contains(document.activeElement)) self.focus()
+  })
 
   useEffect(() => {
     if (!onClose) return

@@ -12,7 +12,7 @@ export type Task =
   | { kind: 'clean'; rules: { id: CleanId; targets: Target[] }[]; home: string; sandbox: boolean }
 
 function perform(task: Task) {
-  if (task.kind === 'space') return analyzeSpace({ ...task.options, onDone: (id) => parentPort!.postMessage({ progress: id }) })
+  if (task.kind === 'space') return analyzeSpace({ ...task.options, onProgress: (progress) => parentPort!.postMessage({ progress }) })
   if (task.kind === 'background') return listBackground(task.options)
   const options = { home: task.home, run: task.sandbox ? readOnly : run }
   if (task.kind === 'measure') return task.ids.map((id) => planRule(id, options))

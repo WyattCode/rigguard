@@ -1,7 +1,7 @@
 // Everything the window can ask for. The window sends ids only, never paths or commands.
 import { ipcMain, shell, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { lstatSync, readdirSync } from 'node:fs'
+import { lstatSync, opendirSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { Run } from '../engine/agents.ts'
@@ -9,7 +9,7 @@ import type { Plan, Target } from '../engine/clean.ts'
 import { readRecords, saveRecord } from '../engine/records.ts'
 import { diskInfo, sizeOf } from '../engine/space.ts'
 import { closeAgent, restoreAgent, type ToggleOptions } from '../engine/toggle.ts'
-import type { BackgroundItem, BackgroundList, CategoryId, Change, CleanId, CleanItem, CleanOutcome, CleanResult, SettingsPane, SpaceResult } from '../shared/types.ts'
+import type { BackgroundItem, BackgroundList, Change, CleanId, CleanItem, CleanOutcome, CleanResult, ScanProgress, SettingsPane, SpaceResult } from '../shared/types.ts'
 
 export interface Env {
   home: string
@@ -28,14 +28,14 @@ const CLEAN: CleanId[] = ['logs', 'browser', 'devcache', 'simulators', 'leftover
 
 const PANES: Record<SettingsPane, string> = {
   loginItems: 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension',
-  fullDisk: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
 }
 
-function work<T>(data: unknown, onProgress?: (id: CategoryId) => void): Promise<T> {
+function work<T>(data: unknown, onProgress?: (progress: ScanProgress) => void, started?: (worker: Worker) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(join(__dirname, 'worker.cjs'), { workerData: data })
+    started?.(worker)
     let settled = false
-    worker.on('message', (m: { progress?: CategoryId; result?: T }) => {
+    worker.on('message', (m: { progress?: ScanProgress; result?: T }) => {
       if (m.progress) return onProgress?.(m.progress)
       settled = true
       resolve(m.result as T)
@@ -47,13 +47,17 @@ function work<T>(data: unknown, onProgress?: (id: CategoryId) => void): Promise<
   })
 }
 
-export function registerIpc(env: Env): void {
+/** Registers the handlers. Returns a way to ask whether a change is being made right now. */
+export function registerIpc(env: Env): { busy: () => boolean } {
   /** The items last shown in the window, by id. */
   const items = new Map<string, BackgroundItem>()
-  let analysing: Promise<SpaceResult> | null = null
-  /** Which analysis is current; moves on when a new one starts or the disk changes. */
+  let analysing: Promise<SpaceResult | null> | null = null
+  /** Which analysis is current; moves on when a new one starts, when one is stopped and when the disk changes. */
   let analysis = 0
   const listeners = new Set<WebContents>()
+  /** Windows already being watched for closing. */
+  const watched = new WeakSet<WebContents>()
+  let scanner: Worker | null = null
   const toggle: ToggleOptions = { uid: env.uid, run: env.run, records: env.records }
 
   // One change at a time: two at once could read each other's half-finished state.
@@ -135,8 +139,9 @@ export function registerIpc(env: Env): void {
     const ids = CLEAN.filter((id) => wanted.includes(id))
     const plans = ids.map((id) => planned.get(id))
     if (!ids.length || plans.some((p) => !p)) throw new Error('列表过期了，什么都没删。请重新查看')
-    // One look, one clean.
+    // One look, one clean. A look still under way must not bring the list back.
     planned = new Map()
+    scans++
     const moving = plans.find((p) => p!.item.id === 'leftovers')?.targets
     const entry = { kind: 'clean' as const, id: randomUUID(), at: Date.now() }
     // Written first: if the record cannot be kept, nothing is deleted.
@@ -167,27 +172,54 @@ export function registerIpc(env: Env): void {
 
   ipcMain.handle('disk', () => diskInfo(env.home))
 
+  /** Reading only, so stopping half-way leaves nothing behind. The pending request then comes back empty. */
+  const stop = () => {
+    analysis++
+    analysing = null
+    listeners.clear()
+    void scanner?.terminate()
+    scanner = null
+  }
+
   ipcMain.handle('space:analyze', (event) => {
-    listeners.add(event.sender)
+    const sender = event.sender
+    if (!watched.has(sender)) {
+      watched.add(sender)
+      // Nobody is left to show the result to once the window is closed.
+      sender.once('destroyed', () => {
+        if (listeners.delete(sender) && !listeners.size) stop()
+      })
+    }
+    listeners.add(sender)
     // A second request while one is running shares its result.
     if (analysing) return analysing
     const no = ++analysis
-    analysing = work<SpaceResult>({ kind: 'space', options: { home: env.home, appDirs: env.appDirs } }, (id) => {
-      if (no !== analysis) return
-      for (const w of listeners) if (!w.isDestroyed()) w.send('space:progress', id)
-    }).finally(() => {
-      if (no !== analysis) return
-      analysing = null
-      listeners.clear()
-    })
+    analysing = work<SpaceResult>(
+      { kind: 'space', options: { home: env.home, appDirs: env.appDirs } },
+      (progress) => {
+        if (no !== analysis) return
+        for (const w of listeners) if (!w.isDestroyed()) w.send('space:progress', progress)
+      },
+      (worker) => (scanner = worker),
+    )
+      .catch((e) => {
+        // Stopped on purpose: no result, and not an error.
+        if (no !== analysis) return null
+        throw e
+      })
+      .finally(() => {
+        if (no !== analysis) return
+        analysing = null
+        scanner = null
+        listeners.clear()
+      })
     return analysing
   })
 
-  /** Sizes measured before a change are out of date: the next request starts over. */
-  const outdate = () => {
-    analysis++
-    analysing = null
-  }
+  ipcMain.handle('space:cancel', stop)
+
+  /** Sizes measured before a change are out of date: an analysis under way is dropped and the next request starts over. */
+  const outdate = stop
 
   ipcMain.handle('background', background)
 
@@ -210,7 +242,13 @@ export function registerIpc(env: Env): void {
 
   ipcMain.handle('fda', () => {
     try {
-      readdirSync(join(env.home, '.Trash'))
+      // The first entry is enough to know; the Trash can hold a great many.
+      const dir = opendirSync(join(env.home, '.Trash'))
+      try {
+        dir.readSync()
+      } finally {
+        dir.closeSync()
+      }
       return true
     } catch (e) {
       return (e as NodeJS.ErrnoException).code === 'EPERM' ? false : null
@@ -223,4 +261,6 @@ export function registerIpc(env: Env): void {
     const item = items.get(id)
     if (item) shell.showItemInFolder(item.file)
   })
+
+  return { busy: () => busy }
 }

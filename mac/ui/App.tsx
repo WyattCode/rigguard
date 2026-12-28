@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { onAccess } from './access'
 import type { Api, CategoryId, CleanId, CleanItem, Disk } from '../shared/types'
 import { BackgroundPage, type Load } from './BackgroundPage'
 import { CleanPage, type Clean } from './CleanPage'
 import { Icon } from './Icon'
 import { LogPage, type Log } from './LogPage'
 import { Sheet } from './Sheet'
-import { SpacePage, type Scan } from './SpacePage'
+import { sizeText } from './format'
+import { spoken, SpacePage, type Scan } from './SpacePage'
 
 declare global {
   interface Window {
@@ -15,7 +18,8 @@ declare global {
 
 type Page = 'space' | 'background' | 'clean' | 'log'
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+// Electron puts its own words in front of what the main process said.
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export function App() {
   const [page, setPage] = useState<Page>('space')
@@ -26,19 +30,26 @@ export function App() {
   const [clean, setClean] = useState<Clean | null>(null)
   const [log, setLog] = useState<Log | null>(null)
   const [settings, setSettings] = useState(false)
+  /** Read out by a screen reader: the numbers on screen change too often to be announced themselves. */
+  const [said, setSaid] = useState('')
+  const scanStep = useRef(scan.step)
+  scanStep.current = scan.step
 
   useEffect(() => {
     void window.isweep.disk().then(setDisk)
-    const offProgress = window.isweep.onProgress((id) =>
-      setScan((s) => (s.step === 'running' ? { step: 'running', done: [...s.done, id] } : s)),
-    )
+    const offProgress = window.isweep.onProgress((p) => {
+      if (p.done && scanStep.current === 'running') setSaid(spoken(p))
+      setScan((s) => {
+        if (s.step !== 'running') return s
+        return p.done ? { ...s, done: [...s.done, p], now: undefined } : { ...s, now: p }
+      })
+    })
     const offMenu = window.isweep.onOpenSettingsMenu(() => setSettings(true))
     return () => {
       offProgress()
       offMenu()
     }
   }, [])
-
 
   const reload = useCallback(() => {
     setLoad({ step: 'loading' })
@@ -61,8 +72,14 @@ export function App() {
     return picked.length
   }, [])
 
+  /** True while the clean page is asking for confirmation: its numbers must not change underneath. */
+  const confirming = useRef(false)
+  /** Access changed while that was so; the list is measured again afterwards. */
+  const accessWaiting = useRef(false)
+
   const reloadClean = useCallback(() => {
     const no = ++cleanScans.current
+    accessWaiting.current = false
     // What was there stays on screen while it is measured again.
     setClean((c) => (c?.step === 'ready' ? { ...c, refreshing: true } : { step: 'loading' }))
     window.isweep.cleanScan().then(
@@ -80,26 +97,53 @@ export function App() {
       return show(items) > 0
     } catch (e) {
       if (no === cleanScans.current) setClean({ step: 'failed', message: message(e) })
+      // The error stays up; 重新查看 measures again.
+      accessWaiting.current = false
       return false
     }
   }
 
   const current = useRef(page)
   current.current = page
+  const cleanStep = useRef(clean?.step)
+  cleanStep.current = clean?.step
+  // Access granted in System Settings changes what can be read.
+  useEffect(
+    () =>
+      window.isweep.onAccessChanged(() => {
+        const then = onAccess(cleanStep.current, confirming.current)
+        if (then === 'reload') reloadClean()
+        else if (then === 'later') accessWaiting.current = true
+      }),
+    [reloadClean],
+  )
+  const afterConfirm = useCallback(() => {
+    if (accessWaiting.current && cleanStep.current === 'ready') reloadClean()
+  }, [reloadClean])
   const analyses = useRef(0)
   const analyze = useCallback(() => {
     const no = ++analyses.current
-    setScan({ step: 'running', done: [] })
+    setScan({ step: 'running', done: [], since: Date.now() })
     window.isweep.analyze().then(
       (result) => {
         if (no !== analyses.current) return
+        // Stopped from somewhere else, by a clean for one.
+        if (!result) return setScan({ step: 'idle' })
         setScan({ step: 'done', result })
+        setSaid(`分析完成，已使用 ${sizeText(result.total - result.free)}`)
         // So each card can say how much of it can be cleaned. Not while the clean page is in use.
         if (current.current !== 'clean') reloadClean()
       },
       (e) => no === analyses.current && setScan({ step: 'failed', message: message(e) }),
     )
   }, [reloadClean])
+
+  const cancelAnalysis = useCallback(() => {
+    analyses.current++
+    void window.isweep.cancelAnalysis()
+    setScan({ step: 'idle' })
+    setSaid('已取消分析')
+  }, [])
 
   const reloadLog = useCallback(() => {
     window.isweep.records().then(
@@ -131,6 +175,8 @@ export function App() {
 
   const startClean = async () => {
     if (clean?.step !== 'ready') return
+    // A measurement still under way must not put the list back over the clean.
+    cleanScans.current++
     setClean({ step: 'working', items: clean.items, picked: clean.picked })
     try {
       const before = await window.isweep.disk()
@@ -142,8 +188,10 @@ export function App() {
     } catch (e) {
       setClean({ step: 'failed', message: message(e) })
     }
-    // Even a failed clean may have changed something. An analysis still running is dropped.
+    // Even a failed clean may have changed something. An analysis still running is dropped, here and in the main
+    // process: a clean that was refused before it began does not stop it there.
     analyses.current++
+    void window.isweep.cancelAnalysis()
     setScan({ step: 'idle' })
     setLoad(null)
   }
@@ -181,13 +229,13 @@ export function App() {
       </header>
       <main>
         {page === 'space' && (
-          <SpacePage disk={disk} scan={scan} cleanable={cleanable()} analyze={analyze} openAccess={openAccess} openClean={() => setPage('clean')} />
+          <SpacePage disk={disk} scan={scan} cleanable={cleanable()} analyze={analyze} cancel={cancelAnalysis} openAccess={openAccess} openClean={() => setPage('clean')} />
         )}
         {page === 'background' && (
           <BackgroundPage load={load ?? { step: 'loading' }} reload={reload} queued={queued} setQueued={setQueued} close={(ids) => window.isweep.close(ids)} openRecords={() => setPage('log')} openClean={() => setPage('clean')} />
         )}
         {page === 'clean' && (
-          <CleanPage clean={clean ?? { step: 'loading' }} toggle={toggleClean} recheck={recheckClean} start={() => void startClean()} reload={reloadClean} openRecords={() => setPage('log')} openAccess={openAccess} />
+          <CleanPage clean={clean ?? { step: 'loading' }} toggle={toggleClean} recheck={recheckClean} start={() => void startClean()} reload={reloadClean} openRecords={() => setPage('log')} openAccess={openAccess} confirming={confirming} afterConfirm={afterConfirm} />
         )}
         {page === 'log' && (
           <LogPage
@@ -202,6 +250,8 @@ export function App() {
         )}
       </main>
       {settings && <Settings close={closeSettings} />}
+      {/* Outside the app's own root: that goes deaf to screen readers whenever a sheet is up. */}
+      {createPortal(<div className="sr" role="status">{said}</div>, document.body)}
     </div>
   )
 
@@ -209,7 +259,7 @@ export function App() {
     setSettings(false)
   }
   function openAccess() {
-    void window.isweep.openSettings('fullDisk')
+    void window.isweep.openAccessGuide()
   }
 }
 
@@ -220,7 +270,11 @@ function Settings({ close }: { close: () => void }) {
     check()
     // The switch is flipped in System Settings; look again when the window comes back.
     window.addEventListener('focus', check)
-    return () => window.removeEventListener('focus', check)
+    const off = window.isweep.onAccessChanged(check)
+    return () => {
+      window.removeEventListener('focus', check)
+      off()
+    }
   }, [])
   const text = access === undefined ? '正在检查…' : access === null ? '无法确认' : access ? '已授予' : '未授予'
   return (
@@ -231,7 +285,7 @@ function Settings({ close }: { close: () => void }) {
             <strong>完全磁盘访问权限：{text}</strong>
             <div className="mut">用来读取废纸篓等受保护的位置。不授予也能用其他功能。改动后需要退出并重新打开 iSweep。</div>
           </div>
-          <button type="button" className="quiet" onClick={() => void window.isweep.openSettings('fullDisk')}>系统设置</button>
+          {access !== true && <button type="button" className="quiet" onClick={() => void window.isweep.openAccessGuide()}>去授权</button>}
         </div>
         <div className="item">
           <div>

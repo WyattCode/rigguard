@@ -85,3 +85,58 @@ test('progress is reported per category and a time limit marks the result', () =
   assert.equal(cat(r, 'personal').state, 'timeout')
   rmSync(root, { recursive: true, force: true })
 })
+
+test('a running analysis says how far it has got', () => {
+  const files = { 'Library/Developer/Xcode/DerivedData/a/big': 3 }
+  for (let i = 0; i < 2100; i++) files[`Library/Developer/Xcode/DerivedData/a/f${i}`] = 0
+  const root = home(files)
+  const seen = []
+  const r = run(root, { onProgress: (p) => seen.push(p) })
+  const dev = seen.filter((p) => p.id === 'dev')
+  // First a start, at nothing; last the finished size, the same as in the result.
+  assert.deepEqual({ ...dev[0] }, { id: 'dev', bytes: 0 })
+  assert.equal(dev.at(-1).done, true)
+  assert.equal(dev.at(-1).state, 'ok')
+  assert.equal(dev.at(-1).bytes, cat(r, 'dev').bytes)
+  // In between, the part being read is named and the size never runs backwards.
+  const during = dev.slice(1, -1)
+  assert.ok(during.length >= 1 && during.every((p) => p.part && !p.done))
+  assert.ok(dev.every((p, i) => i === 0 || p.bytes >= dev[i - 1].bytes))
+  assert.deepEqual(seen.filter((p) => p.done).map((p) => p.id), ['dev', 'apps', 'personal', 'cache', 'trash'])
+  rmSync(root, { recursive: true, force: true })
+})
+
+
+test('many small folders still show progress', async () => {
+  // No single app is big enough to report from inside its own walk.
+  const files = {}
+  for (let i = 0; i < 12; i++) files[`Applications/App${i}.app/Contents/x`] = 1
+  const root = home(files)
+  const seen = []
+  const clock = Date.now
+  // Each look at the clock is a quarter of a second later than the last, so nothing is held back as too soon.
+  let t = clock()
+  Date.now = () => (t += 250)
+  try {
+    run(root, { onProgress: (p) => seen.push(p), only: ['apps'] })
+  } finally {
+    Date.now = clock
+  }
+  const during = seen.filter((p) => p.id === 'apps' && !p.done).slice(1)
+  assert.equal(during.length, 12)
+  assert.ok(during.every((p) => /^App\d+$/.test(p.part)))
+  assert.ok(during.every((p, i) => i === 0 || p.bytes > during[i - 1].bytes))
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('a category that ran out of time says so when it finishes', () => {
+  const files = {}
+  for (let i = 0; i < 2100; i++) files[`Downloads/f${i}`] = 0
+  const root = home(files)
+  const seen = []
+  const r = run(root, { onProgress: (p) => seen.push(p), only: ['personal'], categoryTimeoutMs: -1 })
+  assert.equal(cat(r, 'personal').state, 'timeout')
+  assert.equal(seen.at(-1).done, true)
+  assert.equal(seen.at(-1).state, 'timeout')
+  rmSync(root, { recursive: true, force: true })
+})

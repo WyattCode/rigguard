@@ -1,7 +1,7 @@
 // Read-only size measurement. Nothing in this file writes, moves or deletes.
 import { lstatSync, readdirSync, statfsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import type { Category, CategoryId, Disk, Part, ReadState, SpaceResult } from '../shared/types.ts'
+import type { Category, CategoryId, Disk, Part, ReadState, ScanProgress, SpaceResult } from '../shared/types.ts'
 
 export interface SpaceOptions {
   home: string
@@ -11,6 +11,8 @@ export interface SpaceOptions {
   categoryTimeoutMs?: number
   only?: CategoryId[]
   onDone?: (id: CategoryId) => void
+  /** Called a few times a second while a category is being read, and once when it is done. */
+  onProgress?: (progress: ScanProgress) => void
 }
 
 /** Cache folders of chat apps are never opened: they can hold received files. */
@@ -24,6 +26,8 @@ interface Walk {
   seen: Set<string>
   cachesDir: string
   deadline: number
+  /** Told the size read so far in the walk that is running, every thousand entries or so. */
+  tick?: (bytes: number) => void
 }
 
 const refused = (e: unknown) => ['EPERM', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')
@@ -55,7 +59,10 @@ function measure(root: string, walk: Walk): { bytes: number; state: ReadState } 
       continue
     }
     for (const name of names) {
-      if ((++visited & 1023) === 0 && Date.now() > walk.deadline) return { bytes, state: 'timeout' }
+      if ((++visited & 1023) === 0) {
+        if (Date.now() > walk.deadline) return { bytes, state: 'timeout' }
+        walk.tick?.(bytes)
+      }
       const path = join(dir, name)
       if (walk.never.has(path) || walk.claimed.has(path)) continue
       if (dir === walk.cachesDir && CHAT.test(name)) continue
@@ -148,7 +155,7 @@ export function diskInfo(path: string): Disk {
 }
 
 export function analyzeSpace(options: SpaceOptions): SpaceResult {
-  const { home, appDirs, only, onDone, categoryTimeoutMs = 120_000 } = options
+  const { home, appDirs, only, onDone, onProgress, categoryTimeoutMs = 120_000 } = options
   const all = specs(home, appDirs)
   const walk: Walk = {
     never: new Set([join(home, 'Library/Containers'), join(home, 'Library/Group Containers')]),
@@ -164,12 +171,33 @@ export function analyzeSpace(options: SpaceOptions): SpaceResult {
     walk.deadline = Date.now() + categoryTimeoutMs
     let parts: Part[] = []
     const states: ReadState[] = []
+    // What finished walks of this category found; the running walk reports on top of it.
+    let bytes = 0
+    let part: string | undefined
+    let told = 0
+    // At most a few times a second, however fast the entries go by.
+    const tell = (running = 0) => {
+      const now = Date.now()
+      if (now - told < 150) return
+      told = now
+      onProgress?.({ id: spec.id, bytes: bytes + running, part })
+    }
+    walk.tick = tell
+    const sized = (root: string) => {
+      const size = measure(root, walk)
+      bytes += size.bytes
+      // Many small folders never reach a tick of their own; say where things stand after each.
+      tell()
+      return size
+    }
+    onProgress?.({ id: spec.id, bytes: 0 })
     if (spec.parts) {
       for (const [name, roots] of spec.parts) {
+        part = name
         const sizes = roots.map((root) => {
           // A cache folder of a chat app is skipped even when named as a root.
           if (dirname(root) === walk.cachesDir && CHAT.test(basename(root))) return { bytes: 0, state: 'absent' as const }
-          return measure(root, walk)
+          return sized(root)
         })
         const state = combine(sizes.map((s) => s.state))
         states.push(state)
@@ -186,14 +214,19 @@ export function analyzeSpace(options: SpaceOptions): SpaceResult {
         }
         for (const name of names) {
           if (name.startsWith('.')) continue
-          const size = measure(join(dir, name), walk)
+          part = name.replace(/\.app$/, '')
+          const size = sized(join(dir, name))
           states.push(size.state)
           parts.push({ name: name.replace(/\.app$/, ''), bytes: size.bytes, state: size.state })
         }
       }
     }
     parts.sort((a, b) => b.bytes - a.bytes)
-    categories.push({ id: spec.id, bytes: parts.reduce((n, p) => n + p.bytes, 0), state: combine(states), parts })
+    const total = parts.reduce((n, p) => n + p.bytes, 0)
+    const state = combine(states)
+    categories.push({ id: spec.id, bytes: total, state, parts })
+    walk.tick = undefined
+    onProgress?.({ id: spec.id, bytes: total, done: true, state })
     onDone?.(spec.id)
   }
 

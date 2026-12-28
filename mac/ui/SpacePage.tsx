@@ -1,12 +1,12 @@
-import { useState } from 'react'
-import type { Category, CategoryId, Disk, SpaceResult } from '../shared/types'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { Category, CategoryId, Disk, ScanProgress, SpaceResult } from '../shared/types'
 import { size, sizeText } from './format'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
 
 export type Scan =
   | { step: 'idle' }
-  | { step: 'running'; done: CategoryId[] }
+  | { step: 'running'; done: ScanProgress[]; /** The category being read. */ now?: ScanProgress; since: number }
   | { step: 'done'; result: SpaceResult }
   | { step: 'failed'; message: string }
 
@@ -19,29 +19,52 @@ const META: Record<CategoryId, { title: string; about: string; tone: number }> =
   trash: { title: '废纸篓', about: '还没清空的文件', tone: 5 },
 }
 
+/** A key held down presses a button once: the keyboard moves between 分析空间 and 取消, and a repeat would undo the press. */
+const once = (e: KeyboardEvent) => {
+  if (e.repeat) e.preventDefault()
+}
+
+/** What a screen reader is told when a category is finished. */
+export function spoken(p: ScanProgress) {
+  const title = META[p.id].title
+  if (p.state === 'denied') return `${title}没有权限读取`
+  if (p.state === 'absent') return `${title}没有发现`
+  if (p.state === 'timeout') return `${title}没读完，已读到 ${sizeText(p.bytes)}`
+  return `${title}读完了，${sizeText(p.bytes)}${p.state === 'partial' ? '，部分没有权限' : ''}`
+}
+
 interface Props {
   disk: Disk | null
   scan: Scan
   /** Bytes the clean page could remove from a category; a missing entry means not known. */
   cleanable: Partial<Record<CategoryId, number>>
   analyze: () => void
+  cancel: () => void
   openAccess: () => void
   openClean: () => void
 }
 
-export function SpacePage({ disk, scan, cleanable, analyze, openAccess, openClean }: Props) {
-  if (scan.step === 'done') return <Result result={scan.result} cleanable={cleanable} analyze={analyze} openAccess={openAccess} openClean={openClean} />
+export function SpacePage({ disk, scan, cleanable, analyze, cancel, openAccess, openClean }: Props) {
   const running = scan.step === 'running'
+  // The button that had the keyboard goes away when the analysis starts or ends; hand the keyboard to what replaces it.
+  const was = useRef(running)
+  useEffect(() => {
+    if (was.current !== running && document.activeElement === document.body) document.querySelector<HTMLElement>('main [data-first]')?.focus()
+    was.current = running
+  }, [running])
+  if (scan.step === 'done') return <Result result={scan.result} cleanable={cleanable} analyze={analyze} openAccess={openAccess} openClean={openClean} />
   return (
-    <div className="welcome">
+    <div className={running ? 'welcome running' : 'welcome'}>
       {disk && (
         <>
           <div className="mut" style={{ fontSize: 17 }}>这台 Mac 的硬盘，共 {sizeText(disk.total)}</div>
           <h1>
             还剩 <span style={{ color: 'var(--accent)' }}>{sizeText(disk.free)}</span>
           </h1>
-          <div className="mut" style={{ fontSize: 22 }}>另外 {sizeText(disk.total - disk.free)} 被什么占着？分析一下就知道。</div>
-          <div className="meter" role="img" aria-label={`已使用 ${sizeText(disk.total - disk.free)}，可用 ${sizeText(disk.free)}`}>
+          <div className="mut" style={{ fontSize: 22 }}>
+            {running ? `正在分析，已经读到 ${sizeText(scan.done.reduce((n, p) => n + p.bytes, scan.now?.bytes ?? 0))}…` : `另外 ${sizeText(disk.total - disk.free)} 被什么占着？分析一下就知道。`}
+          </div>
+          <div className={running ? 'meter busy' : 'meter'} role="img" aria-label={`已使用 ${sizeText(disk.total - disk.free)}，可用 ${sizeText(disk.free)}`}>
             <i className="used" style={{ flex: disk.total - disk.free }} />
             <i style={{ flex: disk.free }} />
           </div>
@@ -52,17 +75,10 @@ export function SpacePage({ disk, scan, cleanable, analyze, openAccess, openClea
         </>
       )}
       {running ? (
-        <div className="steps" role="status">
-          {ORDER.map((id, i) => (
-            <div key={id}>
-              <span>{META[id].title}</span>
-              <span className="mut">{scan.done.includes(id) ? '完成' : i === scan.done.length ? '正在读取…' : '等待'}</span>
-            </div>
-          ))}
-        </div>
+        <Running scan={scan} cancel={cancel} />
       ) : (
         <div className="start">
-          <button type="button" className="primary big" onClick={analyze}>分析空间</button>
+          <button type="button" className="primary big" data-first onKeyDown={once} onClick={analyze}>分析空间</button>
           <div className="mut">
             只读取大小，不改动任何文件。
             <br />
@@ -75,7 +91,51 @@ export function SpacePage({ disk, scan, cleanable, analyze, openAccess, openClea
   )
 }
 
-function Result({ result, cleanable, analyze, openAccess, openClean }: Omit<Props, 'disk' | 'scan'> & { result: SpaceResult }) {
+/** The analysis while it runs: what is done, what is being read and how much has turned up, so it never looks frozen. */
+function Running({ scan, cancel }: { scan: Extract<Scan, { step: 'running' }>; cancel: () => void }) {
+  const elapsed = () => Math.floor((Date.now() - scan.since) / 1000)
+  // Counted from when the analysis began, also after a visit to another page.
+  const [seconds, setSeconds] = useState(elapsed)
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds(elapsed()), 1000)
+    return () => clearInterval(timer)
+  }, [scan.since])
+  const current = scan.now?.id ?? ORDER[scan.done.length]
+  return (
+    <div className="scan">
+      {/* Not a live region: the numbers change several times a second. What finishes is announced from App. */}
+      <div className="steps">
+        {ORDER.map((id) => {
+          const done = scan.done.find((p) => p.id === id)
+          const now = !done && id === current
+          return (
+            <div key={id} className={done ? 'step-done' : now ? 'step-now' : 'step-wait'}>
+              <span className="mark" aria-hidden>{done ? <Icon name="check" size={15} /> : now ? <i className="spin" /> : null}</span>
+              <span className="name">{META[id].title}</span>
+              {now && scan.now?.part && <span className="mut reading" title={scan.now.part}>{scan.now.part}</span>}
+              <span className={done || now ? 'num' : 'mut'}>{done ? ended(done) : now ? `已读到 ${sizeText(scan.now?.bytes ?? 0)}` : '等待'}</span>
+            </div>
+          )
+        })}
+      </div>
+      <div className="scanfoot">
+        <span className="mut">
+          {seconds >= 8 ? `已经 ${seconds} 秒。文件多的类别要一两分钟，最长每类 2 分钟。` : '只读取大小，不改动任何文件。'}
+        </span>
+        <button type="button" className="quiet" data-first onKeyDown={once} onClick={cancel}>取消</button>
+      </div>
+    </div>
+  )
+}
+
+/** A finished category in the running list: its size, and a word when not all of it was read. */
+function ended(p: ScanProgress) {
+  if (p.state === 'denied') return '没有权限'
+  if (p.state === 'absent') return '没有发现'
+  return `${sizeText(p.bytes)}${p.state === 'timeout' ? ' · 未读完' : p.state === 'partial' ? ' · 部分没有权限' : ''}`
+}
+
+function Result({ result, cleanable, analyze, openAccess, openClean }: Omit<Props, 'disk' | 'scan' | 'cancel'> & { result: SpaceResult }) {
   const [explain, setExplain] = useState(false)
   const by = new Map(result.categories.map((c) => [c.id, c]))
   const refused = result.categories.some((c) => c.state === 'denied' || c.state === 'partial')
@@ -93,7 +153,7 @@ function Result({ result, cleanable, analyze, openAccess, openClean }: Omit<Prop
           <h1>{sizeText(used)} 用在了这里</h1>
           <div className="mut lead">硬盘共 {sizeText(result.total)}，还剩 {sizeText(result.free)}。</div>
         </div>
-        <button type="button" className="quiet" onClick={analyze}>重新分析</button>
+        <button type="button" className="quiet" data-first onKeyDown={once} onClick={analyze}>重新分析</button>
       </div>
       <div className="stripe" aria-hidden>
         {segments.map((s) => (
@@ -115,7 +175,7 @@ function Result({ result, cleanable, analyze, openAccess, openClean }: Omit<Prop
             <strong>有些位置没有权限读取</strong>
             <div className="mut">授予“完全磁盘访问权限”后重新分析，数字会更完整。不授予也能继续使用。</div>
           </div>
-          <button type="button" className="quiet" onClick={openAccess}>打开系统设置</button>
+          <button type="button" className="quiet" onClick={openAccess}>去授权</button>
         </div>
       )}
       {slow && (

@@ -14,7 +14,7 @@ npm run mac:package    # 打出 release/mac/ 下的 iSweep.app 和 zip
 
 ## 发版
 
-版本号在 `mac/package.json`。打包脚本在签名前关掉 Electron 里的调试和脚本开关（`scripts/fuses.mjs`），再以强化运行时做本机签名。打包后的应用带任何启动参数都会直接退出，要用界面自动化测试请用未打包的构建。打包得到 zip 和 dmg 各一个，里面是同一个应用；只想用现有的应用重新做 dmg，运行 `node mac/scripts/dmg.mjs`。打包后用 `gh release create mac-v<版本> <zip> <dmg> --prerelease --latest=false`。
+版本号在 `mac/package.json`。打包脚本在签名前关掉 Electron 里的调试和脚本开关（`scripts/fuses.mjs`），再以强化运行时做本机签名。打包后的应用带任何启动参数都会直接退出，要用界面自动化测试请用未打包的构建。打包得到 zip 和 dmg 各一个，里面是同一个应用；dmg 用 `diskutil image` 制作（APFS 格式），打包的电脑上没有这个命令时改用 `hdiutil`；只想用现有的应用重新做 dmg，运行 `node mac/scripts/dmg.mjs`。打包后用 `gh release create mac-v<版本> <zip> <dmg> --prerelease --latest=false`。
 
 **Mac 版只能发预发布版。** 本仓库的 Release 同时给 Windows 版做自动更新，客户端只取最新正式版；Mac 版一旦标成正式版，它们就检查不到更新了。发完用 `gh api repos/WyattCode/rigguard/releases/latest --jq .tag_name` 确认仍是 Windows 的 `v*` 版本。
 
@@ -47,4 +47,5 @@ npm run mac:build && ISWEEP_HOME=/path/to/fake-home mac/node_modules/.bin/electr
 - APFS 副本共享存储，各类相加可能大于实际占用，界面会说明。
 - 应用内嵌组件的开关状态需要管理员权限才能读，这里不猜，引导到系统设置。
 - 在终端里启动时，macOS 的授权提示记在终端名下；打包签名后才记在 iSweep 名下。
+- 授权引导小窗（`app/guide.ts`、`ui/Guide.tsx`）从源码启动时拖出去的是 Electron.app，不是 iSweep；要试真实的授权流程，得用打包后的应用。
 - 后台项用首字母色块，不是应用图标：Electron 的取图标接口在 macOS 27 上对所有应用都返回同一个占位图。

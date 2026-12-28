@@ -21,6 +21,28 @@ export interface Disk {
   free: number
 }
 
+/** What the access guide needs to know about this Mac and this app. */
+export interface GuideInfo {
+  /** macOS 27.3 or later: the app is added with "+", not dropped on the list. */
+  plus: boolean
+  /** The app icon as a data URL; empty when it could not be read. */
+  icon: string
+  name: string
+}
+
+/** How far a running analysis has got in one category. */
+export interface ScanProgress {
+  id: CategoryId
+  /** Size read so far in this category. */
+  bytes: number
+  /** The part being read, for example 模拟器数据. */
+  part?: string
+  /** The category is finished; `bytes` is its size. */
+  done?: boolean
+  /** With `done`: whether all of it was read. */
+  state?: ReadState
+}
+
 export interface SpaceResult extends Disk {
   categories: Category[]
   /** Used space the categories do not explain. */
@@ -115,13 +137,16 @@ export interface BackgroundList {
   unreadable: string[]
 }
 
-export type SettingsPane = 'loginItems' | 'fullDisk'
+export type SettingsPane = 'loginItems'
 
 export interface Api {
   version: string
   disk(): Promise<Disk>
-  analyze(): Promise<SpaceResult>
-  onProgress(cb: (done: CategoryId) => void): () => void
+  /** Resolves with nothing when the analysis was stopped before it finished. */
+  analyze(): Promise<SpaceResult | null>
+  /** Stops a running analysis. */
+  cancelAnalysis(): Promise<void>
+  onProgress(cb: (progress: ScanProgress) => void): () => void
   background(): Promise<BackgroundList>
   close(itemIds: string[]): Promise<Change[]>
   cleanScan(): Promise<CleanItem[]>
@@ -132,4 +157,18 @@ export interface Api {
   openSettings(pane: SettingsPane): Promise<void>
   reveal(id: string): Promise<void>
   onOpenSettingsMenu(cb: () => void): () => void
+  /** Opens the small window that walks through granting Full Disk Access. */
+  openAccessGuide(): Promise<void>
+  closeAccessGuide(): Promise<void>
+  guideInfo(): Promise<GuideInfo>
+  /** Opens System Settings at Full Disk Access, or as near as macOS allows. */
+  openAccessSettings(): Promise<void>
+  revealApp(): Promise<void>
+  /** Starts dragging iSweep.app itself. Call from a dragstart handler. */
+  dragApp(): void
+  /** Tells the main window that access has changed. */
+  accessGranted(): Promise<void>
+  /** Quits and starts again. Resolves false, and does nothing, while a change is being made. */
+  relaunch(): Promise<boolean>
+  onAccessChanged(cb: () => void): () => void
 }

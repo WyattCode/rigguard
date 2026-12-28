@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, shell } from 'electron'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { readOnly, run } from '../engine/agents.ts'
+import { registerGuide } from './guide.ts'
 import { registerIpc } from './ipc.ts'
 import { isRefused } from './args.ts'
 import { createWindow } from './window.ts'
@@ -18,7 +19,7 @@ else {
     // Development only: point the app at a made-up home folder.
     const fake = app.isPackaged ? undefined : process.env.ISWEEP_HOME
     const home = fake ?? homedir()
-    registerIpc({
+    const { busy } = registerIpc({
       home,
       library: fake ? join(fake, 'MachineLibrary') : '/Library',
       appDirs: [fake ? join(fake, 'MachineApplications') : '/Applications', join(home, 'Applications')],
@@ -29,7 +30,18 @@ else {
       trash: (path) => shell.trashItem(path),
     })
 
-    const openSettings = () => BrowserWindow.getAllWindows()[0]?.webContents.send('menu:settings')
+    // The guide is a second window, so "the window" has to be named.
+    let mainWindow: BrowserWindow | undefined
+    const open = () => {
+      mainWindow = createWindow()
+      mainWindow.on('closed', () => {
+        mainWindow = undefined
+        // The guide belongs to the main window: on its own it would have nothing to report to.
+        guide.close()
+      })
+    }
+    const guide = registerGuide(() => mainWindow, busy)
+    const openSettings = () => mainWindow?.webContents.send('menu:settings')
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
         {
@@ -51,12 +63,12 @@ else {
       ]),
     )
 
-    createWindow()
+    open()
     app.on('activate', () => {
-      if (!BrowserWindow.getAllWindows().length) createWindow()
+      if (!mainWindow) open()
     })
+    app.on('second-instance', () => mainWindow?.focus())
   })
-  app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
   // Standard Mac behaviour: closing the window leaves the app in the Dock.
   app.on('window-all-closed', () => {})
 }

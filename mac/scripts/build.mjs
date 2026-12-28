@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, readFileSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { build as viteBuild } from 'vite'
 
@@ -17,4 +17,6 @@ await build({
   define: { __VERSION__: JSON.stringify(JSON.parse(readFileSync(at('package.json'), 'utf8')).version) },
   logLevel: 'warning',
 })
+// The same picture the app bundle gets; the access guide shows it and lets it be dragged.
+copyFileSync(at('../build/icon.png'), at('dist/icon.png'))
 await viteBuild({ configFile: at('vite.config.ts'), logLevel: 'warn' })

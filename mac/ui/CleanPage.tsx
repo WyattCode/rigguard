@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type MutableRefObject } from 'react'
 import type { CleanId, CleanItem, CleanOutcome, Disk } from '../shared/types'
 import { size, sizeText } from './format'
 import { Icon } from './Icon'
@@ -29,20 +29,35 @@ interface Props {
   reload: () => void
   openRecords: () => void
   openAccess: () => void
+  /** Kept true while a question about deleting is on screen. */
+  confirming: MutableRefObject<boolean>
+  /** Called when such a question is turned down, or never came up. */
+  afterConfirm: () => void
 }
 
-export function CleanPage({ clean, toggle, recheck, start, reload, openRecords, openAccess }: Props) {
+export function CleanPage({ clean, toggle, recheck, start, reload, openRecords, openAccess, confirming, afterConfirm }: Props) {
   const [asking, setAsking] = useState<'no' | 'measuring' | 'ask'>('no')
+  confirming.current = asking !== 'no'
   const request = useRef(0)
+  /** When the question came up. */
+  const asked = useRef(0)
   const ask = async () => {
     const no = ++request.current
     setAsking('measuring')
     const fresh = await recheck()
-    if (no === request.current) setAsking(fresh ? 'ask' : 'no')
+    if (no !== request.current) return
+    asked.current = Date.now()
+    setAsking(fresh ? 'ask' : 'no')
+    if (fresh) return
+    // No question after all; whatever waited for it can go ahead.
+    confirming.current = false
+    afterConfirm()
   }
   const cancel = () => {
     request.current++
     setAsking('no')
+    confirming.current = false
+    afterConfirm()
   }
   if (clean.step === 'loading') return <div className="empty" role="status">正在看有什么可以清理…</div>
   if (clean.step === 'failed')
@@ -68,6 +83,7 @@ export function CleanPage({ clean, toggle, recheck, start, reload, openRecords, 
   const unread = items.filter((i) => i.state === 'denied' && i.id !== 'trash')
   const nothing = items.filter((i) => i.state !== 'denied' && i.count === 0 && (i.state !== 'absent' || (i.id !== 'devcache' && i.id !== 'simulators')))
   const names = (list: CleanItem[]) => list.map((i) => CLEAN_META[i.id].title).join('、')
+  const sheet = clean.step === 'working' ? 'working' : asking === 'measuring' ? 'measuring' : asking === 'ask' && chosen.length > 0 ? 'ask' : null
   const title = onlyMoves ? `已选 ${chosen[0].count} 个启动项` : chosen.length ? `已选 ${sizeText(bytes)}` : possible > 0 ? `最多能腾出 ${sizeText(possible)}` : '现在没有可清理的'
   return (
     <>
@@ -105,61 +121,69 @@ export function CleanPage({ clean, toggle, recheck, start, reload, openRecords, 
       )}
       <div className="bar">
         <strong>{chosen.length ? `已选 ${chosen.length} 项` : '还没有选'}</strong>
-        <button type="button" className="primary" disabled={!chosen.length || refreshing} onClick={() => void ask()}>{refreshing && chosen.length ? '正在更新…' : action}</button>
+        {/* While the list is measured again the button only looks disabled: a disabled button would drop the keyboard. */}
+        <button type="button" className="primary" disabled={!chosen.length} aria-disabled={refreshing || undefined} onClick={() => !refreshing && void ask()}>{refreshing && chosen.length ? '正在更新…' : action}</button>
       </div>
-      {asking === 'measuring' && (
-        <Sheet title="正在重新量一遍…" onClose={cancel} actions={<button type="button" className="quiet wide" onClick={cancel}>取消</button>}>
-          <p className="mut">确认之前按现在的内容重新算。</p>
-        </Sheet>
-      )}
-      {asking === 'ask' && chosen.length > 0 && (
+      {/* One sheet whose contents change, so the window does not flash between the steps. */}
+      {sheet && (
         <Sheet
-          title={onlyMoves ? '移到废纸篓？' : `删除这 ${chosen.length} 项？`}
-          onClose={cancel}
+          title={sheet === 'working' ? '正在清理…' : sheet === 'measuring' ? '正在重新量一遍…' : onlyMoves ? '移到废纸篓？' : `删除这 ${chosen.length} 项？`}
+          onClose={sheet === 'working' ? undefined : cancel}
           actions={
-            <>
-              <button type="button" className="quiet wide" autoFocus onClick={cancel}>取消</button>
-              <button
-                type="button"
-                className="primary wide"
-                onClick={() => {
-                  setAsking('no')
-                  start()
-                }}
-              >
-                {action}
-              </button>
-            </>
+            sheet === 'working' ? undefined : sheet === 'measuring' ? (
+              // The same two places as in the question, so 取消 never turns into the button that deletes.
+              <>
+                <button type="button" className="quiet wide" onClick={cancel}>取消</button>
+                <button type="button" className="primary wide" disabled>{action}</button>
+              </>
+            ) : (
+              <span className="pair">
+                <button type="button" className="quiet wide" autoFocus onClick={cancel}>取消</button>
+                <button
+                  type="button"
+                  className="primary wide"
+                  onClick={() => {
+                    // A click that was already on its way when the question appeared is not an answer to it.
+                    if (Date.now() - asked.current < 400) return
+                    setAsking('no')
+                    start()
+                  }}
+                >
+                  {action}
+                </button>
+              </span>
+            )
           }
         >
-          <Rows
-            rows={chosen.map((i) => ({
-              name: CLEAN_META[i.id].title,
-              detail: i.id === 'leftovers' ? undefined : `${i.count} 个文件或文件夹`,
-              value: i.id === 'leftovers' ? `${i.count} 个` : sizeText(i.bytes),
-            }))}
-          />
-          {picked.includes('leftovers') && (
-            <div className="files">
-              <span>将移到废纸篓的启动项配置：</span>
-              {chosen.find((i) => i.id === 'leftovers')?.startup?.map((f) => (
-                <span key={f.file}>
-                  <strong>{f.name}</strong> {f.file}
-                </span>
-              ))}
-            </div>
+          {sheet === 'working' && <p className="mut">文件多时需要一两分钟，请不要退出。</p>}
+          {sheet === 'measuring' && <p className="mut">确认之前按现在的内容重新算。</p>}
+          {sheet === 'ask' && (
+            <>
+              <Rows
+                rows={chosen.map((i) => ({
+                  name: CLEAN_META[i.id].title,
+                  detail: i.id === 'leftovers' ? undefined : `${i.count} 个文件或文件夹`,
+                  value: i.id === 'leftovers' ? `${i.count} 个` : sizeText(i.bytes),
+                }))}
+              />
+              {picked.includes('leftovers') && (
+                <div className="files">
+                  <span>将移到废纸篓的启动项配置：</span>
+                  {chosen.find((i) => i.id === 'leftovers')?.startup?.map((f) => (
+                    <span key={f.file}>
+                      <strong>{f.name}</strong> {f.file}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p className="mut">
+                {!onlyMoves && '只删现在列出的这些，删除后不能恢复。'}
+                {chosen.some((i) => i.state === 'partial' || i.state === 'timeout') && '有些内容没读全，实际删掉的可能比这里写的多。'}
+                {picked.includes('simulators') && '模拟器里的应用数据会一起删除。'}
+                {picked.includes('leftovers') && '启动项配置移到废纸篓，清空废纸篓前可以自己放回。'}
+              </p>
+            </>
           )}
-          <p className="mut">
-            {!onlyMoves && '只删现在列出的这些，删除后不能恢复。'}
-            {chosen.some((i) => i.state === 'partial' || i.state === 'timeout') && '有些内容没读全，实际删掉的可能比这里写的多。'}
-            {picked.includes('simulators') && '模拟器里的应用数据会一起删除。'}
-            {picked.includes('leftovers') && '启动项配置移到废纸篓，清空废纸篓前可以自己放回。'}
-          </p>
-        </Sheet>
-      )}
-      {clean.step === 'working' && (
-        <Sheet title="正在清理…">
-          <p className="mut">文件多时需要一两分钟，请不要退出。</p>
         </Sheet>
       )}
     </>
