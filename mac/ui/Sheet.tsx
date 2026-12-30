@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import appIcon from './icon.png'
 
 /** The sheets that are up, the top one last, and what had the keyboard before the first of them. */
 const stack: HTMLElement[] = []
@@ -10,19 +11,25 @@ const rank = () => stack.forEach((panel, i) => (panel.parentElement!.inert = i <
 
 interface Props {
   title: string
+  /** What the question is about, under the title. */
+  note?: ReactNode
   children?: ReactNode
   actions?: ReactNode
   /** Escape closes the sheet when this is given. */
   onClose?: () => void
   /** A click outside closes it too. Not for questions about deleting. */
   backdropCloses?: boolean
+  /** Narrow, with everything centred: a short question, or what is going on. */
+  alert?: boolean
+  /** Something is being done; nothing to press. */
+  busy?: boolean
 }
 
 /**
  * A panel over the window. While it is up the rest of the window takes neither clicks nor keys,
  * and the keyboard goes back to where it was afterwards.
  */
-export function Sheet({ title, children, actions, onClose, backdropCloses }: Props) {
+export function Sheet({ title, note, children, actions, onClose, backdropCloses, alert, busy }: Props) {
   const panel = useRef<HTMLDivElement>(null)
   // Read while rendering: by the time effects run, autoFocus has already moved the keyboard.
   const [before] = useState(() => document.activeElement as HTMLElement | null)
@@ -71,29 +78,18 @@ export function Sheet({ title, children, actions, onClose, backdropCloses }: Pro
   }, [onClose])
 
   return createPortal(
-    <div className="dim" onClick={(e) => backdropCloses && e.target === e.currentTarget && onClose?.()}>
-      <div ref={panel} className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
-        <h2>{title}</h2>
-        {children}
-        {actions && <div className="actions">{actions}</div>}
+    <div className="veil" onClick={(e) => backdropCloses && e.target === e.currentTarget && onClose?.()}>
+      <div ref={panel} className={alert ? 'sheet alert' : 'sheet'} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+        {/* The app's own icon says whose question this is, as on any Mac. */}
+        {busy ? <i className="spin big" aria-hidden /> : <img src={appIcon} alt="" />}
+        <div className="what">
+          <h2>{title}</h2>
+          {note && <p>{note}</p>}
+          {children}
+          {actions && <div className="acts">{actions}</div>}
+        </div>
       </div>
     </div>,
     document.body,
-  )
-}
-
-export function Rows({ rows }: { rows: { name: string; detail?: string; value: string; bad?: boolean }[] }) {
-  return (
-    <div className="rows">
-      {rows.map((r, i) => (
-        <div key={i}>
-          <span>
-            <strong>{r.name}</strong>
-            {r.detail && <span className="mut">{r.detail}</span>}
-          </span>
-          <span className={r.bad ? 'bad' : 'mut num'}>{r.value}</span>
-        </div>
-      ))}
-    </div>
   )
 }

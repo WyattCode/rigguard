@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { onAccess } from './access'
-import type { Api, CategoryId, CleanId, CleanItem, Disk } from '../shared/types'
+import { authorize, onAccess } from './access'
+import type { Past, Spot } from '../shared/grant'
+import type { Api, CategoryId, CleanId, CleanItem, CleanOutcome, Disk } from '../shared/types'
 import { BackgroundPage, type Load } from './BackgroundPage'
-import { CleanPage, type Clean } from './CleanPage'
-import { Icon } from './Icon'
+import type { Clean, Cleaned } from './CleanPage'
+import { Nav, type PageId } from './Frame'
+import { leader, settle, tickable } from './layout'
 import { LogPage, type Log } from './LogPage'
 import { Sheet } from './Sheet'
 import { sizeText } from './format'
-import { spoken, SpacePage, type Scan } from './SpacePage'
+import { spoken, SpacePage, type Commands, type Scan } from './SpacePage'
 
 declare global {
   interface Window {
@@ -16,57 +18,108 @@ declare global {
   }
 }
 
-type Page = 'space' | 'background' | 'clean' | 'log'
+/** What is ticked the first time a list is shown: only what grows back by itself. Never the Trash, a simulator or a file that is moved. */
+const REGROWS: CleanId[] = ['devcache', 'browser', 'logs']
 
 // Electron puts its own words in front of what the main process said.
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export function App() {
-  const [page, setPage] = useState<Page>('space')
+  const [page, setPage] = useState<PageId>('space')
   const [disk, setDisk] = useState<Disk | null>(null)
   const [scan, setScan] = useState<Scan>({ step: 'idle' })
   const [load, setLoad] = useState<Load | null>(null)
-  const [queued, setQueued] = useState<string[]>([])
   const [clean, setClean] = useState<Clean | null>(null)
+  /** The clean that has just finished; it stays on the map until the disk is read again. */
+  const [cleaned, setCleaned] = useState<Cleaned | null>(null)
+  const [cleanError, setCleanError] = useState<string | null>(null)
+  /** The category with a column of its own. Remembered, so the tiles are where they were the last time. */
+  const [lead, setLead] = useState<CategoryId>(() => {
+    const kept = localStorage.getItem('lead')
+    return kept === 'apps' || kept === 'personal' || kept === 'cache' ? kept : 'dev'
+  })
   const [log, setLog] = useState<Log | null>(null)
-  const [settings, setSettings] = useState(false)
+  /** Full Disk Access. False only when macOS refused; undefined until looked. */
+  const [access, setAccess] = useState<boolean | null | undefined>(undefined)
+  /** "Not now" is remembered; the space page still says what is missing. */
+  const [skipped, setSkipped] = useState(() => localStorage.getItem('access-skipped') === 'yes')
+  useEffect(() => {
+    // An answer that never comes must not leave the window empty: then it is simply not known.
+    const check = () => void window.isweep.fullDiskAccess().then(setAccess, () => setAccess(null))
+    check()
+    window.addEventListener('focus', check)
+    const off = window.isweep.onAccessChanged(check)
+    return () => {
+      window.removeEventListener('focus', check)
+      off()
+    }
+  }, [])
+  // Having it again ends "not now": if it is ever lost, the reason is worth saying once more.
+  useEffect(() => {
+    if (access !== true) return
+    localStorage.removeItem('access-skipped')
+    setSkipped(false)
+  }, [access])
+  /** Why it is missing, as far as iSweep remembers; asked again each time it turns out to be missing. */
+  const [past, setPast] = useState<Past | undefined>(undefined)
+  useEffect(() => {
+    if (access === false) void window.isweep.accessPast().then(setPast, () => setPast('never'))
+  }, [access])
+  /** Where iSweep.app is running from. Undefined until asked. */
+  const [place, setPlace] = useState<Spot | undefined>(undefined)
+  useEffect(() => void window.isweep.place().then(setPlace, () => setPlace('applications')), [])
+  /** "Use it here" lasts for this run on a disk image, and is remembered anywhere else. */
+  const [stay, setStay] = useState(false)
+  const [settled, setSettled] = useState(() => localStorage.getItem('place-kept') === 'yes')
+  const move = place === 'image' ? !stay : place === 'elsewhere' && access !== true && !settled && !stay
+  const intro = !move && access === false && !skipped
   /** Read out by a screen reader: the numbers on screen change too often to be announced themselves. */
   const [said, setSaid] = useState('')
   const scanStep = useRef(scan.step)
   scanStep.current = scan.step
+  /** When the figure of the category being read was last drawn. */
+  const drawn = useRef(0)
 
   useEffect(() => {
     void window.isweep.disk().then(setDisk)
     const offProgress = window.isweep.onProgress((p) => {
       if (p.done && scanStep.current === 'running') setSaid(spoken(p))
+      // The figure of the category being read is drawn once a second: several times a second it is a blur.
+      // A category that starts (nothing read yet) or ends is drawn at once.
+      const now = Date.now()
+      if (!p.done && p.bytes > 0 && now - drawn.current < 1000) return
+      drawn.current = p.done ? 0 : now
       setScan((s) => {
         if (s.step !== 'running') return s
         return p.done ? { ...s, done: [...s.done, p], now: undefined } : { ...s, now: p }
       })
     })
-    const offMenu = window.isweep.onOpenSettingsMenu(() => setSettings(true))
-    return () => {
-      offProgress()
-      offMenu()
-    }
+    return offProgress
   }, [])
 
+  const reads = useRef(0)
+  const reading = useRef<Promise<void>>(Promise.resolve())
+  /** Resolves when the newest list is on screen: a read that was overtaken waits for the one that overtook it. */
   const reload = useCallback(() => {
-    setLoad({ step: 'loading' })
-    window.isweep.background().then(
-      (list) => setLoad({ step: 'done', list }),
-      (e) => setLoad({ step: 'failed', message: message(e) }),
+    const no = ++reads.current
+    // A list that is already up stays while it is read again: the page does not blink.
+    setLoad((l) => (l?.step === 'done' ? l : { step: 'loading' }))
+    reading.current = window.isweep.background().then(
+      (list) => (no === reads.current ? setLoad({ step: 'done', list }) : reading.current),
+      (e) => (no === reads.current ? setLoad({ step: 'failed', message: message(e) }) : reading.current),
     )
+    return reading.current
   }, [])
 
   /** What was ticked, kept across rescans. Null until something has been shown. */
   const picks = useRef<CleanId[] | null>(null)
   const cleanScans = useRef(0)
 
-  // Only crash reports and stale logs are ticked to begin with.
+  // The first list comes with what grows back by itself ticked; after that only what the person ticked.
+  // Nothing is deleted before the list has been confirmed.
   const show = useCallback((items: CleanItem[]) => {
-    const wanted = picks.current ?? ['logs']
-    const picked = items.filter((i) => wanted.includes(i.id) && i.count > 0).map((i) => i.id)
+    const wanted = picks.current ?? REGROWS
+    const picked = items.filter((i) => wanted.includes(i.id) && tickable(i)).map((i) => i.id)
     picks.current = picked
     setClean({ step: 'ready', items, picked, refreshing: false })
     return picked.length
@@ -84,7 +137,7 @@ export function App() {
     setClean((c) => (c?.step === 'ready' ? { ...c, refreshing: true } : { step: 'loading' }))
     window.isweep.cleanScan().then(
       (items) => no === cleanScans.current && show(items),
-      (e) => no === cleanScans.current && setClean({ step: 'failed', message: message(e) }),
+      (e) => no === cleanScans.current && setClean({ step: 'unlisted', message: message(e) }),
     )
   }, [show])
 
@@ -96,7 +149,7 @@ export function App() {
       if (no !== cleanScans.current) return false
       return show(items) > 0
     } catch (e) {
-      if (no === cleanScans.current) setClean({ step: 'failed', message: message(e) })
+      if (no === cleanScans.current) setClean({ step: 'unlisted', message: message(e) })
       // The error stays up; 重新查看 measures again.
       accessWaiting.current = false
       return false
@@ -121,185 +174,342 @@ export function App() {
     if (accessWaiting.current && cleanStep.current === 'ready') reloadClean()
   }, [reloadClean])
   const analyses = useRef(0)
+  const previous = useRef<Extract<Scan, { step: 'done' }> | null>(null)
+  const scanNow = useRef(scan)
+  scanNow.current = scan
   const analyze = useCallback(() => {
     const no = ++analyses.current
+    if (scanNow.current.step === 'done') previous.current = scanNow.current
+    // What the last clean did was said over the old numbers; these will be new.
+    setCleaned(null)
+    setCleanError(null)
+    drawn.current = 0
     setScan({ step: 'running', done: [], since: Date.now() })
     window.isweep.analyze().then(
       (result) => {
         if (no !== analyses.current) return
         // Stopped from somewhere else, by a clean for one.
         if (!result) return setScan({ step: 'idle' })
+        previous.current = null
         setScan({ step: 'done', result })
+        const biggest = leader(result.categories)
+        setLead(biggest)
+        localStorage.setItem('lead', biggest)
         setSaid(`分析完成，已使用 ${sizeText(result.total - result.free)}`)
-        // So each card can say how much of it can be cleaned. Not while the clean page is in use.
-        if (current.current !== 'clean') reloadClean()
+        // The result shows what can be cleaned right beside what it found.
+        reloadClean()
       },
-      (e) => no === analyses.current && setScan({ step: 'failed', message: message(e) }),
+      (e) => {
+        if (no !== analyses.current) return
+        const last = previous.current
+        if (!last) return setScan({ step: 'failed', message: message(e) })
+        setScan({ ...last, note: `重新分析没有完成：${message(e)}。下面是上一次的结果。` })
+        reloadClean()
+      },
     )
   }, [reloadClean])
 
   const cancelAnalysis = useCallback(() => {
     analyses.current++
     void window.isweep.cancelAnalysis()
-    setScan({ step: 'idle' })
+    setScan(previous.current ?? { step: 'idle' })
+    if (previous.current) reloadClean()
     setSaid('已取消分析')
-  }, [])
+  }, [reloadClean])
 
-  const reloadLog = useCallback(() => {
-    window.isweep.records().then(
-      (entries) => setLog({ step: 'done', entries }),
-      (e) => setLog({ step: 'failed', message: message(e) }),
-    )
-  }, [])
+  const reloadLog = useCallback(
+    () =>
+      window.isweep.records().then(
+        (entries) => setLog({ step: 'done', entries }),
+        (e) => setLog({ step: 'failed', message: message(e) }),
+      ),
+    [],
+  )
 
+  // Read at once, not when the page is opened: the first page says how many there are.
   useEffect(() => {
-    if (page === 'background' && !load) reload()
-  }, [page, load, reload])
+    if (!load) void reload()
+  }, [load, reload])
+  useEffect(() => void reloadLog(), [reloadLog])
 
-  // Files come and go, so the sizes are measured each time the page is opened.
+  // Files come and go, so what can be cleaned is measured again each time the page is returned to.
   useEffect(() => {
-    if (page === 'clean') reloadClean()
+    if (page === 'space' && scanStep.current === 'done') reloadClean()
   }, [page, reloadClean])
 
   // The record is read each time it is opened: other pages add to it.
   useEffect(() => {
-    if (page === 'log') reloadLog()
+    if (page === 'log') void reloadLog()
   }, [page, reloadLog])
 
-  const toggleClean = (id: CleanId) => {
-    if (clean?.step !== 'ready') return
-    const picked = clean.picked.includes(id) ? clean.picked.filter((p) => p !== id) : [...clean.picked, id]
-    picks.current = picked
-    setClean({ ...clean, picked })
-  }
+  // Both start from the list as it is now, not as it was drawn: a measurement may have come in since.
+  const toggleClean = (id: CleanId) =>
+    setClean((c) => {
+      if (c?.step !== 'ready') return c
+      const picked = c.picked.includes(id) ? c.picked.filter((p) => p !== id) : [...c.picked, id]
+      picks.current = picked
+      return { ...c, picked }
+    })
+
+  const pickAll = useCallback(
+    () =>
+      setClean((c) => {
+        // Not while the list is measured again: it still holds what was just cleaned.
+        if (c?.step !== 'ready' || c.refreshing) return c
+        const picked = c.items.filter(tickable).map((i) => i.id)
+        picks.current = picked
+        return { ...c, picked }
+      }),
+    [],
+  )
+
+  /** A clean is under way. A second press of the same button is not a second clean. */
+  const cleaning = useRef(false)
 
   const startClean = async () => {
-    if (clean?.step !== 'ready') return
+    if (clean?.step !== 'ready' || cleaning.current) return
+    cleaning.current = true
     // A measurement still under way must not put the list back over the clean.
     cleanScans.current++
-    setClean({ step: 'working', items: clean.items, picked: clean.picked })
+    const { items, picked } = clean
+    let done: CleanOutcome[] = []
+    setClean({ step: 'working', items, picked })
+    setCleaned(null)
+    setCleanError(null)
+    let free: number | undefined
+    let failed = false
     try {
       const before = await window.isweep.disk()
-      const { outcomes, recorded } = await window.isweep.clean(clean.picked)
+      const { outcomes, recorded } = await window.isweep.clean(picked)
       const after = await window.isweep.disk()
       setDisk(after)
-      picks.current = null
-      setClean({ step: 'done', outcomes, recorded, before, after })
+      free = after.free
+      done = outcomes
+      setCleaned({ outcomes, recorded, before, after })
+      setSaid(`清理完成，删掉了 ${sizeText(outcomes.reduce((n, o) => n + o.freed, 0))}`)
     } catch (e) {
-      setClean({ step: 'failed', message: message(e) })
+      failed = true
+      setCleanError(message(e))
     }
+    // Ticked for that clean, not for the next one, whether it went through or broke off half way.
+    picks.current = []
     // Even a failed clean may have changed something. An analysis still running is dropped, here and in the main
     // process: a clean that was refused before it began does not stop it there.
     analyses.current++
     void window.isweep.cancelAnalysis()
-    setScan({ step: 'idle' })
+    // The map stays, so more can be cleaned without reading the whole disk again. What was deleted is taken out of it;
+    // after a clean that broke off nobody knows how much that was, and the map says that it is from before.
+    setScan((s) => (s.step === 'done' ? { step: 'done', result: { ...settle(s.result, done), free: free ?? s.result.free }, note: failed ? '下面各类的大小是清理前读的。想看最新的，点“重新分析”。' : undefined } : { step: 'idle' }))
+    previous.current = null
     setLoad(null)
+    // What was listed stays in place while it is measured again, less what has just been deleted.
+    const left = items.map((i) => ({ ...i, bytes: Math.max(0, i.bytes - (done.find((o) => o.id === i.id)?.freed ?? 0)) }))
+    setClean({ step: 'ready', items: left, picked: [], refreshing: true })
+    cleaning.current = false
+    reloadClean()
+    void reloadLog()
   }
 
-  /** How much of each analysis card the clean page could remove; nothing while that is not known. */
-  const cleanable = (): Partial<Record<CategoryId, number>> => {
-    if (clean?.step !== 'ready') return {}
-    const sum = (ids: CleanId[]) => {
-      const found = clean.items.filter((i) => ids.includes(i.id) && i.state !== 'absent')
-      return found.some((i) => i.state === 'denied') ? undefined : found.reduce((n, i) => n + i.bytes, 0)
+  /** The last clean that deleted something; the page says so when there is nothing to clean. */
+  const lastClean = useMemo(() => {
+    let last: { at: number; freed: number } | undefined
+    for (const e of log?.step === 'done' ? log.entries : []) {
+      if (e.kind !== 'clean' || e.unfinished) continue
+      const freed = e.outcomes.reduce((n, o) => n + o.freed, 0)
+      if (freed > 0 && (!last || e.at > last.at)) last = { at: e.at, freed }
     }
-    return { dev: sum(['devcache', 'simulators']), cache: sum(['logs', 'browser']), trash: sum(['trash']) }
-  }
+    return last
+  }, [log])
 
-  const tabs = [
-    ['space', '空间'],
-    ['background', '后台项'],
-    ['clean', '清理'],
-    ['log', '记录'],
-  ] as const
-
-  return (
-    <div className="app">
-      <header>
-        <nav className="tabs" aria-label="主导航">
-          {tabs.map(([id, title]) => (
-            <button key={id} type="button" className="tab" aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
-              {title}
-            </button>
-          ))}
-        </nav>
-        <button type="button" className="gear" aria-label="设置" onClick={() => setSettings(true)}>
-          <Icon name="gear" />
-        </button>
-      </header>
-      <main>
-        {page === 'space' && (
-          <SpacePage disk={disk} scan={scan} cleanable={cleanable()} analyze={analyze} cancel={cancelAnalysis} openAccess={openAccess} openClean={() => setPage('clean')} />
-        )}
-        {page === 'background' && (
-          <BackgroundPage load={load ?? { step: 'loading' }} reload={reload} queued={queued} setQueued={setQueued} close={(ids) => window.isweep.close(ids)} openRecords={() => setPage('log')} openClean={() => setPage('clean')} />
-        )}
-        {page === 'clean' && (
-          <CleanPage clean={clean ?? { step: 'loading' }} toggle={toggleClean} recheck={recheckClean} start={() => void startClean()} reload={reloadClean} openRecords={() => setPage('log')} openAccess={openAccess} confirming={confirming} afterConfirm={afterConfirm} />
-        )}
-        {page === 'log' && (
-          <LogPage
-            log={log ?? { step: 'loading' }}
-            reload={reloadLog}
-            restore={async (id) => {
-              const change = await window.isweep.restore(id)
-              setLoad(null)
-              return change
-            }}
-          />
-        )}
-      </main>
-      {settings && <Settings close={closeSettings} />}
-      {/* Outside the app's own root: that goes deaf to screen readers whenever a sheet is up. */}
-      {createPortal(<div className="sr" role="status">{said}</div>, document.body)}
-    </div>
+  /** While a clean runs nothing else may start, not even a look at another page. */
+  const go = useCallback((to: PageId) => {
+    if (cleanStep.current !== 'working') setPage(to)
+  }, [])
+  /** What the page that is up does for the menu bar. */
+  const commands = useRef<Commands>({})
+  useEffect(
+    () =>
+      window.isweep.onMenu((command) => {
+        // Not under a question, and not during a clean.
+        if (document.getElementById('root')!.inert || cleanStep.current === 'working') return
+        if (command === 'space' || command === 'background' || command === 'log') return setPage(command)
+        if (command === 'analyze') {
+          setPage('space')
+          if (scanStep.current !== 'running') analyze()
+        } else if (current.current !== 'space') return
+        else if (command === 'cancel') scanStep.current === 'running' && cancelAnalysis()
+        // The page answers for the rest: only it knows whether what the command is about is on screen.
+        else commands.current[command]?.()
+      }),
+    [analyze, cancelAnalysis],
   )
 
-  function closeSettings() {
-    setSettings(false)
-  }
+  // Until macOS has said whether the disk can be read, nothing is drawn: the page would only flash before the question.
+  if (access === undefined || place === undefined || (access === false && past === undefined))
+    return (
+      <div className="frame">
+        <header className="tb" />
+      </div>
+    )
+
+  return (
+    <Nav.Provider value={{ page, go, locked: clean?.step === 'working' }}>
+      {page === 'space' && (
+        <SpacePage
+          noAccess={access === false}
+          disk={disk}
+          scan={scan}
+          clean={clean}
+          cleaned={cleaned}
+          cleanError={cleanError}
+          dismissError={() => setCleanError(null)}
+          lead={lead}
+          lastClean={lastClean}
+          analyze={analyze}
+          cancel={cancelAnalysis}
+          reset={() => setScan({ step: 'idle' })}
+          openAccess={openAccess}
+          toggle={toggleClean}
+          pickAll={pickAll}
+          recheck={recheckClean}
+          start={() => void startClean()}
+          reloadClean={reloadClean}
+          openRecords={() => setPage('log')}
+          confirming={confirming}
+          afterConfirm={afterConfirm}
+          commands={commands}
+        />
+      )}
+      {page === 'background' && (
+        <BackgroundPage
+          load={load ?? { step: 'loading' }}
+          reload={reload}
+          entries={log?.step === 'done' ? log.entries : []}
+          close={async (ids) => {
+            const changes = await window.isweep.close(ids)
+            // The switch that was turned off is turned on again from the entry just written.
+            await reloadLog()
+            return changes
+          }}
+          restore={async (id) => {
+            const change = await window.isweep.restore(id)
+            await reloadLog()
+            return change
+          }}
+          openRecords={() => setPage('log')}
+          openClean={() => {
+            setPage('space')
+            // Without a result there is nothing to tick yet: go and read the disk.
+            if (scan.step === 'idle' || scan.step === 'failed') analyze()
+          }}
+        />
+      )}
+      {page === 'log' && (
+        <LogPage
+          log={log ?? { step: 'loading' }}
+          reload={reloadLog}
+          restore={async (id) => {
+            const change = await window.isweep.restore(id)
+            setLoad(null)
+            return change
+          }}
+        />
+      )}
+      {/* Both are asked over the first page, not instead of it: what iSweep is can be seen behind the question. */}
+      {move && <Move image={place === 'image'} stay={keep} />}
+      {intro && <Ask past={past ?? 'never'} start={openAccess} skip={skip} />}
+      {/* Outside the app's own root: that goes deaf to screen readers whenever a sheet is up. */}
+      {createPortal(<div className="sr" role="status">{said}</div>, document.body)}
+    </Nav.Provider>
+  )
+
   function openAccess() {
-    void window.isweep.openAccessGuide()
+    void authorize()
+  }
+  function keep() {
+    if (place === 'elsewhere') {
+      localStorage.setItem('place-kept', 'yes')
+      setSettled(true)
+    }
+    setStay(true)
+  }
+  function skip() {
+    localStorage.setItem('access-skipped', 'yes')
+    setSkipped(true)
   }
 }
 
-function Settings({ close }: { close: () => void }) {
-  const [access, setAccess] = useState<boolean | null | undefined>(undefined)
-  useEffect(() => {
-    const check = () => void window.isweep.fullDiskAccess().then(setAccess)
-    check()
-    // The switch is flipped in System Settings; look again when the window comes back.
-    window.addEventListener('focus', check)
-    const off = window.isweep.onAccessChanged(check)
-    return () => {
-      window.removeEventListener('focus', check)
-      off()
-    }
-  }, [])
-  const text = access === undefined ? '正在检查…' : access === null ? '无法确认' : access ? '已授予' : '未授予'
+/** Asked once while the permission is missing: what it is for, and the way to it. "Not now" is remembered. */
+function Ask({ past, start, skip }: { past: Past; start: () => void; skip: () => void }) {
+  const first = past === 'never'
   return (
-    <Sheet title="设置" onClose={close} backdropCloses actions={<button type="button" className="primary wide" autoFocus onClick={close}>完成</button>}>
-      <div className="items">
-        <div className="item">
-          <div>
-            <strong>完全磁盘访问权限：{text}</strong>
-            <div className="mut">用来读取废纸篓等受保护的位置。不授予也能用其他功能。改动后需要退出并重新打开 iSweep。</div>
-          </div>
-          {access !== true && <button type="button" className="quiet" onClick={() => void window.isweep.openAccessGuide()}>去授权</button>}
-        </div>
-        <div className="item">
-          <div>
-            <strong>改动只在你确认后进行</strong>
-            <div className="mut">删掉的文件不能恢复；关掉的后台项可以在“记录”里恢复。iSweep 不联网。</div>
-          </div>
-        </div>
-        <div className="item">
-          <div>
-            <strong>iSweep {window.isweep.version}</strong>
-            <div className="mut">预览版，没有自动更新。</div>
-          </div>
-        </div>
-      </div>
+    <Sheet
+      title={first ? '读废纸篓需要你同意' : '更新后需要重新授权'}
+      note={
+        first
+          ? 'macOS 把废纸篓这类位置保护起来了。打开“完全磁盘访问权限”后，iSweep 才读得到它们有多大。iSweep 只读大小，不联网。'
+          : `${past === 'maybe' ? '如果以前给过权限：' : ''}macOS 把更新后的 iSweep 当成了另一个应用，以前给的权限不管用了。`
+      }
+      onClose={skip}
+      actions={
+        <>
+          <button type="button" className="gb plain" onClick={skip}>以后再说</button>
+          {/* It opens another app, so its name ends in an ellipsis. */}
+          <button type="button" className="gb pri" autoFocus onClick={start}>{first ? '打开系统设置…' : '清掉旧记录并继续…'}</button>
+        </>
+      }
+    >
+      {!first && (
+        <ol className="steps">
+          <li>iSweep 先清掉旧的那条记录，不需要密码</li>
+          <li>再到系统设置里把 iSweep 重新加进去</li>
+        </ol>
+      )}
     </Sheet>
+  )
+}
+
+/** Asked before anything else while iSweep runs from somewhere it should not stay. */
+function Move({ image, stay }: { image: boolean; stay: () => void }) {
+  const [moving, setMoving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  // A second press while the first is still copying would start a second copy.
+  const going = useRef(false)
+  const go = () => {
+    if (going.current) return
+    going.current = true
+    setMoving(true)
+    setFailed(false)
+    // When it works iSweep is quit and started from Applications, so only a failure comes back here.
+    void window.isweep
+      .moveToApplications()
+      .catch(() => false)
+      .then((ok) => {
+        going.current = false
+        setMoving(false)
+        setFailed(!ok)
+      })
+  }
+  return (
+    <Sheet
+      alert
+      title="先把 iSweep 移到“应用程序”"
+      note={
+        failed ? (
+          <span role="alert">没有移成。请自己把 iSweep 拖到“应用程序”里，再从那里打开。</span>
+        ) : image ? (
+          <>现在是从安装盘里直接打开的。<br />推出安装盘后就打不开了。</>
+        ) : (
+          <>它现在不在“应用程序”里。<br />放进去以后，授权时更容易找到它。</>
+        )
+      }
+      onClose={stay}
+      actions={
+        <>
+          <button type="button" className="gb plain" onClick={stay}>不移动</button>
+          <button type="button" className="gb pri" autoFocus aria-disabled={moving || undefined} onClick={go}>{moving ? '正在移动…' : '移过去'}</button>
+        </>
+      }
+    />
   )
 }

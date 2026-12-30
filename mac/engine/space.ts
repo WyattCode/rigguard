@@ -226,7 +226,7 @@ export function analyzeSpace(options: SpaceOptions): SpaceResult {
     const state = combine(states)
     categories.push({ id: spec.id, bytes: total, state, parts })
     walk.tick = undefined
-    onProgress?.({ id: spec.id, bytes: total, done: true, state })
+    onProgress?.({ id: spec.id, bytes: total, done: true, state, parts })
     onDone?.(spec.id)
   }
 

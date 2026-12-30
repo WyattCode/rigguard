@@ -129,6 +129,11 @@ function onOtherVolume(path: string): boolean {
 }
 
 const appNameIn = (path: string) => /\/([^/]+)\.app(\/|$)/.exec(path)?.[1]
+/** The outermost .app holding a path, if it is there. */
+const appHolding = (path: string | undefined) => {
+  const found = path?.startsWith('/') ? /^(.*?\.app)(\/|$)/.exec(path)?.[1] : undefined
+  return found && existsSync(found) ? found : undefined
+}
 const idFor = (file: string) => createHash('sha1').update(file).digest('hex').slice(0, 16)
 
 export function listBackground(options: AgentOptions): BackgroundList {
@@ -203,11 +208,13 @@ export function listBackground(options: AgentOptions): BackgroundList {
       note,
       label: item.label,
       file: item.file,
+      app: appHolding(item.program) ?? appHolding(item.file) ?? apps.find((a) => a.name === owner)?.path,
       program: runs?.startsWith(`${home}/`) ? `~${runs.slice(home.length)}` : runs,
       scope: item.scope,
       state: item.state,
       group,
       orphan,
+      keep,
       canClose: item.scope === 'user' && group !== 'keep' && !orphan && item.state !== 'disabled' && item.state !== 'unknown',
     })
   }
@@ -266,6 +273,7 @@ export function listBackground(options: AgentOptions): BackgroundList {
     const owner = [...owners].find((o) => o.length >= 4 && parts.includes(o.toLowerCase()))
     if (!owner) continue
     item.name = owner
+    item.app ??= apps.find((a) => a.name === owner)?.path
     if (item.note === '没有收录它的说明') item.note = `看标识像是 ${owner} 的组件，没有收录它的说明`
   }
 

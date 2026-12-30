@@ -1,10 +1,50 @@
-import { useEffect, useState } from 'react'
-import type { GuideInfo } from '../shared/types'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { GuideInfo, GuidePlace, GuideStep } from '../shared/types'
 import { Icon } from './Icon'
 
+/** The three parts a person goes through, and what macOS 27.3 asks for in each, one click or drag at a time. */
+const PARTS = ['找到并添加', '确认', '完成']
+/** A title is what to do, then the thing to do it to, which is the part set apart on the card. */
+interface Step { part: number; title: [string, string, string?]; hint?: string }
+const STEPS = (name: string): Step[] => [
+  { part: 0, title: ['点开', '完全磁盘访问权限'], hint: '在“隐私与安全性”这一页里' },
+  { part: 0, title: ['点一下', '加号 +'], hint: '在应用列表的下面' },
+  { part: 0, title: ['把 ', `${name} 图标`, '拖进去'], hint: '然后点“添加”' },
+  { part: 1, title: ['点', '绕过系统保护'], hint: '灰色的那个按钮' },
+  { part: 1, title: ['点', '打开完全磁盘访问'], hint: '在左下角，清单加载完才能点' },
+  { part: 1, title: ['输入', '电脑密码'], hint: `再点“修改设置”。密码交给系统，${name} 看不到` },
+  { part: 2, title: ['点', '现在退出'], hint: `${name} 会自己重新打开` },
+]
+const plain = (step: Step) => step.title.join('')
+// Steps 1 and 2 look the same from outside: both are the list with no dialog over it.
+const DIALOG_STEP = { picker: 3, bypass: 4, confirm: 5, password: 6, quit: 7 }
+const order = (step: GuideStep) => (step === 'list' ? 0 : DIALOG_STEP[step])
+
+/** Stands on the thing to click. */
+const Pointer = () => (
+  <svg className="g-cur" width="22" height="26" viewBox="0 0 26 30">
+    <path d="M3 2 L3 23 L9 18 L13 27 L17.5 25 L13.5 16.5 L21 16 Z" fill="#fff" stroke="#111" strokeWidth="1.8" strokeLinejoin="round" />
+  </svg>
+)
+/** The one thing in a picture that is to be clicked: the only part with words on it. */
+const Target = ({ kind, children }: { kind: string; children: ReactNode }) => (
+  <span className={`g-target ${kind}`}>
+    {children}
+    <Pointer />
+  </span>
+)
+/** Text that is beside the point, drawn as a bar. */
+const Line = ({ w }: { w: number }) => <i className="g-sk" style={{ width: w }} />
+const Row = ({ w }: { w: number }) => (
+  <div className="g-row">
+    <i className="g-sq" />
+    <Line w={w} />
+  </div>
+)
+
 /**
- * The small window that stays above System Settings while the user grants Full Disk Access.
- * It says why, lists the clicks in order, offers the app itself to drag, and notices when access arrives.
+ * The card that follows System Settings while the user grants Full Disk Access. It shows only what
+ * to do with what System Settings has on screen.
  */
 export function Guide() {
   const [info, setInfo] = useState<GuideInfo | null>(null)
@@ -17,6 +57,12 @@ export function Guide() {
     const timer = setTimeout(() => setHeld(false), 8000)
     return () => clearTimeout(timer)
   }, [held])
+
+  const [place, setPlace] = useState<GuidePlace>({ side: 'right', step: 'list' })
+  useEffect(() => {
+    const timer = setInterval(() => void window.isweep.guidePlace().then(setPlace), 250)
+    return () => clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     void window.isweep.guideInfo().then(setInfo)
@@ -34,80 +80,196 @@ export function Guide() {
     return () => clearInterval(timer)
   }, [])
 
+  const [shown, setShown] = useState<GuideStep>('list')
+  /** The person is past the row that opens the list. */
+  const [opened, setOpened] = useState(false)
+  useEffect(() => {
+    if (place.step !== 'list') setOpened(true)
+    if (place.step === shown) return
+    // Forward at once. Back only if it lasts: a dialog closing can uncover the one before it, or
+    // nothing at all, for a moment before the next one opens.
+    if (order(place.step) > order(shown)) return setShown(place.step)
+    const timer = setTimeout(() => setShown(place.step), 1500)
+    return () => clearTimeout(timer)
+  }, [place.step, shown])
+
+  // Nothing left to do on the card: put it away, which brings the main window back. Never while
+  // System Settings still has a dialog up: the main window would land on top of it. The wait is long
+  // enough for the "quit and reopen" alert to be noticed first.
+  const step = info?.plus ? shown : 'list'
+  useEffect(() => {
+    if (access !== true || step !== 'list') return
+    const timer = setTimeout(() => void window.isweep.closeAccessGuide(), 2500)
+    return () => clearTimeout(timer)
+  }, [access, step])
+
   if (!info) return null
   const name = info.name
-  const tile = (
-    <div
-      className="dragme"
-      draggable
-      onDragStart={(e) => {
-        e.preventDefault()
-        window.isweep.dragApp()
-      }}
-    >
-      {info.icon ? <img src={info.icon} alt="" draggable={false} /> : <span className="tile" aria-hidden>{name.slice(0, 1)}</span>}
-      <span>
-        <strong>{name}</strong>
-        <span className="mut">按住拖过去</span>
-      </span>
-      <button type="button" className="link" onClick={() => void window.isweep.revealApp()}>在访达中显示</button>
+  // Where System Settings is from wherever the card ended up: what is dragged goes that way.
+  const toward = place.side === 'right' ? 'left' : place.side === 'left' ? 'right' : 'up'
+  const done = access === true && step === 'list'
+  const steps = STEPS(name)
+  const current = step === 'list' ? (opened ? 2 : 1) : DIALOG_STEP[step]
+  const now: Step = info.plus ? steps[current - 1] : { part: 0, title: ['把 ', `${name} 图标`, '拖进列表'], hint: '然后打开它的开关' }
+  // The entry of an earlier build has to go first: the list does not take the same app twice. Said where
+  // the list is on screen, and as more than a footnote: without it nothing after this step works.
+  const stale = info.old && (!info.plus || current === 2)
+
+  const appIcon = info.icon ? <img src={info.icon} alt="" draggable={false} /> : <span className="appicon" aria-hidden>{name.slice(0, 1)}</span>
+  // The app itself, to drag into what takes it: the file window, or on older macOS the list.
+  const drag = (
+    <div className={`g-drag ${toward}`}>
+      <div
+        className="g-app"
+        role="img"
+        draggable
+        aria-label={`按住把 ${name} 拖过去`}
+        onDragStart={(e) => {
+          e.preventDefault()
+          window.isweep.dragApp()
+        }}
+      >
+        {appIcon}
+        <span>按住拖我</span>
+        <Pointer />
+      </div>
+      <svg className="g-path" width="54" height="30" viewBox="0 0 64 34" aria-hidden>
+        <path d="M4 26 C20 4, 42 4, 56 19" fill="none" strokeWidth="3.5" strokeLinecap="round" strokeDasharray="2 8" />
+        <path d="M48 20 L58 22 L59 11" fill="none" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <div className="g-drop" aria-hidden>
+        <Line w={48} />
+        <Line w={36} />
+        {info.plus && <b className="g-btn blue">添加</b>}
+      </div>
     </div>
   )
-
-  if (access === true)
-    return (
-      <div className="guidebox">
-        <div className="sr" role="status">已经可以读取了</div>
-        <div className="granted">
-          <span className="bigcheck" aria-hidden><Icon name="check" size={30} /></span>
-          <h1>已经可以读取了</h1>
-          <p className="mut">{name} 现在能读到废纸篓这类受保护的位置。回到主窗口重新查看或重新分析，数字会更完整。</p>
-        </div>
-        <div className="guidefoot">
-          <button type="button" className="primary wide" autoFocus onClick={() => void window.isweep.closeAccessGuide()}>完成</button>
-        </div>
+  // What System Settings has on screen for the step at hand.
+  const pictures = [
+    <div className="g-win" aria-hidden>
+      <Row w={90} />
+      {/* The link stops one page short, so the row to click is drawn as it looks there. */}
+      <Target kind="g-row on">
+        <span className="g-disk"><Icon name="drive" size={13} /></span>
+        完全磁盘访问权限
+      </Target>
+      <Row w={118} />
+    </div>,
+    // macOS 27.3 does not take an app dropped on the list, so there it is added with +.
+    <div className="g-win" aria-hidden>
+      <Row w={120} />
+      <Row w={84} />
+      <div className="g-tools">
+        <Target kind="g-key hit">+</Target>
+        <b className="g-key">−</b>
       </div>
-    )
+    </div>,
+    drag,
+    <div className="g-win g-dialog" aria-hidden>
+      {appIcon}
+      <Line w={140} />
+      <Line w={100} />
+      <div className="g-btns">
+        <Target kind="g-btn hit">绕过系统保护</Target>
+        <b className="g-btn ghost push" />
+        <b className="g-btn ghost blue" />
+      </div>
+    </div>,
+    <div className="g-win g-dialog" aria-hidden>
+      <Line w={140} />
+      <Line w={180} />
+      <Line w={160} />
+      <div className="g-btns">
+        <Target kind="g-btn hit">打开完全磁盘访问</Target>
+        <b className="g-btn ghost push" />
+      </div>
+    </div>,
+    <div className="g-win g-dialog" aria-hidden>
+      <Line w={120} />
+      <span className="g-field">••••••••</span>
+      <Target kind="g-btn blue hit wide">修改设置</Target>
+    </div>,
+    <div className="g-win g-dialog" aria-hidden>
+      <Line w={140} />
+      <Line w={100} />
+      <div className="g-btns middle">
+        <b className="g-btn ghost long" />
+        <Target kind="g-btn blue hit">现在退出</Target>
+      </div>
+    </div>,
+  ]
+  const spoken = (info.plus ? `第 ${current} 步，共 ${steps.length} 步：${plain(now)}` : plain(now)) + (stale ? `。列表里已有 ${name} 的话，先选中它点减号` : '')
 
   return (
-    <div className="guidebox">
-      {/* The same place as the announcement in the other view, so a screen reader hears it change. */}
-      <div className="sr" role="status" />
-      <h1>让 {name} 读取受保护的位置</h1>
-      <p className="mut">
-        废纸篓这类位置受 macOS 保护，需要“完全磁盘访问权限”才能读到。{name} 只读取大小，删除前都会先问你。不授予也能用其他功能。
-      </p>
-      <div className="probe">
-        <i className="spin" aria-hidden />
-        <span>{access === false ? '废纸篓：现在读不到。授权后这里会自动变化。' : access === null ? '没能确认废纸篓能不能读到，会继续检查。' : '正在检查能不能读到废纸篓…'}</span>
-      </div>
-      <ol className="guide">
-        <li>
-          <strong>打开系统设置</strong>
-          {info.plus ? <span className="mut">在“隐私与安全”里点“完全磁盘访问权限”。</span> : <span className="mut">会直接打开“完全磁盘访问权限”列表。</span>}
-          <button type="button" className="primary small" onClick={() => void window.isweep.openAccessSettings()}>打开系统设置</button>
-        </li>
-        <li>
-          <strong>{info.plus ? `点“+”，选 ${name}` : `把 ${name} 加进列表`}</strong>
-          <span className="mut">
-            {info.plus ? `在弹出的选择窗口里找到 ${name}；也可以把下面这个图标直接拖进那个窗口。` : `把下面这个图标拖进列表；或者点“+”选 ${name}，再打开它旁边的开关。`}
-          </span>
-          {tile}
-        </li>
-        <li>
-          <strong>按系统的提示确认</strong>
-          <span className="mut">
-            {info.plus ? '依次选“绕过系统保护”和“打开完全磁盘访问”，再输入密码。这是 macOS 自己的确认，文字比较吓人，属于正常步骤。' : '需要时输入密码。'}
-          </span>
-        </li>
-        <li>
-          <strong>重新打开 {name}</strong>
-          <span className="mut">系统提示“现在退出”时照做，再打开 {name}。授权后上面仍显示读不到的话，点这个按钮。</span>
-          <button type="button" className="quiet" onClick={() => void window.isweep.relaunch().then((done) => setHeld(!done))}>重新打开 {name}</button>
-          {held && <span role="alert">{name} 正在清理或改动后台项，没有重新打开。等它做完再点。</span>}
-        </li>
-      </ol>
-      <p className="mut fine">这个版本还没有开发者签名，每次更新 {name} 后需要重新授权一次。</p>
+    <div className="card-guide">
+      {/* The same element in every view, so a screen reader hears it change. */}
+      <div className="sr" role="status">{done ? '已经可以读取了' : spoken}</div>
+      {done ? (
+        <div className="g-granted">
+          <span className="g-check" aria-hidden><Icon name="check" size={28} /></span>
+          <strong>已经可以读取了</strong>
+        </div>
+      ) : (
+        <>
+          <header className="g-top">
+            {/* The ring of the app, small: one part for each of the three parts, filled up to where the person is. */}
+            <svg className="g-ring" viewBox="0 0 24 24" aria-hidden>
+              <g transform="rotate(-90 12 12)" fill="none" strokeWidth="4">
+                {PARTS.map((part, i) => (
+                  <circle key={part} cx="12" cy="12" r="9" pathLength={360} strokeDasharray="100 360" strokeDashoffset={-(i * 120 + 10)} stroke={info.plus && i <= now.part ? 'var(--acc)' : 'var(--track)'} strokeOpacity={i < now.part ? 0.45 : 1} />
+                ))}
+              </g>
+            </svg>
+            <span className="g-where">
+              {info.plus ? (
+                <>
+                  <b>{PARTS[now.part]}</b> · 第 {current} 步，共 {steps.length} 步
+                </>
+              ) : (
+                <b>授权</b>
+              )}
+            </span>
+            <button type="button" className="g-close" aria-label="关闭引导" onClick={() => void window.isweep.closeAccessGuide()}>
+              <Icon name="close" size={12} w={2.2} />
+            </button>
+          </header>
+          <div className="g-hero" key={info.plus ? current : 0}>{info.plus ? pictures[current - 1] : drag}</div>
+          <h1 className="g-title">
+            {now.title[0]}
+            <em>{now.title[1]}</em>
+            {now.title[2]}
+          </h1>
+          {stale ? (
+            <p className="g-note">
+              <b>列表里已有 {name}？</b>那是旧版本的，开着也不管用。先选中它点“−”{info.plus ? '，再点“+”。' : '，再拖进去。'}
+            </p>
+          ) : (
+            <p className="g-hint">{info.old && current === 1 ? `${now.hint}。更新后要重新授权一次` : now.hint}</p>
+          )}
+          <div className="g-act">
+            {info.plus && current === 1 ? (
+              <button type="button" className="g-go" onClick={() => setOpened(true)}>点好了，继续</button>
+            ) : (
+              // Nothing to press here: the card moves on by itself when System Settings does.
+              <span className="g-wait">
+                <i className="spin" aria-hidden />
+                做完这一步，这里会自己往下走
+              </span>
+            )}
+          </div>
+          <footer className="g-links">
+            {held ? (
+              <span role="alert" className="bad">{name} 正在清理或改动后台项，等它做完再点。</span>
+            ) : (
+              <>
+                {info.plus && current === 2 && <button type="button" onClick={() => setOpened(false)}>上一步</button>}
+                <button type="button" onClick={() => void window.isweep.openAccessSettings()}>打开系统设置</button>
+                <button type="button" onClick={() => void window.isweep.relaunch().then((ok) => setHeld(!ok))}>重新打开 {name}</button>
+              </>
+            )}
+          </footer>
+        </>
+      )}
     </div>
   )
 }

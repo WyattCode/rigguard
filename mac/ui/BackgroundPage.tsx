@@ -1,248 +1,309 @@
-import { useState } from 'react'
-import type { BackgroundItem, BackgroundList, Change, Group } from '../shared/types'
-import { groupItems, rowNote, rowStatus, STATE, type AppGroup } from './group'
-import { Rows, Sheet } from './Sheet'
+import { useEffect, useRef, useState } from 'react'
+import type { BackgroundItem, BackgroundList, Change, Entry, Group as Kind } from '../shared/types'
+import { handOver, once } from './focus'
+import { Frame } from './Frame'
+import { groupItems, rowLine, rowNote, rowStatus, STATE, type AppGroup } from './group'
+import { Icon } from './Icon'
+import { Call, State } from './Rows'
+import { Sheet } from './Sheet'
 
 export type Load = { step: 'loading' } | { step: 'done'; list: BackgroundList } | { step: 'failed'; message: string }
 
 interface Props {
   load: Load
-  reload: () => void
-  /** Ids waiting to be closed. */
-  queued: string[]
-  setQueued: (ids: string[]) => void
+  /** Resolves when the new list is on screen. */
+  reload: () => Promise<void>
   close: (ids: string[]) => Promise<Change[]>
+  /** What iSweep has closed before: a switch that is off is turned on again from its entry. */
+  entries: Entry[]
+  restore: (entryId: string) => Promise<Change>
   openRecords: () => void
   openClean: () => void
 }
 
-export function BackgroundPage({ load, reload, queued, setQueued, close, openRecords, openClean }: Props) {
-  const [stage, setStage] = useState<{ step: 'ask' } | { step: 'working' } | { step: 'result'; changes: Change[]; error?: string } | null>(null)
-  if (load.step === 'loading') return <div className="empty" role="status">正在读取后台项…</div>
+/** What the last change came to. It is said above the list, not in a sheet to dismiss. */
+interface Outcome {
+  did: 'close' | 'restore'
+  changes: Change[]
+  error?: string
+}
+
+// What most needs a look comes first.
+const RANK: Record<Kind, number> = { look: 0, closable: 1, keep: 2 }
+
+/** The ring of the page, small: one part for each program, in colour while it is on. */
+function Share({ on, of }: { on: number; of: number }) {
+  const turn = of > 0 ? 360 / of : 360
+  const gap = of > 1 && of <= 24 ? Math.min(10, turn * 0.3) : 0
+  const parts = of > 24 ? [on, of - on].map((n, i) => ({ start: i ? (on / of) * 360 : 0, length: (n / of) * 360, lit: !i })) : Array.from({ length: of }, (_, i) => ({ start: i * turn + gap / 2, length: turn - gap, lit: i < on }))
+  return (
+    <svg className="share" viewBox="0 0 48 48" aria-hidden>
+      <circle cx="24" cy="24" r="19" fill="none" stroke="var(--track)" strokeWidth="6" />
+      <g transform="rotate(-90 24 24)">
+        {parts.map((p, i) => p.lit && p.length > 0 && <circle key={i} cx="24" cy="24" r="19" fill="none" stroke="var(--acc)" strokeWidth="6" pathLength={360} strokeDasharray={`${p.length.toFixed(1)} 360`} strokeDashoffset={(-p.start).toFixed(1)} />)}
+      </g>
+    </svg>
+  )
+}
+
+/** 后台项: what starts by itself and runs in the background, one line per program. A switch acts at once and can be undone. */
+export function BackgroundPage({ load, reload, close, entries, restore, openRecords, openClean }: Props) {
+  /** Unrecognised items waiting for a yes: closing one of these deserves a second look. */
+  const [asking, setAsking] = useState<BackgroundItem[] | null>(null)
+  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  /** The ids being changed right now; their switches wait. */
+  const [busy, setBusy] = useState<string[]>([])
+  /** A change is being made. A second press is not a second change, and not a second record. */
+  const applying = useRef(false)
+
+  if (load.step === 'loading')
+    return (
+      <Frame title="后台项" single>
+        <div className="scol" role="status" aria-label="正在读取后台项" aria-busy>
+          <div className="shead">
+            <Share on={0} of={1} />
+            <div className="head">
+              <h2>正在读取…</h2>
+            </div>
+          </div>
+          <div className="list">
+            {[120, 90, 140, 100, 110].map((width) => (
+              <div key={width} className="row">
+                <span className="tile" />
+                <span className="tx"><i className="skel" style={{ width }} /></span>
+                <span />
+                <span className="chev" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </Frame>
+    )
   if (load.step === 'failed')
     return (
-      <div className="empty" role="alert">
-        <strong>没有读到后台项</strong>
-        <span className="mut">这不代表没有。{load.message}</span>
-        <button type="button" className="quiet" onClick={reload}>重试</button>
-      </div>
+      <Frame title="后台项" single tools={<button type="button" className="gb pri" onClick={reload}>重试</button>}>
+        <div className="scol">
+          <State icon="warn" role="alert" title="没有读到后台项" line={<>这不代表没有。{load.message}</>} />
+        </div>
+      </Frame>
     )
 
   const { items, unreadable } = load.list
-  const rows = groupItems(items)
-  const section = (g: Group) => rows.filter((r) => r.group === g)
-  const waiting = items.filter((i) => i.canClose && queued.includes(i.id))
-  // Items iSweep has no description for: closing one of these deserves a second look.
-  const unknown = waiting.filter((i) => i.group === 'look')
-  const running = items.filter((i) => i.state === 'running').length
-  /** Turns every closable part of one program off, or back on. */
-  const flip = (ids: string[]) => setQueued(ids.every((id) => queued.includes(id)) ? queued.filter((q) => !ids.includes(q)) : [...new Set([...queued, ...ids])])
+  const rows = groupItems(items).sort((a, b) => RANK[a.group] - RANK[b.group])
+  const on = rows.filter((r) => r.items.some((i) => i.state !== 'disabled')).length
+  /** The entry an item was closed with, while it can still be put back. */
+  const entryOf = (item: BackgroundItem) => (item.state === 'disabled' ? entries.find((e) => e.kind === 'close' && e.file === item.file && (e.status === 'closed' || e.status === 'pending')) : undefined)
 
-  const apply = async () => {
-    setStage({ step: 'working' })
+  const run = async (did: Outcome['did'], ids: string[], work: () => Promise<Change[]>) => {
+    if (applying.current) return
+    applying.current = true
+    setBusy((b) => [...b, ...ids])
+    setOutcome(null)
     try {
-      setStage({ step: 'result', changes: await close(waiting.map((i) => i.id)) })
+      setOutcome({ did, changes: await work() })
     } catch (e) {
-      setStage({ step: 'result', changes: [], error: e instanceof Error ? e.message : String(e) })
+      setOutcome({ did, changes: [], error: e instanceof Error ? e.message : String(e) })
     }
-    setQueued([])
+    applying.current = false
+    // Another program can be switched already. These wait for the new list: until then their switches
+    // show what was, and a press would be taken for the opposite of what is meant.
+    await reload()
+    setBusy((b) => b.filter((id) => !ids.includes(id)))
   }
-  const finish = () => {
-    setStage(null)
-    reload()
+  const shut = (list: BackgroundItem[]) => void run('close', list.map((i) => i.id), () => close(list.map((i) => i.id)))
+  /** Turns parts of one program off, or back on. Off happens at once unless iSweep does not know what it is closing. */
+  const flip = (list: BackgroundItem[], off: boolean) => {
+    if (!off) {
+      const back = list.map((i) => ({ item: i, entry: entryOf(i) })).filter((b) => b.entry)
+      return void run('restore', back.map((b) => b.item.id), async () => {
+        const changes: Change[] = []
+        for (const b of back) changes.push(await restore(b.entry!.id))
+        return changes
+      })
+    }
+    const closable = list.filter((i) => i.canClose)
+    if (closable.some((i) => i.group === 'look')) setAsking(closable)
+    else shut(closable)
   }
-  /** Parts of the same program that this change leaves alone, by program name. */
-  const untouched = [...new Set(waiting.map((i) => i.name))]
-    .map((name) => ({ name, parts: items.filter((i) => i.name === name && !waiting.includes(i) && i.state !== 'disabled') }))
-    .filter((p) => p.parts.length > 0)
-  const shared = { queued, flip, openClean, all: items }
+
+  const ok = outcome?.changes.filter((c) => c.ok) ?? []
+  const refused = outcome?.changes.filter((c) => !c.ok) ?? []
+  const names = (list: { name: string }[]) => [...new Set(list.map((c) => c.name))].join('、')
+  const know = <button type="button" className="gb plain sm" onClick={(e) => (handOver(e.currentTarget), setOutcome(null))}>知道了</button>
+  const shared = { busy, flip, entryOf, openClean }
+
   return (
-    <>
-      <div className="head">
-        <div>
-          <h1>{items.length} 个后台项{running > 0 && `，${running} 个正在运行`}</h1>
-          <div className="mut lead">开关关掉后，它会停止，也不再自动启动；在“记录”里能恢复。</div>
-        </div>
-        <button type="button" className="quiet" onClick={reload}>重新读取</button>
+    <Frame title="后台项" single tools={<button type="button" className="gb" data-first onClick={() => { setOutcome(null); void reload() }}>重新读取</button>}>
+      <div className="scol">
+        {items.length === 0 ? (
+          <State icon="check" title="没有发现第三方后台项" line="现在没有别的软件在后台自动启动。" />
+        ) : (
+          <>
+            <div className="shead">
+              <Share on={on} of={rows.length} />
+              <div className="head">
+                <h2>{rows.length} 个软件有后台项，开着 {on} 个</h2>
+                <p>关掉后不再随开机启动，软件照常能用，随时可以再打开。</p>
+              </div>
+            </div>
+            {outcome?.error && (
+              <Call tone="bad" role="alert" action={know}>
+                <b>没有完成。</b>
+                {outcome.error}
+              </Call>
+            )}
+            {refused.length > 0 && (
+              <Call tone="bad" role="alert" action={know}>
+                <b>
+                  {names(refused) || '这一项'} {ok.length > 0 && `有 ${refused.length} 个组件`}没有{outcome!.did === 'close' ? '关掉' : '恢复'}：
+                </b>
+                {[...new Set(refused.map((c) => c.message))].join('；')}。
+                {ok.length > 0 && `另外 ${ok.length} 个已经${outcome!.did === 'close' ? '关闭' : '恢复'}。`}
+              </Call>
+            )}
+            {outcome && !outcome.error && refused.length === 0 && ok.length > 0 && (
+              <Call tone="ok" role="status" action={<button type="button" className="gb plain sm" onClick={openRecords}>查看记录</button>}>
+                <b>{outcome.did === 'close' ? '已关闭' : '已恢复'} {names(ok)}。</b>
+                {outcome.did === 'close' ? '不再自动启动，随时可以再打开。' : '它回到了关闭前的状态。'}
+              </Call>
+            )}
+            {unreadable.length > 0 && (
+              <Call role="alert">
+                <b>有 {unreadable.length} 个位置没读到，列表可能不全：</b>
+                <span className="paths">{unreadable.join('、')}</span>
+              </Call>
+            )}
+            <div className="list">
+              {rows.map((row) => (
+                <AppRow key={row.key} row={row} {...shared} />
+              ))}
+            </div>
+          </>
+        )}
       </div>
-      {unreadable.length > 0 && (
-        <div className="notice" role="alert">
-          <div>
-            <strong>有 {unreadable.length} 个位置没读到，列表可能不全</strong>
-            <div className="mut" style={{ userSelect: 'text', overflowWrap: 'anywhere' }}>{unreadable.join('、')}</div>
-          </div>
-        </div>
-      )}
-      {items.length === 0 ? (
-        <div className="empty">没有发现第三方后台项</div>
-      ) : (
-        <div className="columns">
-          <div className="wide">
-            <Section title="可以关闭" hint="你自己账户下、认得出来源的" rows={section('closable')} {...shared} />
-            <Section title="需要你看一眼" hint="认不出的，或程序已经不在的" rows={section('look')} {...shared} />
-          </div>
-          <div className="side">
-            <Section title="保持原样" hint="不建议关，或要用管理员权限、在系统设置里改" rows={section('keep')} {...shared} />
-          </div>
-        </div>
-      )}
-      {waiting.length > 0 && (
-        <div className="pending">
-          <div>
-            <strong>将关闭 {waiting.length} 项</strong>
-            <span>{[...new Set(waiting.map((i) => i.name))].join('、')}</span>
-          </div>
-          <button type="button" className="quiet" onClick={() => setQueued([])}>清除</button>
-          <button type="button" className="primary small" onClick={() => setStage({ step: 'ask' })}>应用更改</button>
-        </div>
-      )}
-      {stage?.step === 'ask' && (
+      {asking && (
         <Sheet
-          title={`关闭这 ${waiting.length} 项？`}
-          onClose={() => setStage(null)}
+          alert
+          title={`关闭 ${names(asking)} 的后台项？`}
+          note="iSweep 认不出它的来源。如果是你自己或公司装的工具，关掉后它会停止工作。随时可以在这里再打开。"
+          onClose={() => setAsking(null)}
           actions={
             <>
-              <button type="button" className="quiet wide" autoFocus onClick={() => setStage(null)}>取消</button>
-              <button type="button" className="primary wide" onClick={() => void apply()}>关闭</button>
+              <button type="button" className="gb plain" autoFocus onClick={() => setAsking(null)}>取消</button>
+              <button type="button" className="gb pri" onClick={() => { shut(asking); setAsking(null) }}>关闭</button>
             </>
           }
-        >
-          <Rows rows={waiting.map((i) => ({ name: i.name, detail: i.name === i.label ? i.what : `${i.what} · ${i.label}`, value: STATE[i.state] }))} />
-          {untouched.map((p) => (
-            <p key={p.name} className="mut">
-              {p.name} 还有 {p.parts.length} 个组件不在这次关闭的范围里{p.parts.some((i) => i.state === 'running') ? '，它们会继续运行' : ''}。
-            </p>
-          ))}
-          {unknown.length > 0 && (
-            <p className="bad" role="alert">
-              iSweep 认不出其中 {unknown.length} 项：{unknown.map((i) => i.name).join('、')}。如果是你自己或公司装的工具，关掉后它会停止工作。
-            </p>
-          )}
-          <p className="mut">{waiting.length > 1 ? '它们' : '它'}会停止运行，也不再自动启动。先记下原来的状态，之后可以在“记录”里恢复。</p>
-        </Sheet>
+        />
       )}
-      {stage?.step === 'working' && <Sheet title="正在处理…"><p className="mut">记下原来的状态、关闭、再读一次核对。</p></Sheet>}
-      {stage?.step === 'result' && (
-        <Sheet
-          title={stage.error ? '没有完成' : `${stage.changes.filter((c) => c.ok).length} 项已关闭${stage.changes.some((c) => !c.ok) ? `，${stage.changes.filter((c) => !c.ok).length} 项没有` : ''}`}
-          onClose={finish}
-          actions={
-            <>
-              <button type="button" className="quiet wide" onClick={() => { finish(); openRecords() }}>查看记录</button>
-              <button type="button" className="primary wide" autoFocus onClick={finish}>完成</button>
-            </>
-          }
-        >
-          {stage.error ? <p className="bad">{stage.error}</p> : <Rows rows={stage.changes.map((c) => ({ name: c.name, detail: [c.label !== c.name && c.label, c.message].filter(Boolean).join(' · '), value: c.ok ? '已关闭' : '没有关闭', bad: !c.ok }))} />}
-        </Sheet>
-      )}
-    </>
+    </Frame>
   )
 }
 
 interface Shared {
-  queued: string[]
-  flip: (ids: string[]) => void
+  busy: string[]
+  flip: (items: BackgroundItem[], off: boolean) => void
+  entryOf: (item: BackgroundItem) => Entry | undefined
   openClean: () => void
-  /** Every item on the page, to tell a row about its program's parts in other sections. */
-  all: BackgroundItem[]
-}
-
-function Section({ title, hint, rows, ...shared }: { title: string; hint: string; rows: AppGroup[] } & Shared) {
-  return (
-    <>
-      <div className="section">
-        <strong>{title}</strong>
-        <span className="mut">{rows.reduce((n, r) => n + r.items.length, 0)}　{hint}</span>
-      </div>
-      {rows.length === 0 ? <div className="row mut">没有这一类</div> : rows.map((row) => <Row key={row.key} row={row} {...shared} />)}
-    </>
-  )
 }
 
 const openLoginItems = () => void window.isweep.openSettings('loginItems')
 
-/** One program: its parts are listed under 详情. */
-function Row({ row, queued, flip, openClean, all }: { row: AppGroup } & Shared) {
+/** The program's own icon; its first letter until that arrives, or when there is none. */
+function AppIcon({ row }: { row: AppGroup }) {
+  const id = row.items.find((i) => i.app)?.id
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    if (id) void window.isweep.icon(id).then(setSrc)
+  }, [id])
+  if (src) return <img className="app" src={src} alt="" />
+  return <span className="app" aria-hidden>{row.name.replace(/^(com|org|io|net|ai|local|so)\./, '').slice(0, 1).toUpperCase()}</span>
+}
+
+/** A technical detail of one part. The mark keeps the leading slash at the start, though the line is cut from the left. */
+const Fact = ({ name, text }: { name: string; text: string }) => (
+  <small className="fact" title={text}>
+    <span>{name}</span>
+    <span className="path">{'\u200e' + text}</span>
+  </small>
+)
+
+/** One program on one line; its parts are under the line, on request. */
+function AppRow({ row, busy, flip, entryOf, openClean }: { row: AppGroup } & Shared) {
   const [open, setOpen] = useState(false)
   const { items } = row
-  const [first] = items
-  const many = items.length > 1
-  const closable = items.filter((i) => i.canClose).map((i) => i.id)
-  const closing = closable.length > 0 && closable.every((id) => queued.includes(id))
+  const closable = items.filter((i) => i.canClose)
+  const back = items.filter((i) => entryOf(i))
   const embedded = items.every((i) => i.scope === 'embedded')
   const orphan = items.some((i) => i.orphan)
   // Only start-up files in the user's own folder can be moved from the clean page.
   const movable = items.some((i) => i.orphan && i.scope === 'user')
-  const elsewhere = all.filter((i) => i.name === row.name && !items.includes(i)).length
-  const what = many ? `${items.length} 个组件` : first.what
   let note = rowNote(items)
-  // The note says what the program is; when iSweep does not know, show what it actually runs.
-  if (row.group === 'look' && !orphan && !many && first.program) note += `。它运行的是 ${first.program}`
-  if (orphan && !movable) note += '。它在系统文件夹里，iSweep 不动它；可以在“详情”里找到文件，自己移走'
-  if (closable.length > 0 && elsewhere > 0) note += `。这个开关管不到它的另外 ${elsewhere} 个组件`
-  const status = rowStatus(items, queued)
+  if (orphan && !movable) note += '。它在系统文件夹里，iSweep 不动它；可以按下面的位置找到文件，自己移走'
+  const waiting = items.some((i) => busy.includes(i.id))
+  const has = closable.length > 0 || back.length > 0
+  const isOn = closable.length > 0
   return (
-    <div className="row">
-      <div className="line">
-        <span className="tile" aria-hidden>{row.name.replace(/^(com|org|io|net|ai|local|so)\./, '').slice(0, 1).toUpperCase()}</span>
-        <div className="who">
-          <div className="title" title={`${row.name} ${what}`}>
-            {row.name} <span className="mut">{what}</span>
-          </div>
-          <div className="mut note" title={note}>{note}</div>
-        </div>
-        {movable ? (
-          <button type="button" className="quiet" onClick={openClean}>去清理页移走</button>
-        ) : embedded ? (
-          <button type="button" className="quiet" onClick={openLoginItems}>系统设置</button>
-        ) : (
-          <span className={status.running ? 'status on' : 'status'}>
-            <i aria-hidden />
-            {status.text}
+    <>
+      <div className="row bg">
+        <button type="button" className="open" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <AppIcon row={row} />
+          <span className="tx">
+            <b>{row.name}</b>
+            {/* The tag at the end already says its source is unknown; the line says what it does. */}
+            <small>{row.group === 'look' && !orphan ? (items.length > 1 ? `${items.length} 个组件` : items[0].what) : rowLine(row)}</small>
           </span>
-        )}
-        {closable.length > 0 && (
-          <button type="button" role="switch" aria-checked={!closing} aria-label={`允许 ${row.name} 在后台运行`} className="switch" onClick={() => flip(closable)}>
-            <i />
-          </button>
-        )}
-        <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收起' : '详情'}</button>
+        </button>
+        <span className="end">
+          {row.group === 'keep' && items.some((i) => i.keep) && <span className="tag">建议留着</span>}
+          {row.group === 'look' && <span className="tag">认不出来源</span>}
+          {movable ? (
+            <button type="button" className="gb plain sm" onClick={openClean}>去清理</button>
+          ) : embedded ? (
+            <button type="button" className="gb plain sm" onClick={openLoginItems}>系统设置…</button>
+          ) : has ? (
+            <button type="button" role="switch" aria-checked={isOn} aria-busy={waiting || undefined} aria-label={`允许 ${row.name} 在后台运行`} className="sw" onKeyDown={once} onClick={() => !waiting && flip(isOn ? closable : back, isOn)} />
+          ) : (
+            <span className="sz mut">{rowStatus(items, []).text}</span>
+          )}
+        </span>
+        {/* For the mouse only: the program itself is the button. */}
+        <span className="chev" aria-hidden onClick={() => setOpen(!open)}>
+          <Icon name={open ? 'down' : 'chevron'} size={12} w={2.2} />
+        </span>
       </div>
       {open && (
-        <div className="detail">
-          {items.map((item) => (
-            <Part key={item.id} item={item} many={many} off={queued.includes(item.id)} flip={flip} />
-          ))}
-        </div>
+        <>
+          <div className="row sub note">
+            <span />
+            {/* With a switch at the end of the line, this is where it says whether the program is running. */}
+            <span className="tx"><small>{[(has || movable || embedded) && rowStatus(items, []).text, note.replace(/^它/, '') !== rowLine(row) && note].filter(Boolean).join(' · ') || rowStatus(items, []).text}</small></span>
+          </div>
+          {items.map((item) => {
+            const can = item.canClose || !!entryOf(item)
+            return (
+              <div key={item.id} className="row sub">
+                <span />
+                <span className="tx">
+                  <b>{item.what}</b>
+                  <Fact name="标识" text={item.label} />
+                  {item.program && <Fact name="运行" text={item.program} />}
+                  <Fact name="位置" text={item.file} />
+                </span>
+                <span className="end">
+                  <button type="button" className="lnk" onClick={() => void window.isweep.reveal(item.id)}>在访达中显示</button>
+                  {/* A line can stand for several parts; each one that can be closed has its own switch here. */}
+                  {items.length > 1 && can ? (
+                    <button type="button" role="switch" aria-checked={item.canClose} aria-busy={busy.includes(item.id) || undefined} aria-label={`允许 ${item.label} 在后台运行`} className="sw" onKeyDown={once} onClick={() => !busy.includes(item.id) && flip([item], item.canClose)} />
+                  ) : (
+                    items.length > 1 && <span className="sz mut">{item.scope === 'embedded' ? '在系统设置里开关' : STATE[item.state]}</span>
+                  )}
+                </span>
+                <span className="chev" />
+              </div>
+            )
+          })}
+        </>
       )}
-    </div>
-  )
-}
-
-function Part({ item, many, off, flip }: { item: BackgroundItem; many: boolean; off: boolean; flip: (ids: string[]) => void }) {
-  return (
-    <div className="part">
-      {many && (
-        <strong>
-          <span>
-            {item.what} · {off ? '将关闭' : item.scope === 'embedded' ? '在系统设置里开关' : STATE[item.state]}
-          </span>
-          {/* A row can stand for several parts; each one that can be closed has its own switch here. */}
-          {item.canClose && (
-            <button type="button" role="switch" aria-checked={!off} aria-label={`允许 ${item.label} 在后台运行`} className="switch small" onClick={() => flip([item.id])}>
-              <i />
-            </button>
-          )}
-        </strong>
-      )}
-      <span>标识：{item.label}</span>
-      {item.program && <span>运行：{item.program}</span>}
-      <span>位置：{item.file}</span>
-      <span>
-        <button type="button" className="link" onClick={() => void window.isweep.reveal(item.id)}>在访达中显示</button>
-        {many && item.scope === 'embedded' && <button type="button" className="link" onClick={openLoginItems}>打开系统设置</button>}
-      </span>
-    </div>
+    </>
   )
 }

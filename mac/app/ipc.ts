@@ -1,7 +1,7 @@
 // Everything the window can ask for. The window sends ids only, never paths or commands.
-import { ipcMain, shell, type WebContents } from 'electron'
+import { ipcMain, nativeImage, shell, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { lstatSync, opendirSync } from 'node:fs'
+import { lstatSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { Run } from '../engine/agents.ts'
@@ -9,7 +9,7 @@ import type { Plan, Target } from '../engine/clean.ts'
 import { readRecords, saveRecord } from '../engine/records.ts'
 import { diskInfo, sizeOf } from '../engine/space.ts'
 import { closeAgent, restoreAgent, type ToggleOptions } from '../engine/toggle.ts'
-import type { BackgroundItem, BackgroundList, Change, CleanId, CleanItem, CleanOutcome, CleanResult, ScanProgress, SettingsPane, SpaceResult } from '../shared/types.ts'
+import type { BackgroundItem, BackgroundList, Change, CleanId, CleanItem, CleanOutcome, CleanResult, Place, ScanProgress, SettingsPane, SpaceResult } from '../shared/types.ts'
 
 export interface Env {
   home: string
@@ -240,26 +240,34 @@ export function registerIpc(env: Env): { busy: () => boolean } {
   ipcMain.handle('clean:scan', scan)
   ipcMain.handle('clean', (_e, wanted: CleanId[]) => exclusive(() => clean(wanted)))
 
-  ipcMain.handle('fda', () => {
-    try {
-      // The first entry is enough to know; the Trash can hold a great many.
-      const dir = opendirSync(join(env.home, '.Trash'))
-      try {
-        dir.readSync()
-      } finally {
-        dir.closeSync()
-      }
-      return true
-    } catch (e) {
-      return (e as NodeJS.ErrnoException).code === 'EPERM' ? false : null
-    }
-  })
-
   ipcMain.handle('settings', (_e, pane: SettingsPane) => (Object.hasOwn(PANES, pane) ? shell.openExternal(PANES[pane]) : undefined))
+
+  /** Icons already made, by app path. */
+  const icons = new Map<string, Promise<string>>()
+  ipcMain.handle('icon', (_e, id: string) => {
+    const path = items.get(id)?.app
+    if (!path) return ''
+    let icon = icons.get(path)
+    // The thumbnail service; asking for a file's icon gives a blank placeholder on current macOS.
+    if (!icon) icons.set(path, (icon = nativeImage.createThumbnailFromPath(path, { width: 80, height: 80 }).then((i) => i.toDataURL(), () => '')))
+    return icon
+  })
 
   ipcMain.handle('reveal', (_e, id: string) => {
     const item = items.get(id)
     if (item) shell.showItemInFolder(item.file)
+  })
+
+  // Folders only, at fixed places: the window names one, it never gives a path.
+  const places: Record<Place, string> = { apps: env.appDirs[0], personal: env.home, simulators: join(env.home, 'Library/Developer/CoreSimulator') }
+  ipcMain.handle('show', async (_e, place: Place) => {
+    if (!Object.hasOwn(places, place)) return
+    try {
+      // A link could point at an app, and opening that would start it.
+      if (lstatSync(places[place]).isDirectory()) await shell.openPath(places[place])
+    } catch {
+      // Not there on this Mac.
+    }
   })
 
   return { busy: () => busy }

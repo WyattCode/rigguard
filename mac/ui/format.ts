@@ -11,3 +11,14 @@ export const sizeText = (bytes: number) => {
   const s = size(bytes)
   return `${s.value} ${s.unit}`
 }
+
+/** 今天, 昨天, or the date; with the year once it is not this one. */
+export const dayText = (at: number) => {
+  const d = new Date(at)
+  const then = new Date()
+  const year = then.getFullYear()
+  if (d.toDateString() === then.toDateString()) return '今天'
+  then.setDate(then.getDate() - 1)
+  if (d.toDateString() === then.toDateString()) return '昨天'
+  return `${d.getFullYear() === year ? '' : `${d.getFullYear()} 年 `}${d.getMonth() + 1} 月 ${d.getDate()} 日`
+}

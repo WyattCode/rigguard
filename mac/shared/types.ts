@@ -1,3 +1,5 @@
+import type { Past, Spot } from './grant.ts'
+
 export type CategoryId = 'dev' | 'apps' | 'personal' | 'cache' | 'trash'
 
 /** ok: fully read. partial: some folders refused. denied: nothing readable. timeout: stopped early. absent: not there. */
@@ -28,6 +30,20 @@ export interface GuideInfo {
   /** The app icon as a data URL; empty when it could not be read. */
   icon: string
   name: string
+  /** An entry from an earlier build may still be in the list: switched on, and of no use. */
+  old: boolean
+}
+
+/**
+ * What System Settings is asking for right now, in the order macOS 27.3 asks: add the app to the list
+ * (or pick it in the file picker), bypass protection, confirm the warning, password, quit and reopen.
+ */
+export type GuideStep = 'list' | 'picker' | 'bypass' | 'confirm' | 'password' | 'quit'
+
+/** Where the access card stands, and which step it should be talking about. */
+export interface GuidePlace {
+  side: 'right' | 'left' | 'below' | 'over'
+  step: GuideStep
 }
 
 /** How far a running analysis has got in one category. */
@@ -41,6 +57,8 @@ export interface ScanProgress {
   done?: boolean
   /** With `done`: whether all of it was read. */
   state?: ReadState
+  /** With `done`: what the category is made of, largest first. */
+  parts?: Part[]
 }
 
 export interface SpaceResult extends Disk {
@@ -62,12 +80,16 @@ export interface BackgroundItem {
   note: string
   label: string
   file: string
+  /** The .app it belongs to, when one is on disk; its icon stands for the row. */
+  app?: string
   /** What it runs, with the home folder written as ~. */
   program?: string
   scope: Scope
   state: RunState
   group: Group
   orphan: boolean
+  /** On the list of things never suggested for closing. */
+  keep: boolean
   /** Only the user's own agents can be closed, and only when they are not on the keep list. */
   canClose: boolean
 }
@@ -139,6 +161,15 @@ export interface BackgroundList {
 
 export type SettingsPane = 'loginItems'
 
+/** What the menu bar can ask the main window to do; every toolbar action is also a menu command. */
+export type MenuCommand = 'analyze' | 'cancel' | 'pickAll' | 'clean' | 'back' | 'space' | 'background' | 'log'
+
+/** The appearance chosen in Settings. */
+export type Look = 'system' | 'light' | 'dark'
+
+/** A folder iSweep will open in Finder for a look; the main process knows where each one is. */
+export type Place = 'apps' | 'personal' | 'simulators'
+
 export interface Api {
   version: string
   disk(): Promise<Disk>
@@ -154,13 +185,28 @@ export interface Api {
   records(): Promise<Entry[]>
   restore(entryId: string): Promise<Change>
   fullDiskAccess(): Promise<boolean | null>
+  /** Why the permission is missing, as far as iSweep remembers. */
+  accessPast(): Promise<Past>
+  /** Removes iSweep's entry from an earlier build from Full Disk Access. Resolves false when it could not. */
+  resetAccess(): Promise<boolean>
+  /** Where iSweep.app is running from. */
+  place(): Promise<Spot>
+  /** Moves iSweep to Applications and starts it there. Resolves false when it stayed where it was. */
+  moveToApplications(): Promise<boolean>
   openSettings(pane: SettingsPane): Promise<void>
   reveal(id: string): Promise<void>
-  onOpenSettingsMenu(cb: () => void): () => void
+  /** Opens one of the read-only places in Finder. */
+  show(place: Place): Promise<void>
+  /** The icon of the item's app as a data URL; empty when there is none. */
+  icon(id: string): Promise<string>
+  onMenu(cb: (command: MenuCommand) => void): () => void
+  look(): Promise<Look>
+  setLook(look: Look): Promise<void>
   /** Opens the small window that walks through granting Full Disk Access. */
   openAccessGuide(): Promise<void>
   closeAccessGuide(): Promise<void>
   guideInfo(): Promise<GuideInfo>
+  guidePlace(): Promise<GuidePlace>
   /** Opens System Settings at Full Disk Access, or as near as macOS allows. */
   openAccessSettings(): Promise<void>
   revealApp(): Promise<void>
