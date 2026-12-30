@@ -8,8 +8,8 @@ export function createWindow(extra: BrowserWindowConstructorOptions = {}, hash?:
     minWidth: 940,
     minHeight: 600,
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 20, y: 20 },
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#171a1a' : '#f6f7f6',
+    trafficLightPosition: { x: 22, y: 25 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e2121' : '#edf0ef',
     ...extra,
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),

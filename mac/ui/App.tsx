@@ -7,6 +7,7 @@ import { BackgroundPage, type Load } from './BackgroundPage'
 import type { Clean, Cleaned } from './CleanPage'
 import { Nav, type PageId } from './Frame'
 import { leader, settle, tickable } from './layout'
+import { glide } from './motion'
 import { LogPage, type Log } from './LogPage'
 import { Sheet } from './Sheet'
 import { sizeText } from './format'
@@ -17,6 +18,9 @@ declare global {
     isweep: Api
   }
 }
+
+/** The tabs, left to right. */
+const PAGES: PageId[] = ['space', 'background', 'log']
 
 /** What is ticked the first time a list is shown: only what grows back by itself. Never the Trash, a simulator or a file that is moved. */
 const REGROWS: CleanId[] = ['devcache', 'browser', 'logs']
@@ -323,7 +327,8 @@ export function App() {
 
   /** While a clean runs nothing else may start, not even a look at another page. */
   const go = useCallback((to: PageId) => {
-    if (cleanStep.current !== 'working') setPage(to)
+    if (cleanStep.current === 'working' || to === current.current) return
+    glide(PAGES.indexOf(to) > PAGES.indexOf(current.current) ? 'on' : 'back', true, () => cleanStep.current !== 'working' && setPage(to))
   }, [])
   /** What the page that is up does for the menu bar. */
   const commands = useRef<Commands>({})
@@ -332,7 +337,7 @@ export function App() {
       window.isweep.onMenu((command) => {
         // Not under a question, and not during a clean.
         if (document.getElementById('root')!.inert || cleanStep.current === 'working') return
-        if (command === 'space' || command === 'background' || command === 'log') return setPage(command)
+        if (command === 'space' || command === 'background' || command === 'log') return go(command)
         if (command === 'analyze') {
           setPage('space')
           if (scanStep.current !== 'running') analyze()
@@ -341,7 +346,7 @@ export function App() {
         // The page answers for the rest: only it knows whether what the command is about is on screen.
         else commands.current[command]?.()
       }),
-    [analyze, cancelAnalysis],
+    [analyze, cancelAnalysis, go],
   )
 
   // Until macOS has said whether the disk can be read, nothing is drawn: the page would only flash before the question.
@@ -374,7 +379,7 @@ export function App() {
           recheck={recheckClean}
           start={() => void startClean()}
           reloadClean={reloadClean}
-          openRecords={() => setPage('log')}
+          openRecords={() => go('log')}
           confirming={confirming}
           afterConfirm={afterConfirm}
           commands={commands}
@@ -396,7 +401,7 @@ export function App() {
             await reloadLog()
             return change
           }}
-          openRecords={() => setPage('log')}
+          openRecords={() => go('log')}
           openClean={() => {
             setPage('space')
             // Without a result there is nothing to tick yet: go and read the disk.
@@ -444,28 +449,22 @@ function Ask({ past, start, skip }: { past: Past; start: () => void; skip: () =>
   const first = past === 'never'
   return (
     <Sheet
+      alert
       title={first ? '读废纸篓需要你同意' : '更新后需要重新授权'}
       note={
         first
-          ? 'macOS 把废纸篓这类位置保护起来了。打开“完全磁盘访问权限”后，iSweep 才读得到它们有多大。iSweep 只读大小，不联网。'
-          : `${past === 'maybe' ? '如果以前给过权限：' : ''}macOS 把更新后的 iSweep 当成了另一个应用，以前给的权限不管用了。`
+          ? '打开“完全磁盘访问权限”后，iSweep 才看得到废纸篓有多大。只读大小，不联网。'
+          : `${past === 'maybe' ? '如果以前给过权限：' : ''}macOS 把新版本当成了另一个应用。iSweep 会清掉旧的那条授权，再一步步带你加回来。`
       }
       onClose={skip}
       actions={
         <>
           <button type="button" className="gb plain" onClick={skip}>以后再说</button>
           {/* It opens another app, so its name ends in an ellipsis. */}
-          <button type="button" className="gb pri" autoFocus onClick={start}>{first ? '打开系统设置…' : '清掉旧记录并继续…'}</button>
+          <button type="button" className="gb pri" autoFocus onClick={start}>{first ? '打开系统设置…' : '重新授权…'}</button>
         </>
       }
-    >
-      {!first && (
-        <ol className="steps">
-          <li>iSweep 先清掉旧的那条记录，不需要密码</li>
-          <li>再到系统设置里把 iSweep 重新加进去</li>
-        </ol>
-      )}
-    </Sheet>
+    />
   )
 }
 

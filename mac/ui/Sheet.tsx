@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { still } from './glass'
 import appIcon from './icon.png'
 
 /** The sheets that are up, the top one last, and what had the keyboard before the first of them. */
@@ -25,6 +26,17 @@ interface Props {
   busy?: boolean
 }
 
+/** A picture of a sheet that has just been answered, on its way out. The sheet itself is already gone: nothing waits for this. */
+function leave(veil: HTMLElement) {
+  if (still() || document.hidden) return
+  veil.classList.add('leaving')
+  veil.inert = true
+  veil.setAttribute('aria-hidden', 'true')
+  for (const el of [veil, ...veil.querySelectorAll('[role], [aria-label]')]) for (const name of ['role', 'aria-label', 'aria-modal']) el.removeAttribute(name)
+  document.body.append(veil)
+  setTimeout(() => veil.remove(), 220)
+}
+
 /**
  * A panel over the window. While it is up the rest of the window takes neither clicks nor keys,
  * and the keyboard goes back to where it was afterwards.
@@ -44,6 +56,7 @@ export function Sheet({ title, note, children, actions, onClose, backdropCloses,
     root.inert = true
     if (!self.contains(document.activeElement)) self.focus()
     return () => {
+      const picture = self.parentElement!.cloneNode(true) as HTMLElement
       stack.splice(stack.indexOf(self), 1)
       // One sheet often replaces another in the same update; wait to see whether that happened.
       queueMicrotask(() => {
@@ -55,6 +68,7 @@ export function Sheet({ title, note, children, actions, onClose, backdropCloses,
           return
         }
         root.inert = false
+        leave(picture)
         // The button that opened the sheet may be gone, after a clean for one; then the current page's tab.
         const back = origin?.isConnected ? origin : document.querySelector<HTMLElement>('[aria-current="page"]')
         back?.focus()
@@ -82,7 +96,8 @@ export function Sheet({ title, note, children, actions, onClose, backdropCloses,
       <div ref={panel} className={alert ? 'sheet alert' : 'sheet'} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         {/* The app's own icon says whose question this is, as on any Mac. */}
         {busy ? <i className="spin big" aria-hidden /> : <img src={appIcon} alt="" />}
-        <div className="what">
+        {/* A sheet that goes from one thing to the next brings its new words in. */}
+        <div className="what" key={busy ? 'busy' : 'ask'}>
           <h2>{title}</h2>
           {note && <p>{note}</p>}
           {children}

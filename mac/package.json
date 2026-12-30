@@ -1,7 +1,7 @@
 {
   "name": "isweep-mac",
   "productName": "iSweep",
-  "version": "0.1.16",
+  "version": "0.1.18",
   "description": "See what takes up your Mac's storage and what runs in the background",
   "author": "WyattCode",
   "private": true,

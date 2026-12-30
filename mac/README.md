@@ -29,7 +29,7 @@ npm run mac:package    # 打出 release/mac/ 下的 iSweep.app 和 zip
 - `engine/clean.ts`：能删的位置全写在这里（崩溃记录和两周没写过的日志、浏览器缓存、开发工具缓存、不可用的模拟器、废纸篓）。文件夹本身保留，路径上有链接就整个不碰。只删确认前量过的那些（按路径和 inode 认），按实际少掉的报告。
 - `engine/toggle.ts`：只处理 `~/Library/LaunchAgents`。先把原状态写进记录，再 `launchctl disable` / `bootout`，然后读回核对；读不到原状态就不改。配置文件不动。恢复时即使配置文件不在了，也先解除禁用。
 - `engine/records.ts`：记录文件在应用数据目录；损坏时停止一切改动，不覆盖它。清理前先写一条“未完成”记录，写不进去就不删。
-- `app/access.ts`：更新后旧的“完全磁盘访问权限”记录会失效。点“清掉旧记录并继续…”时运行 `tccutil reset SystemPolicyAllFiles com.wyattcode.isweep`，只清 iSweep 自己的记录。
+- `app/access.ts`：更新后旧的“完全磁盘访问权限”记录会失效。点弹窗里的“重新授权…”时运行 `tccutil reset SystemPolicyAllFiles com.wyattcode.isweep`，只清 iSweep 自己的记录。
 - 程序已经不在的启动项配置移到废纸篓，不直接删。外接盘上的程序（包括经链接指过去的）不算“不在”。
 
 ## 试用

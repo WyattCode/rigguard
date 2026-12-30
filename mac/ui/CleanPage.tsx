@@ -6,6 +6,7 @@ import { handOver, once } from './focus'
 import { Frame } from './Frame'
 import { kept, leader, ring, share, tickable } from './layout'
 import { META } from './meta'
+import { glide } from './motion'
 import { Amount, Call, Group, Mark, Row, Tile } from './Rows'
 import { Sheet } from './Sheet'
 import { Size } from './Size'
@@ -109,7 +110,7 @@ export function Result(props: SpaceProps & { result: SpaceResult; note?: string 
   // The menu bar reaches the same actions as the toolbar.
   useEffect(() => {
     const here = asking === 'no' && !drill
-    commands.current = { clean: () => can && here && void ask(), pickAll: () => here && pickAll(), back: drill ? () => setDrill(null) : undefined }
+    commands.current = { clean: () => can && here && void ask(), pickAll: () => here && pickAll(), back: drill ? leave : undefined }
     return () => {
       commands.current = {}
     }
@@ -119,8 +120,9 @@ export function Result(props: SpaceProps & { result: SpaceResult; note?: string 
   const from = useRef<{ id: CategoryId; top: number } | null>(null)
   const open = (id: CategoryId) => {
     from.current = { id, top: document.querySelector('.col')?.scrollTop ?? 0 }
-    setDrill(id)
+    glide('on', false, () => setDrill(id))
   }
+  const leave = () => glide('back', false, () => setDrill(null))
   useLayoutEffect(() => {
     if (drill) return document.querySelector<HTMLElement>('.frame [data-first]')?.focus()
     if (!from.current) return
@@ -139,7 +141,7 @@ export function Result(props: SpaceProps & { result: SpaceResult; note?: string 
   // Escape leaves the look inside a category, like the back button.
   useEffect(() => {
     if (!drill) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setDrill(null)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && leave()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [drill])
@@ -160,7 +162,7 @@ export function Result(props: SpaceProps & { result: SpaceResult; note?: string 
   ].filter(Boolean) as Key[]
 
   const drilled = drill && left.categories.find((c) => c.id === drill)
-  if (drilled) return <Detail category={drilled} used={used} total={result.total} back={() => setDrill(null)} />
+  if (drilled) return <Detail category={drilled} used={used} total={result.total} back={leave} />
 
   if (working)
     return (

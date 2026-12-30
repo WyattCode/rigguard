@@ -1,6 +1,6 @@
 // A small card that sits beside System Settings while the user grants Full Disk Access. The main window
 // steps aside meanwhile, so there is one thing to look at.
-import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, screen, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeImage, screen, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { around, placeCard, stepFrom, type Rect } from '../shared/place.ts'
@@ -95,7 +95,10 @@ export function registerGuide(main: () => BrowserWindow | undefined, busy: () =>
       fullscreenable: false,
       alwaysOnTop: true,
       title: 'iSweep 授权引导',
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#171a1a' : '#f6f7f6',
+      // The system's own see-through material. Always as if active: the card is used while System Settings is.
+      vibrancy: 'popover',
+      visualEffectState: 'active',
+      backgroundColor: '#00000000',
       webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
     }))
     // Above System Settings even while that is the active app.

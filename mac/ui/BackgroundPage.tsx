@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { BackgroundItem, BackgroundList, Change, Entry, Group as Kind } from '../shared/types'
 import { handOver, once } from './focus'
 import { Frame } from './Frame'
@@ -40,7 +40,7 @@ function Share({ on, of }: { on: number; of: number }) {
     <svg className="share" viewBox="0 0 48 48" aria-hidden>
       <circle cx="24" cy="24" r="19" fill="none" stroke="var(--track)" strokeWidth="6" />
       <g transform="rotate(-90 24 24)">
-        {parts.map((p, i) => p.lit && p.length > 0 && <circle key={i} cx="24" cy="24" r="19" fill="none" stroke="var(--acc)" strokeWidth="6" pathLength={360} strokeDasharray={`${p.length.toFixed(1)} 360`} strokeDashoffset={(-p.start).toFixed(1)} />)}
+        {parts.map((p, i) => p.length > 0 && <circle key={i} className={p.lit ? 'lit' : undefined} cx="24" cy="24" r="19" fill="none" stroke="var(--acc)" strokeWidth="6" pathLength={360} strokeDasharray={`${p.length.toFixed(1)} 360`} strokeDashoffset={(-p.start).toFixed(1)} />)}
       </g>
     </svg>
   )
@@ -51,8 +51,8 @@ export function BackgroundPage({ load, reload, close, entries, restore, openReco
   /** Unrecognised items waiting for a yes: closing one of these deserves a second look. */
   const [asking, setAsking] = useState<BackgroundItem[] | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
-  /** The ids being changed right now; their switches wait. */
-  const [busy, setBusy] = useState<string[]>([])
+  /** What is being changed right now, and whether to on. The switch slides there at once, waits, and slides back if it did not work. */
+  const [busy, setBusy] = useState<Record<string, boolean>>({})
   /** A change is being made. A second press is not a second change, and not a second record. */
   const applying = useRef(false)
 
@@ -97,7 +97,7 @@ export function BackgroundPage({ load, reload, close, entries, restore, openReco
   const run = async (did: Outcome['did'], ids: string[], work: () => Promise<Change[]>) => {
     if (applying.current) return
     applying.current = true
-    setBusy((b) => [...b, ...ids])
+    setBusy((b) => ({ ...b, ...Object.fromEntries(ids.map((id) => [id, did === 'restore'])) }))
     setOutcome(null)
     try {
       setOutcome({ did, changes: await work() })
@@ -108,7 +108,7 @@ export function BackgroundPage({ load, reload, close, entries, restore, openReco
     // Another program can be switched already. These wait for the new list: until then their switches
     // show what was, and a press would be taken for the opposite of what is meant.
     await reload()
-    setBusy((b) => b.filter((id) => !ids.includes(id)))
+    setBusy((b) => Object.fromEntries(Object.entries(b).filter(([id]) => !ids.includes(id))))
   }
   const shut = (list: BackgroundItem[]) => void run('close', list.map((i) => i.id), () => close(list.map((i) => i.id)))
   /** Turns parts of one program off, or back on. Off happens at once unless iSweep does not know what it is closing. */
@@ -200,7 +200,7 @@ export function BackgroundPage({ load, reload, close, entries, restore, openReco
 }
 
 interface Shared {
-  busy: string[]
+  busy: Record<string, boolean>
   flip: (items: BackgroundItem[], off: boolean) => void
   entryOf: (item: BackgroundItem) => Entry | undefined
   openClean: () => void
@@ -227,6 +227,27 @@ const Fact = ({ name, text }: { name: string; text: string }) => (
   </small>
 )
 
+/** `heading`: where a change under way is taking it. Only its looks: what is announced is what is true so far. */
+const Switch = ({ on, heading, label, flip }: { on: boolean; heading?: boolean; label: string; flip: () => void }) => (
+  <button type="button" role="switch" aria-checked={on} aria-busy={heading !== undefined || undefined} aria-label={label} className={(heading ?? on) ? 'sw on' : 'sw'} onKeyDown={once} onClick={() => heading === undefined && flip()} />
+)
+
+/** Rows under a row. They stay while they fold away, and are taken off the page after that. */
+function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+  const [kept, setKept] = useState(open)
+  useEffect(() => {
+    if (open) return setKept(true)
+    const timer = setTimeout(() => setKept(false), 320)
+    return () => clearTimeout(timer)
+  }, [open])
+  if (!open && !kept) return null
+  return (
+    <div className={open ? 'fold open' : 'fold'} ref={(el) => void (el && (el.inert = !open))}>
+      {children}
+    </div>
+  )
+}
+
 /** One program on one line; its parts are under the line, on request. */
 function AppRow({ row, busy, flip, entryOf, openClean }: { row: AppGroup } & Shared) {
   const [open, setOpen] = useState(false)
@@ -239,7 +260,7 @@ function AppRow({ row, busy, flip, entryOf, openClean }: { row: AppGroup } & Sha
   const movable = items.some((i) => i.orphan && i.scope === 'user')
   let note = rowNote(items)
   if (orphan && !movable) note += '。它在系统文件夹里，iSweep 不动它；可以按下面的位置找到文件，自己移走'
-  const waiting = items.some((i) => busy.includes(i.id))
+  const heading = items.map((i) => busy[i.id]).find((to) => to !== undefined)
   const has = closable.length > 0 || back.length > 0
   const isOn = closable.length > 0
   return (
@@ -261,17 +282,18 @@ function AppRow({ row, busy, flip, entryOf, openClean }: { row: AppGroup } & Sha
           ) : embedded ? (
             <button type="button" className="gb plain sm" onClick={openLoginItems}>系统设置…</button>
           ) : has ? (
-            <button type="button" role="switch" aria-checked={isOn} aria-busy={waiting || undefined} aria-label={`允许 ${row.name} 在后台运行`} className="sw" onKeyDown={once} onClick={() => !waiting && flip(isOn ? closable : back, isOn)} />
+            <Switch on={isOn} heading={heading} label={`允许 ${row.name} 在后台运行`} flip={() => flip(isOn ? closable : back, isOn)} />
           ) : (
             <span className="sz mut">{rowStatus(items, []).text}</span>
           )}
         </span>
         {/* For the mouse only: the program itself is the button. */}
-        <span className="chev" aria-hidden onClick={() => setOpen(!open)}>
-          <Icon name={open ? 'down' : 'chevron'} size={12} w={2.2} />
+        <span className={open ? 'chev down' : 'chev'} aria-hidden onClick={() => setOpen(!open)}>
+          <Icon name="chevron" size={12} w={2.2} />
         </span>
       </div>
-      {open && (
+      {/* Opens and closes by its height. What is folded away takes neither the keyboard nor a screen reader. */}
+      <Fold open={open}>
         <>
           <div className="row sub note">
             <span />
@@ -293,7 +315,7 @@ function AppRow({ row, busy, flip, entryOf, openClean }: { row: AppGroup } & Sha
                   <button type="button" className="lnk" onClick={() => void window.isweep.reveal(item.id)}>在访达中显示</button>
                   {/* A line can stand for several parts; each one that can be closed has its own switch here. */}
                   {items.length > 1 && can ? (
-                    <button type="button" role="switch" aria-checked={item.canClose} aria-busy={busy.includes(item.id) || undefined} aria-label={`允许 ${item.label} 在后台运行`} className="sw" onKeyDown={once} onClick={() => !busy.includes(item.id) && flip([item], item.canClose)} />
+                    <Switch on={item.canClose} heading={busy[item.id]} label={`允许 ${item.label} 在后台运行`} flip={() => flip([item], item.canClose)} />
                   ) : (
                     items.length > 1 && <span className="sz mut">{item.scope === 'embedded' ? '在系统设置里开关' : STATE[item.state]}</span>
                   )}
@@ -303,7 +325,7 @@ function AppRow({ row, busy, flip, entryOf, openClean }: { row: AppGroup } & Sha
             )
           })}
         </>
-      )}
+      </Fold>
     </>
   )
 }
