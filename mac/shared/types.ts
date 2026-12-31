@@ -9,6 +9,19 @@ export interface Part {
   name: string
   bytes: number
   state: ReadState
+  /** What it is made of, largest first, when that is worth showing. */
+  inside?: Inner[]
+}
+
+export interface Inner extends Omit<Part, 'inside'> {
+  /** The folder, below the home folder. A clean says by folder what it takes. */
+  key: string
+}
+
+/** How much of something was, or would be, deleted from one folder. */
+export interface Share {
+  key: string
+  bytes: number
 }
 
 export interface Category {
@@ -101,6 +114,8 @@ export interface CleanItem {
   bytes: number
   count: number
   state: ReadState
+  /** Which folders it is in, for what is also shown folder by folder. */
+  from?: Share[]
   /** For leftover start-up files: exactly which ones would be moved. */
   startup?: { name: string; file: string }[]
 }
@@ -114,12 +129,27 @@ export interface CleanOutcome {
   moved?: number
   /** Where the moved items were, so they can be put back by hand. */
   files?: string[]
+  /** Which folders it was deleted from. Not kept in the record. */
+  from?: Share[]
 }
 
 export interface CleanResult {
   outcomes: CleanOutcome[]
   /** False when the change was made but could not be written to the record. */
   recorded: boolean
+}
+
+/** A clean that is under way, for a window that was opened after it began. */
+export interface Running {
+  items: CleanItem[]
+  picked: CleanId[]
+  skip: string[]
+  /** What is finished so far. */
+  outcomes: CleanOutcome[]
+  /** The disk before anything was deleted. */
+  before: Disk
+  /** Quitting was asked for before this window could put the question. */
+  leaving: boolean
 }
 
 export interface Change {
@@ -161,8 +191,8 @@ export interface BackgroundList {
 
 export type SettingsPane = 'loginItems'
 
-/** What the menu bar can ask the main window to do; every toolbar action is also a menu command. */
-export type MenuCommand = 'analyze' | 'cancel' | 'pickAll' | 'clean' | 'back' | 'space' | 'background' | 'log'
+/** What the menu bar can ask the main window to do; every action on a page is also a menu command. `quit`: asked for during a clean. */
+export type MenuCommand = 'analyze' | 'cancel' | 'pickAll' | 'clean' | 'back' | 'forward' | 'quit' | 'space' | 'background' | 'log'
 
 /** The appearance chosen in Settings. */
 export type Look = 'system' | 'light' | 'dark'
@@ -181,7 +211,16 @@ export interface Api {
   background(): Promise<BackgroundList>
   close(itemIds: string[]): Promise<Change[]>
   cleanScan(): Promise<CleanItem[]>
-  clean(ids: CleanId[]): Promise<CleanResult>
+  /** `skip`: folders, by the key they have in `from`, that are to stay. It can only make a clean smaller. */
+  clean(ids: CleanId[], skip: string[]): Promise<CleanResult>
+  /** Each thing of a running clean, as it is finished. */
+  onCleaned(cb: (outcome: CleanOutcome) => void): () => void
+  /** The clean that is under way, if there is one. From then on this window hears of its progress too. */
+  runningClean(): Promise<Running | null>
+  /** Resolves with what the clean under way comes to. */
+  joinClean(): Promise<CleanResult>
+  /** `sure`: the person has said so. Without that a running clean is asked about first. */
+  quit(sure: boolean): Promise<void>
   records(): Promise<Entry[]>
   restore(entryId: string): Promise<Change>
   fullDiskAccess(): Promise<boolean | null>
@@ -194,6 +233,8 @@ export interface Api {
   /** Moves iSweep to Applications and starts it there. Resolves false when it stayed where it was. */
   moveToApplications(): Promise<boolean>
   openSettings(pane: SettingsPane): Promise<void>
+  /** Opens iSweep's own Settings window. */
+  openPreferences(): Promise<void>
   reveal(id: string): Promise<void>
   /** Opens one of the read-only places in Finder. */
   show(place: Place): Promise<void>

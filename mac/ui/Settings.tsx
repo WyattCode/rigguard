@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Look } from '../shared/types'
 import { authorize } from './access'
-import { Group } from './Rows'
+import { Tile } from './Rows'
 
 const LOOKS: [Look, string][] = [
   ['system', '跟随系统'],
@@ -26,49 +26,44 @@ export function Settings() {
     void window.isweep.setLook(next)
   }
   return (
-    <div className="frame">
-      <header className="tb set">
-        <h1 className="title">iSweep 设置</h1>
+    <div className="setw">
+      <header>
+        <h1>iSweep 设置</h1>
       </header>
-      <main className="setbody">
-        <Group title="通用">
-          <label className="row set">
-            <span className="tx"><b>外观</b></span>
-            <select className="pop" value={look} onChange={(e) => choose(e.target.value as Look)}>
-              {LOOKS.map(([id, name]) => (
-                <option key={id} value={id}>{name}</option>
-              ))}
-            </select>
-          </label>
-        </Group>
-        <Group title="权限">
-          <div className="row set">
-            <span className="tx">
-              <b>完全磁盘访问权限</b>
-              <small>{access === undefined ? '正在检查…' : access === null ? '无法确认' : access ? '已经打开，可以读废纸篓' : '还没有打开，废纸篓这类位置读不到'}</small>
-            </span>
-            {access === false ? (
-              // The card that walks through it belongs to the main window, so this window steps aside.
-              <button type="button" className="gb pri sm" onClick={() => void authorize().then(() => window.close())}>授权…</button>
-            ) : (
-              <button type="button" className="gb plain sm" onClick={() => void window.isweep.openAccessSettings()}>打开系统设置…</button>
-            )}
-          </div>
-        </Group>
-        <Group title="关于">
-          <div className="row set">
-            <span className="tx"><b>版本</b></span>
-            <span className="sz mut">{window.isweep.version}，预览版，没有自动更新</span>
-          </div>
-          <div className="row set">
-            <span className="tx"><b>隐私</b></span>
-            <span className="sz mut">不联网，不收集任何数据</span>
-          </div>
-          <div className="row set">
-            <span className="tx"><b>改动</b></span>
-            <span className="sz mut">删除前都先列出来问你；关掉的后台项可以恢复</span>
-          </div>
-        </Group>
+      <main className="list">
+        <div className="row">
+          <Tile icon="look" />
+          <span className="tx"><b id="look">外观</b></span>
+          {/* All three are in sight, so choosing is one click. */}
+          <span className="pick" role="radiogroup" aria-labelledby="look">
+            {LOOKS.map(([id, name]) => (
+              <label key={id}>
+                <input type="radio" name="look" value={id} checked={look === id} onChange={() => choose(id)} />
+                {name}
+              </label>
+            ))}
+          </span>
+        </div>
+        <div className="row">
+          <Tile icon="lock" />
+          <span className="tx">
+            <b>完全磁盘访问权限</b>
+            <small>{access === undefined ? '正在检查…' : access === null ? '无法确认是否打开' : access ? '已打开' : '未打开，无法查看废纸篓'}</small>
+          </span>
+          {access === false ? (
+            // The card that walks through it belongs to the main window, so this window steps aside.
+            <button type="button" className="btn pri sm" onClick={() => void authorize().then(() => window.close())}>授权…</button>
+          ) : (
+            <button type="button" className="btn sm" onClick={() => void window.isweep.openAccessSettings()}>系统设置…</button>
+          )}
+        </div>
+        <div className="row">
+          <Tile icon="shield" />
+          <span className="tx">
+            <b>不联网，不收集数据</b>
+            <small>iSweep {window.isweep.version}，预览版，没有自动更新</small>
+          </span>
+        </div>
       </main>
     </div>
   )

@@ -1,9 +1,9 @@
 // Deleting. What may be removed is written here; callers pass only a rule id, never a path.
 import { existsSync, lstatSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
-import { basename, join, relative } from 'node:path'
-import type { CleanId, CleanItem, CleanOutcome, ReadState } from '../shared/types.ts'
+import { basename, dirname, join, relative } from 'node:path'
+import type { CleanId, CleanItem, CleanOutcome, ReadState, Share } from '../shared/types.ts'
 import type { Run } from './agents.ts'
-import { combine, sizeOf } from './space.ts'
+import { combine, measureAll, sizeOf, type Pool } from './walk.ts'
 
 /** One thing a rule would delete. The inode tells a later item with the same name apart. */
 export interface Target {
@@ -141,7 +141,8 @@ function entries(home: string, id: CleanId): { paths: string[]; states: ReadStat
   return { paths, states }
 }
 
-export function planRule(id: CleanId, options: CleanOptions): Plan {
+/** What the rule matches right now, without its size. */
+function match(id: CleanId, options: CleanOptions): { targets: Target[]; states: ReadState[] } {
   const { home } = options
   let paths: string[]
   let states: ReadState[]
@@ -157,29 +158,65 @@ export function planRule(id: CleanId, options: CleanOptions): Plan {
     ;({ paths, states } = entries(home, id))
   }
   const targets: Target[] = []
-  let bytes = 0
   for (const path of paths) {
     const ino = inode(path)
-    if (ino === null) continue
-    const size = sizeOf(path)
-    bytes += size.bytes
-    states.push(size.state)
-    targets.push({ path, ino })
+    if (ino !== null) targets.push({ path, ino })
   }
-  return { item: { id, bytes, count: targets.length, state: combine(states) }, targets }
+  return { targets, states }
 }
 
-export const measureRule = (id: CleanId, options: CleanOptions): CleanItem => planRule(id, options).item
+/** The folder something is counted under, below the home folder. */
+const keyOf = (home: string, id: CleanId, path: string) => relative(home, id === 'simulators' ? path : dirname(path))
+
+/** What a rule matches, folder by folder: for what is shown that way, or can be chosen that way. */
+function shares(home: string, id: CleanId, targets: Target[], bytes: number[]): { from?: Share[] } {
+  if (id !== 'devcache' && id !== 'simulators' && id !== 'browser') return {}
+  const by = new Map<string, number>()
+  targets.forEach((t, i) => {
+    const key = keyOf(home, id, t.path)
+    by.set(key, (by.get(key) ?? 0) + bytes[i])
+  })
+  return { from: [...by].map(([key, n]) => ({ key, bytes: n })) }
+}
+
+/**
+ * A plan without the folders the person left out. It can only get smaller. A folder the plan does not know is an error,
+ * not something to pass over: what was left out would then be deleted after all.
+ */
+export function without(home: string, plan: Plan, skip: string[]): Target[] {
+  const known = new Set((plan.item.from ?? []).map((s) => s.key))
+  if (skip.some((key) => !known.has(key))) throw new Error('清单已过期，没有删除任何内容。请重新扫描')
+  return skip.length ? plan.targets.filter((t) => !skip.includes(keyOf(home, plan.item.id, t.path))) : plan.targets
+}
+
+/** What each rule would delete, and how much that is. With a pool the sizes are read on several threads. */
+export async function planRules(ids: CleanId[], options: CleanOptions, pool?: Pool): Promise<Plan[]> {
+  const found = ids.map((id) => ({ id, ...match(id, options) }))
+  const sizes = await measureAll(found.flatMap((f) => f.targets.map((t) => t.path)), { pool, deadline: Date.now() + 180_000 })
+  return found.map(({ id, targets, states }) => {
+    const mine = sizes.splice(0, targets.length)
+    return { item: { id, bytes: mine.reduce((n, s) => n + s.bytes, 0), count: targets.length, state: combine([...states, ...mine.map((s) => s.state)]), ...shares(options.home, id, targets, mine.map((s) => s.bytes)) }, targets }
+  })
+}
+
+export const planRule = async (id: CleanId, options: CleanOptions, pool?: Pool): Promise<Plan> => (await planRules([id], options, pool))[0]
+
+export const measureRule = async (id: CleanId, options: CleanOptions): Promise<CleanItem> => (await planRule(id, options)).item
 
 /**
  * Deletes what is both in `planned` (what the person was shown) and still matched by the rule now.
  * Anything that appeared afterwards stays.
  */
-export function cleanRule(id: CleanId, options: CleanOptions, planned: Target[]): CleanOutcome {
+export async function cleanRule(id: CleanId, options: CleanOptions, planned: Target[], pool?: Pool): Promise<CleanOutcome> {
   const { run } = options
   const shown = new Map(planned.map((t) => [t.path, t.ino]))
-  const chosen = planRule(id, options).targets.filter((t) => shown.get(t.path) === t.ino)
-  const before = chosen.map((t) => sizeOf(t.path).bytes)
+  const here = (list: Target[]) => list.filter((t) => shown.get(t.path) === t.ino)
+  // Measured first, for the report. That takes a moment, so what is deleted is matched again right after it.
+  const sized = here(match(id, options).targets)
+  const sizes = await measureAll(sized.map((t) => t.path), { pool, deadline: Date.now() + 180_000 })
+  const known = new Map(sized.map((t, i) => [t.path, sizes[i].bytes]))
+  const chosen = here(match(id, options).targets)
+  const before = chosen.map((t) => known.get(t.path) ?? 0)
   const attempt = (fn: () => void) => {
     try {
       fn()
@@ -195,17 +232,13 @@ export function cleanRule(id: CleanId, options: CleanOptions, planned: Target[])
     for (const t of chosen) attempt(() => (id === 'logs' ? unlinkSync(t.path) : rmSync(t.path, { recursive: true, force: true })))
   }
   // Report what is actually gone, not what was asked for.
-  let freed = 0
   let failed = 0
-  chosen.forEach((t, i) => {
-    if (inode(t.path) !== t.ino) {
-      freed += before[i]
-      return
-    }
+  const freed = chosen.map((t, i) => {
+    if (inode(t.path) !== t.ino) return before[i]
     failed++
     const left = sizeOf(t.path)
     // A folder that can no longer be read is not counted as emptied.
-    if (left.state === 'ok' || left.state === 'partial') freed += Math.max(0, before[i] - left.bytes)
+    return left.state === 'ok' || left.state === 'partial' ? Math.max(0, before[i] - left.bytes) : 0
   })
-  return { id, freed, failed }
+  return { id, freed: freed.reduce((n, b) => n + b, 0), failed, ...shares(options.home, id, chosen, freed) }
 }

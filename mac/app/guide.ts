@@ -48,7 +48,8 @@ export function registerGuide(main: () => BrowserWindow | undefined, busy: () =>
   // once did not, so iSweep also asks to be reopened itself; a second copy gives way to the first.
   let askedToQuit = 0
   app.on('before-quit', () => {
-    if (Date.now() - askedToQuit < 3000) app.relaunch()
+    // During a clean the person is asked first, and iSweep may well stay.
+    if (!busy() && Date.now() - askedToQuit < 3000) app.relaunch()
   })
 
   /** Keeps the card with the System Settings window, but leaves it alone where the user dragged it. */

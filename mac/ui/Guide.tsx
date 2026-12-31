@@ -1,19 +1,24 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { GuideInfo, GuidePlace, GuideStep } from '../shared/types'
 import { Icon } from './Icon'
+import { Scene } from './Scene'
 
 /** The three parts a person goes through, and what macOS 27.3 asks for in each, one click or drag at a time. */
-const PARTS = ['找到并添加', '确认', '完成']
+const PARTS: { name: string; steps: number }[] = [
+  { name: '找到并添加', steps: 3 },
+  { name: '确认', steps: 3 },
+  { name: '完成', steps: 1 },
+]
 /** A title is what to do, then the thing to do it to, which is the part set apart on the card. */
 interface Step { part: number; title: [string, string, string?]; hint?: string }
 const STEPS = (name: string): Step[] => [
   { part: 0, title: ['点开', '完全磁盘访问权限'], hint: '在“隐私与安全性”这一页里' },
   { part: 0, title: ['点一下', '加号 +'], hint: '在应用列表的下面' },
   { part: 0, title: ['把 ', `${name} 图标`, '拖进去'], hint: '然后点“添加”' },
-  { part: 1, title: ['点', '绕过系统保护'], hint: '灰色的那个按钮' },
-  { part: 1, title: ['点', '打开完全磁盘访问'], hint: '在左下角，清单加载完才能点' },
-  { part: 1, title: ['输入', '电脑密码'], hint: `再点“修改设置”。密码交给系统，${name} 看不到` },
-  { part: 2, title: ['点', '现在退出'], hint: `${name} 会自己重新打开` },
+  { part: 1, title: ['点', '绕过系统保护'], hint: '灰色按钮' },
+  { part: 1, title: ['点', '打开完全磁盘访问'], hint: '在左下角，加载完成后才能点' },
+  { part: 1, title: ['输入', '电脑密码'], hint: `再点“修改设置”。密码由系统处理，${name} 看不到` },
+  { part: 2, title: ['点', '现在退出'], hint: `${name} 会自动重新打开` },
 ]
 const plain = (step: Step) => step.title.join('')
 // Steps 1 and 2 look the same from outside: both are the list with no dialog over it.
@@ -130,7 +135,7 @@ export function Guide() {
         }}
       >
         {appIcon}
-        <span>按住拖我</span>
+        <span>按住拖动</span>
         <Pointer />
       </div>
       <svg className="g-path" width="54" height="30" viewBox="0 0 64 34" aria-hidden>
@@ -150,7 +155,7 @@ export function Guide() {
       <Row w={90} />
       {/* The link stops one page short, so the row to click is drawn as it looks there. */}
       <Target kind="g-row on">
-        <span className="g-disk"><Icon name="drive" size={13} /></span>
+        <span className="g-disk"><Icon name="disk" size={13} w={2} /></span>
         完全磁盘访问权限
       </Target>
       <Row w={118} />
@@ -203,32 +208,39 @@ export function Guide() {
   return (
     <div className="card-guide">
       {/* The same element in every view, so a screen reader hears it change. */}
-      <div className="sr" role="status">{done ? '已经可以读取了' : spoken}</div>
+      <div className="sr" role="status">{done ? '授权完成' : spoken}</div>
       {done ? (
-        <div className="g-granted">
-          <span className="g-check" aria-hidden><Icon name="check" size={28} /></span>
-          <strong>已经可以读取了</strong>
-        </div>
+        <>
+          <header className="g-top">
+            <div className="g-parts" aria-hidden>
+              {PARTS.map((part) => <span key={part.name} style={{ '--f': '100%' } as React.CSSProperties}>{part.name}</span>)}
+            </div>
+          </header>
+          <div className="g-hero up"><Scene picture={{ alt: 1 }} /></div>
+          <h1 className="g-title">授权完成</h1>
+          <p className="g-hint">现在可以查看废纸篓了</p>
+          <div className="g-act">
+            <button type="button" className="btn pri big" onClick={() => void window.isweep.closeAccessGuide()}>回到 iSweep</button>
+          </div>
+        </>
       ) : (
         <>
           <header className="g-top">
-            {/* The ring of the app, small: one part for each of the three parts, filled up to where the person is. */}
-            <svg className="g-ring" viewBox="0 0 24 24" aria-hidden>
-              <g transform="rotate(-90 12 12)" fill="none" strokeWidth="4">
-                {PARTS.map((part, i) => (
-                  <circle key={part} cx="12" cy="12" r="9" pathLength={360} strokeDasharray="100 360" strokeDashoffset={-(i * 120 + 10)} stroke={info.plus && i <= now.part ? 'var(--acc)' : 'var(--track)'} strokeOpacity={i < now.part ? 0.45 : 1} />
-                ))}
-              </g>
-            </svg>
-            <span className="g-where">
+            {/* The three parts; each fills as its steps are done. Which step of seven this is, only a screen reader is told. */}
+            <div className="g-parts" aria-hidden>
               {info.plus ? (
-                <>
-                  <b>{PARTS[now.part]}</b> · 第 {current} 步，共 {steps.length} 步
-                </>
+                PARTS.map((part, i) => {
+                  const before = PARTS.slice(0, i).reduce((n, p) => n + p.steps, 0)
+                  return (
+                    <span key={part.name} className={i === now.part ? 'now' : undefined} style={{ '--f': `${Math.max(0, Math.min(1, (current - before) / part.steps)) * 100}%` } as React.CSSProperties}>
+                      {part.name}
+                    </span>
+                  )
+                })
               ) : (
                 <b>授权</b>
               )}
-            </span>
+            </div>
             <button type="button" className="g-close" aria-label="关闭引导" onClick={() => void window.isweep.closeAccessGuide()}>
               <Icon name="close" size={12} w={2.2} />
             </button>
@@ -241,25 +253,25 @@ export function Guide() {
           </h1>
           {stale ? (
             <p className="g-note">
-              <b>列表里已有 {name}？</b>那是旧版本的，开着也不管用。先选中它点“−”{info.plus ? '，再点“+”。' : '，再拖进去。'}
+              <b>列表里已有 {name}？</b>那是旧版本的授权，已经失效。先选中它点“−”{info.plus ? '，再点“+”。' : '，再拖进去。'}
             </p>
           ) : (
             <p className="g-hint">{info.old && current === 1 ? `${now.hint}。更新后要重新授权一次` : now.hint}</p>
           )}
           <div className="g-act">
             {info.plus && current === 1 ? (
-              <button type="button" className="g-go" onClick={() => setOpened(true)}>点好了，继续</button>
+              <button type="button" className="btn pri big" onClick={() => setOpened(true)}>继续</button>
             ) : (
               // Nothing to press here: the card moves on by itself when System Settings does.
               <span className="g-wait">
                 <i className="spin" aria-hidden />
-                做完这一步，这里会自己往下走
+                完成后自动进入下一步
               </span>
             )}
           </div>
           <footer className="g-links">
             {held ? (
-              <span role="alert" className="bad">{name} 正在清理或改动后台项，等它做完再点。</span>
+              <span role="alert" className="bad">{name} 正在清理或更改后台项，请稍后再试。</span>
             ) : (
               <>
                 {info.plus && current === 2 && <button type="button" onClick={() => setOpened(false)}>上一步</button>}

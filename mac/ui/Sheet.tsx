@@ -18,12 +18,8 @@ interface Props {
   actions?: ReactNode
   /** Escape closes the sheet when this is given. */
   onClose?: () => void
-  /** A click outside closes it too. Not for questions about deleting. */
-  backdropCloses?: boolean
-  /** Narrow, with everything centred: a short question, or what is going on. */
-  alert?: boolean
-  /** Something is being done; nothing to press. */
-  busy?: boolean
+  /** Something is being done before the question can be answered; this says what. */
+  busy?: string
 }
 
 /** A picture of a sheet that has just been answered, on its way out. The sheet itself is already gone: nothing waits for this. */
@@ -41,7 +37,7 @@ function leave(veil: HTMLElement) {
  * A panel over the window. While it is up the rest of the window takes neither clicks nor keys,
  * and the keyboard goes back to where it was afterwards.
  */
-export function Sheet({ title, note, children, actions, onClose, backdropCloses, alert, busy }: Props) {
+export function Sheet({ title, note, children, actions, onClose, busy }: Props) {
   const panel = useRef<HTMLDivElement>(null)
   // Read while rendering: by the time effects run, autoFocus has already moved the keyboard.
   const [before] = useState(() => document.activeElement as HTMLElement | null)
@@ -69,8 +65,8 @@ export function Sheet({ title, note, children, actions, onClose, backdropCloses,
         }
         root.inert = false
         leave(picture)
-        // The button that opened the sheet may be gone, after a clean for one; then the current page's tab.
-        const back = origin?.isConnected ? origin : document.querySelector<HTMLElement>('[aria-current="page"]')
+        // The button that opened the sheet may be gone, after a clean for one; then the main button of the page, then its tab.
+        const back = origin?.isConnected ? origin : (document.querySelector<HTMLElement>('.pane [data-first]') ?? document.querySelector<HTMLElement>('[aria-current="page"]'))
         back?.focus()
         origin = null
       })
@@ -92,17 +88,20 @@ export function Sheet({ title, note, children, actions, onClose, backdropCloses,
   }, [onClose])
 
   return createPortal(
-    <div className="veil" onClick={(e) => backdropCloses && e.target === e.currentTarget && onClose?.()}>
-      <div ref={panel} className={alert ? 'sheet alert' : 'sheet'} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+    <div className="veil">
+      <div ref={panel} className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         {/* The app's own icon says whose question this is, as on any Mac. */}
-        {busy ? <i className="spin big" aria-hidden /> : <img src={appIcon} alt="" />}
-        {/* A sheet that goes from one thing to the next brings its new words in. */}
-        <div className="what" key={busy ? 'busy' : 'ask'}>
-          <h2>{title}</h2>
-          {note && <p>{note}</p>}
-          {children}
-          {actions && <div className="acts">{actions}</div>}
-        </div>
+        <img src={appIcon} alt="" />
+        <h2>{title}</h2>
+        {note && <p>{note}</p>}
+        {busy && (
+          <div className="wait">
+            <i className="spin" aria-hidden />
+            {busy}
+          </div>
+        )}
+        {children}
+        {actions && <div className="acts">{actions}</div>}
       </div>
     </div>,
     document.body,

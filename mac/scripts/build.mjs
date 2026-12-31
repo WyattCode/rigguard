@@ -18,5 +18,5 @@ await build({
   logLevel: 'warning',
 })
 // The same picture the app bundle gets; the access guide shows it and lets it be dragged.
-copyFileSync(at('../build/icon.png'), at('dist/icon.png'))
+copyFileSync(at('build/icon.png'), at('dist/icon.png'))
 await viteBuild({ configFile: at('vite.config.ts'), logLevel: 'warn' })

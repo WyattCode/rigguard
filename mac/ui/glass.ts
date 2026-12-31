@@ -2,8 +2,8 @@
 // The edge of a control bends what is behind it, the way a drop of clear glass does, and light gathers under the pointer.
 
 /** Everything that floats over the page. Lists and text are the page itself, and are never glass. */
-const FLOATS = '.seg, .thumb, .tb .gb, .sheet'
-const LIT = '.gb, .g-go, .seg'
+const FLOATS = '.nav, .sheet'
+const LIT = '.btn'
 const SVG = 'http://www.w3.org/2000/svg'
 
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -52,8 +52,8 @@ function part(name: string, attrs: Record<string, string | number>) {
   return el
 }
 
-/** How wide the bent edge is, how far it bends, and how much is blurred. What passes over words bends little: they have to stay words. */
-const CUT = { panel: { bezel: 20, bend: 60, blur: 14 }, control: { bezel: 11, bend: 26, blur: 1.2 }, thumb: { bezel: 6, bend: 12, blur: 0 } }
+/** How wide the bent edge is, how far it bends, and how much is blurred. Large pieces are thicker: they carry words. */
+const CUT = { panel: { bezel: 18, bend: 50, blur: 16 }, control: { bezel: 11, bend: 26, blur: 5 } }
 type Kind = keyof typeof CUT
 
 /** The filter for one size of glass; controls of the same size share it. */
@@ -94,7 +94,7 @@ export function startGlass() {
     const w = el.offsetWidth
     const h = el.offsetHeight
     if (!el.isConnected || !w || !h) return
-    const id = lens(w, h, Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, Math.floor(h / 2), Math.floor(w / 2)), el.matches('.sheet') ? 'panel' : el.matches('.thumb') ? 'thumb' : 'control')
+    const id = lens(w, h, Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, Math.floor(h / 2), Math.floor(w / 2)), el.matches('.sheet') ? 'panel' : 'control')
     worn.set(el, id)
     el.style.setProperty('--lens', `url(#${id})`)
   }
@@ -124,6 +124,7 @@ export function startGlass() {
     for (const change of changes) for (const node of change.addedNodes) if (node instanceof Element) find(node)
   }).observe(document.body, { childList: true, subtree: true })
 
+  const html = document.documentElement
   document.addEventListener(
     'pointermove',
     (e) => {
@@ -135,13 +136,16 @@ export function startGlass() {
     },
     { passive: true },
   )
+  // The balloon hangs still while another app is in front: nobody is looking, and drawing it costs power.
+  const rest = () => (document.hasFocus() ? delete html.dataset.idle : (html.dataset.idle = ''))
+  window.addEventListener('focus', rest)
+  window.addEventListener('blur', rest)
   // The ring that shows where the keyboard is appears once the keyboard is used, and goes when the mouse is.
-  const html = document.documentElement
   document.addEventListener('keydown', (e) => /^(Tab|Enter| |Arrow.*|Home|End)$/.test(e.key) && !e.metaKey && (html.dataset.keys = ''), true)
   document.addEventListener('pointerdown', () => delete html.dataset.keys, true)
   // Return presses a button without ever showing it pressed.
   document.addEventListener('keydown', (e) => {
-    const el = e.key === 'Enter' && !e.repeat && (e.target as Element).closest?.<HTMLElement>('.gb, .g-go, .sw')
+    const el = e.key === 'Enter' && !e.repeat && (e.target as Element).closest?.<HTMLElement>('.btn, .sw')
     if (el && !still() && !el.hasAttribute('aria-disabled')) el.animate({ scale: ['1', '0.94', '1'] }, { duration: 260, easing: 'ease-out' })
   })
 }

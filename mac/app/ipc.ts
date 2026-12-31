@@ -5,11 +5,12 @@ import { lstatSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { Run } from '../engine/agents.ts'
-import type { Plan, Target } from '../engine/clean.ts'
+import { without, type Plan, type Target } from '../engine/clean.ts'
 import { readRecords, saveRecord } from '../engine/records.ts'
-import { diskInfo, sizeOf } from '../engine/space.ts'
+import { diskInfo } from '../engine/space.ts'
 import { closeAgent, restoreAgent, type ToggleOptions } from '../engine/toggle.ts'
-import type { BackgroundItem, BackgroundList, Change, CleanId, CleanItem, CleanOutcome, CleanResult, Place, ScanProgress, SettingsPane, SpaceResult } from '../shared/types.ts'
+import { sizeOf } from '../engine/walk.ts'
+import type { BackgroundItem, BackgroundList, Change, CleanId, CleanItem, CleanOutcome, CleanResult, Place, Running, ScanProgress, SettingsPane, SpaceResult } from '../shared/types.ts'
 
 export interface Env {
   home: string
@@ -24,18 +25,19 @@ export interface Env {
   trash: (path: string) => Promise<void>
 }
 
-const CLEAN: CleanId[] = ['logs', 'browser', 'devcache', 'simulators', 'leftovers', 'trash']
+/** In the order they are shown and cleaned. Start-up files last: they are moved to the Trash, which is emptied before that. */
+const CLEAN: CleanId[] = ['devcache', 'browser', 'logs', 'simulators', 'trash', 'leftovers']
 
 const PANES: Record<SettingsPane, string> = {
   loginItems: 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension',
 }
 
-function work<T>(data: unknown, onProgress?: (progress: ScanProgress) => void, started?: (worker: Worker) => void): Promise<T> {
+function work<T, P = ScanProgress>(data: unknown, onProgress?: (progress: P) => void, started?: (worker: Worker) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(join(__dirname, 'worker.cjs'), { workerData: data })
     started?.(worker)
     let settled = false
-    worker.on('message', (m: { progress?: ScanProgress; result?: T }) => {
+    worker.on('message', (m: { progress?: P; result?: T }) => {
       if (m.progress) return onProgress?.(m.progress)
       settled = true
       resolve(m.result as T)
@@ -47,8 +49,17 @@ function work<T>(data: unknown, onProgress?: (progress: ScanProgress) => void, s
   })
 }
 
-/** Registers the handlers. Returns a way to ask whether a change is being made right now. */
-export function registerIpc(env: Env): { busy: () => boolean } {
+export interface Doing {
+  /** A change is being made right now. */
+  busy: () => boolean
+  /** That change is a clean. */
+  cleaning: () => boolean
+  /** Puts the question about quitting to this window. A window that is still loading gets it as soon as it asks what is going on. */
+  askIn: (window: WebContents, ask: () => void) => void
+}
+
+/** Registers the handlers. Returns ways to ask what is being done right now. */
+export function registerIpc(env: Env): Doing {
   /** The items last shown in the window, by id. */
   const items = new Map<string, BackgroundItem>()
   let analysing: Promise<SpaceResult | null> | null = null
@@ -62,6 +73,14 @@ export function registerIpc(env: Env): { busy: () => boolean } {
 
   // One change at a time: two at once could read each other's half-finished state.
   let busy = false
+  /** The clean under way. It belongs to the app, not to a window: a window can be closed and another opened meanwhile. */
+  let current: { about: Omit<Running, 'leaving'>; result: Promise<CleanResult> } | null = null
+  /** The windows that show it. */
+  const followers = new Set<WebContents>()
+  /** Quitting was asked for while the window was still loading. */
+  let leaving = false
+  /** The record of the clean under way. It is marked unfinished until the end, which would read as one that broke off. */
+  let live: string | undefined
   const exclusive = async <T>(fn: () => T | Promise<T>): Promise<T> => {
     if (busy) throw new Error('上一个操作还没有完成')
     busy = true
@@ -100,8 +119,7 @@ export function registerIpc(env: Env): { busy: () => boolean } {
   const scan = async (): Promise<CleanItem[]> => {
     const scanNo = ++scans
     const ids = CLEAN.filter((id) => id !== 'leftovers')
-    const plans = await work<Plan[]>({ kind: 'measure', ids, home: env.home, sandbox: env.sandbox })
-    const orphans = await leftovers()
+    const [plans, orphans] = await Promise.all([work<Plan[]>({ kind: 'measure', ids, home: env.home, sandbox: env.sandbox }), leftovers()])
     plans.push({
       item: {
         id: 'leftovers',
@@ -135,35 +153,47 @@ export function registerIpc(env: Env): { busy: () => boolean } {
     return { id: 'leftovers', freed: 0, failed, moved: files.length, files }
   }
 
-  const clean = async (wanted: CleanId[]): Promise<CleanResult> => {
+  /** `skip`: folders of the chosen things that are to stay. `tell` hears of each thing as it is finished. */
+  const clean = async (wanted: CleanId[], skip: string[], tell: (outcome: CleanOutcome) => void): Promise<CleanResult> => {
     const ids = CLEAN.filter((id) => wanted.includes(id))
     const plans = ids.map((id) => planned.get(id))
-    if (!ids.length || plans.some((p) => !p)) throw new Error('列表过期了，什么都没删。请重新查看')
+    if (!ids.length || plans.some((p) => !p)) throw new Error('清单已过期，没有删除任何内容。请重新扫描')
+    const holds = (p: Plan, key: string) => !!p.item.from?.some((s) => s.key === key)
+    // Left out by the person and not found any more: nothing is deleted, rather than too much.
+    if (!Array.isArray(skip) || skip.some((key) => !plans.some((p) => holds(p!, key)))) throw new Error('清单已过期，没有删除任何内容。请重新扫描')
+    const rules = plans.filter((p) => p!.item.id !== 'leftovers').map((p) => ({ id: p!.item.id, targets: without(env.home, p!, skip.filter((key) => holds(p!, key))) }))
     // One look, one clean. A look still under way must not bring the list back.
     planned = new Map()
     scans++
     const moving = plans.find((p) => p!.item.id === 'leftovers')?.targets
     const entry = { kind: 'clean' as const, id: randomUUID(), at: Date.now() }
+    live = entry.id
     // Written first: if the record cannot be kept, nothing is deleted.
     try {
       saveRecord(env.records, { ...entry, outcomes: [], unfinished: true, files: moving?.map((t) => tilde(t.path)) })
     } catch {
-      throw new Error('记录写不进去，什么都没删')
+      throw new Error('记录无法保存，没有删除任何内容')
     }
-    const rules = plans.filter((p) => p!.item.id !== 'leftovers').map((p) => ({ id: p!.item.id, targets: p!.targets }))
+    // An analysis still under way would read half of what is about to go.
+    outdate()
     let outcomes: CleanOutcome[] = []
     try {
-      if (rules.length) outcomes = await work<CleanOutcome[]>({ kind: 'clean', rules, home: env.home, sandbox: env.sandbox })
+      if (rules.length) outcomes = await work<CleanOutcome[], CleanOutcome>({ kind: 'clean', rules, home: env.home, sandbox: env.sandbox }, tell)
     } catch {
       outdate()
-      throw new Error('清理中断了，可能已经删掉一部分。请重新查看')
+      throw new Error('清理中断，部分内容可能已经删除。请重新扫描')
     }
     // After emptying the Trash, so what is moved there now can still be taken back.
-    if (moving) outcomes.push(await moveLeftovers(moving))
+    if (moving) {
+      const moved = await moveLeftovers(moving)
+      outcomes.push(moved)
+      tell(moved)
+    }
     outdate()
     let recorded = true
     try {
-      saveRecord(env.records, { ...entry, outcomes })
+      // Folder by folder is for the map only.
+      saveRecord(env.records, { ...entry, outcomes: outcomes.map(({ from: _, ...o }) => o) })
     } catch {
       recorded = false
     }
@@ -226,19 +256,50 @@ export function registerIpc(env: Env): { busy: () => boolean } {
   const close = (ids: string[]): Change[] =>
     ids.map((id) => {
       const item = items.get(id)
-      if (!item?.canClose) return { name: item?.name ?? '某一项', ok: false, message: '列表已经变了，没有改动' }
+      if (!item?.canClose) return { name: item?.name ?? '某一项', ok: false, message: '列表已更新，没有改动' }
       try {
         return { ...closeAgent(item, toggle), label: item.label }
       } catch {
-        return { name: item.name, label: item.label, ok: false, message: '出错了，请在“记录”里核对' }
+        return { name: item.name, label: item.label, ok: false, message: '操作出错，请在“记录”里核对' }
       }
     })
 
   ipcMain.handle('close', (_e, ids: string[]) => exclusive(() => close(ids)))
   ipcMain.handle('restore', (_e, id: string) => exclusive(() => restoreAgent(id, toggle)))
-  ipcMain.handle('records', () => readRecords(env.records).reverse())
+  ipcMain.handle('records', () => readRecords(env.records).filter((e) => e.id !== live).reverse())
   ipcMain.handle('clean:scan', scan)
-  ipcMain.handle('clean', (_e, wanted: CleanId[]) => exclusive(() => clean(wanted)))
+  ipcMain.handle('clean', (event, wanted: CleanId[], skip: string[]) =>
+    exclusive(async () => {
+      const outcomes: CleanOutcome[] = []
+      const items = CLEAN.flatMap((id) => planned.get(id)?.item ?? [])
+      const about = { items, picked: wanted, skip, outcomes, before: diskInfo(env.home) }
+      followers.add(event.sender)
+      const result = clean(wanted, skip, (outcome) => {
+        outcomes.push(outcome)
+        for (const w of followers) if (!w.isDestroyed()) w.send('clean:progress', outcome)
+      })
+      current = { about, result }
+      try {
+        return await result
+      } finally {
+        current = null
+        live = undefined
+        leaving = false
+        followers.clear()
+      }
+    }),
+  )
+  ipcMain.handle('clean:running', (event): Running | null => {
+    if (!current) return null
+    followers.add(event.sender)
+    const asked = leaving
+    leaving = false
+    return { ...current.about, leaving: asked }
+  })
+  ipcMain.handle('clean:join', () => {
+    if (!current) throw new Error('清理已结束，结果在“记录”里')
+    return current.result
+  })
 
   ipcMain.handle('settings', (_e, pane: SettingsPane) => (Object.hasOwn(PANES, pane) ? shell.openExternal(PANES[pane]) : undefined))
 
@@ -270,5 +331,12 @@ export function registerIpc(env: Env): { busy: () => boolean } {
     }
   })
 
-  return { busy: () => busy }
+  return {
+    busy: () => busy,
+    cleaning: () => !!current,
+    askIn: (window, ask) => {
+      if (followers.has(window)) ask()
+      else leaving = true
+    },
+  }
 }

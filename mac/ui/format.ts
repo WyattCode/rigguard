@@ -12,6 +12,9 @@ export const sizeText = (bytes: number) => {
   return `${s.value} ${s.unit}`
 }
 
+/** Why something did not work, as one sentence. Electron puts words of its own in front of what the main process said; those are not for reading. */
+export const reason = (e: unknown) => `${(e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '').replace(/。+$/, '')}。`
+
 /** 今天, 昨天, or the date; with the year once it is not this one. */
 export const dayText = (at: number) => {
   const d = new Date(at)

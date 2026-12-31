@@ -51,14 +51,14 @@ export function closeAgent(item: { label: string; file: string; name: string }, 
   } catch {
     return fail('读不到原来的状态，没有改动')
   }
-  if (before.disabled) return fail('它已经是关闭状态')
+  if (before.disabled) return fail('已经是关闭状态')
 
   const entry: CloseEntry = { kind: 'close', id: randomUUID(), at: Date.now(), name: item.name, label: item.label, file: item.file, wasLoaded: before.loaded, status: 'pending' }
   // The way back is written down before anything changes.
   try {
     saveRecord(options.records, entry)
   } catch {
-    return fail('记录写不进去，没有改动')
+    return fail('记录无法保存，没有改动')
   }
 
   const target = `gui/${options.uid}/${item.label}`
@@ -95,9 +95,9 @@ export function restoreAgent(entryId: string, options: ToggleOptions): Change {
   } catch {
     return fail('已执行，但读不到结果')
   }
-  if (after.disabled) return fail('复查时它仍是关闭状态')
+  if (after.disabled) return fail('仍是关闭状态')
   if (entry.wasLoaded && !after.loaded)
-    return fail(present ? '已允许运行，但没有重新启动；下次登录时再看' : '已解除禁用。配置文件不在原处（可能在废纸篓里），所以没有启动；放回后再点“恢复”')
+    return fail(present ? '已允许运行，下次登录后生效' : '已解除禁用，但找不到配置文件（可能在废纸篓里）。放回原处后再点“恢复”')
   const recorded = note(options.records, { ...entry, status: 'restored' })
   return { name: entry.name, ok: true, message: recorded ? '已恢复，复查确认' : '已恢复；记录没能更新' }
 }

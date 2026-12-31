@@ -125,7 +125,7 @@ test('a record that cannot be written after the change does not hide the change'
   fake.state.disabled = false
   fake.state.loaded = true
   fake.state.calls.length = 0
-  assert.equal(closeAgent(item, options).message, '记录写不进去，没有改动')
+  assert.equal(closeAgent(item, options).message, '记录无法保存，没有改动')
   assert.deepEqual(fake.state.calls, [])
   rmSync(dir, { recursive: true, force: true })
 })

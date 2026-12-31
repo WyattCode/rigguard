@@ -12,7 +12,7 @@ export const once = (e: KeyboardEvent) => {
  */
 export async function handOver(from: HTMLElement, when?: Promise<unknown>) {
   // Looked up now: once the button is gone it has nothing around it.
-  const places = [from.closest('.grp'), from.closest('.col, .scol'), from.closest('.frame')]
+  const places = [from.closest('.list'), from.closest('.main'), from.closest('.pane')]
   await when
   // Two frames: a change that came from outside a click is drawn a moment later.
   await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))

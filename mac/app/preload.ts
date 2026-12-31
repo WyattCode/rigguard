@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Api, MenuCommand, ScanProgress } from '../shared/types.ts'
+import type { Api, CleanOutcome, MenuCommand, ScanProgress } from '../shared/types.ts'
 
 const subscribe = <T>(channel: string, cb: (value: T) => void) => {
   const listener = (_e: unknown, value: T) => cb(value)
@@ -18,7 +18,11 @@ const api: Api = {
   background: () => ipcRenderer.invoke('background'),
   close: (ids) => ipcRenderer.invoke('close', ids),
   cleanScan: () => ipcRenderer.invoke('clean:scan'),
-  clean: (ids) => ipcRenderer.invoke('clean', ids),
+  clean: (ids, skip) => ipcRenderer.invoke('clean', ids, skip),
+  onCleaned: (cb) => subscribe<CleanOutcome>('clean:progress', cb),
+  runningClean: () => ipcRenderer.invoke('clean:running'),
+  joinClean: () => ipcRenderer.invoke('clean:join'),
+  quit: (sure) => ipcRenderer.invoke('quit', sure),
   records: () => ipcRenderer.invoke('records'),
   restore: (id) => ipcRenderer.invoke('restore', id),
   fullDiskAccess: () => ipcRenderer.invoke('fda'),
@@ -27,6 +31,7 @@ const api: Api = {
   place: () => ipcRenderer.invoke('place'),
   moveToApplications: () => ipcRenderer.invoke('place:move'),
   openSettings: (pane) => ipcRenderer.invoke('settings', pane),
+  openPreferences: () => ipcRenderer.invoke('preferences'),
   reveal: (id) => ipcRenderer.invoke('reveal', id),
   show: (place) => ipcRenderer.invoke('show', place),
   icon: (id) => ipcRenderer.invoke('icon', id),

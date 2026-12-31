@@ -25,14 +25,17 @@ export function groupItems(items: BackgroundItem[]): AppGroup[] {
   return [...out.values()]
 }
 
+/** Whether anything of it starts by itself. What has lost its program does not, though its start-up file is still there. */
+export const startsUp = ({ items }: AppGroup) => items.some((i) => i.state !== 'disabled' && !i.orphan)
+
 /** The one short line under a row's name. Anything longer belongs under 详情. */
 export function rowLine({ group, items }: AppGroup): string {
   const [first] = items
   const closable = items.filter((i) => i.canClose).length
-  if (items.some((i) => i.orphan)) return '要运行的程序已经不在了'
+  if (items.some((i) => i.orphan)) return '对应的程序已不存在'
   const parts = items.length > 1 ? `${items.length} 个组件` : ''
-  if (parts && closable > 0 && closable < items.length) return `${parts}，开关只管其中 ${closable} 个`
-  if (group === 'look') return parts ? `认不出来源 · ${parts}` : '认不出来源'
+  if (parts && closable > 0 && closable < items.length) return `${parts}，其中 ${closable} 个可以关闭`
+  if (group === 'look') return parts ? `来源不明 · ${parts}` : '来源不明'
   if (group === 'closable') return parts || first.note
   const why = items.some((i) => i.keep)
     ? '远程控制、输入法或安全类，建议保留'
@@ -48,7 +51,7 @@ export const STATE: Record<BackgroundItem['state'], string> = {
   running: '运行中',
   idle: '待命中',
   notLoaded: '没在运行',
-  disabled: '已停用',
+  disabled: '已关闭',
   unknown: '状态未知',
 }
 
@@ -63,17 +66,21 @@ export function rowStatus(items: BackgroundItem[], queued: string[]): { text: st
   const count = (state: BackgroundItem['state']) => read.filter((i) => i.state === state).length
   const running = count('running')
   const disabled = count('disabled')
-  if (running > 0) return { text: disabled > 0 ? `${running} 个运行中，${disabled} 个已停用` : `${running} 个运行中`, running: true }
+  if (running > 0) return { text: disabled > 0 ? `${running} 个运行中，${disabled} 个已关闭` : `${running} 个运行中`, running: true }
   if (read.length === 0 || count('unknown') === read.length) return { text: '状态未知', running: false }
-  if (disabled === read.length) return { text: '已停用', running: false }
-  if (disabled > 0) return { text: `${disabled} 个已停用`, running: false }
+  if (disabled === read.length) return { text: '已关闭', running: false }
+  if (disabled > 0) return { text: `${disabled} 个已关闭`, running: false }
   return { text: count('idle') > 0 ? '待命中' : '没在运行', running: false }
 }
 
-/** The note under a row's name. Parts of one program can differ; then the first that is not just an in-app part speaks, and says so. */
-export function rowNote(items: BackgroundItem[]): string {
-  const notes = [...new Set(items.map((i) => i.note))]
-  if (notes.length === 1) return notes[0]
-  const lead = items.find((i) => i.scope !== 'embedded') ?? items[0]
-  return `${lead.note}。各组件情况不同，见下面每一项`
+/**
+ * What there is to add when a row is opened; empty when its `line` has said it. Parts of one program can differ:
+ * then the first that is not just an in-app part speaks, and says so.
+ */
+export function rowMore({ items }: AppGroup, line: string): string {
+  const mixed = new Set(items.map((i) => i.note)).size > 1
+  const { note, what } = (mixed && items.find((i) => i.scope !== 'embedded')) || items[0]
+  // Not knowing a program is on its tag, and why one is better kept is on its line.
+  const said = note === line || note === what || note === '暂无说明' || (items.some((i) => i.keep) && line.includes('建议保留') && note.endsWith('建议保留'))
+  return [!said && note, mixed && '各组件状态不同'].filter(Boolean).join('。')
 }

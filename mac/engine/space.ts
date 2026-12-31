@@ -1,7 +1,8 @@
 // Read-only size measurement. Nothing in this file writes, moves or deletes.
-import { lstatSync, readdirSync, statfsSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
-import type { Category, CategoryId, Disk, Part, ReadState, ScanProgress, SpaceResult } from '../shared/types.ts'
+import { readdirSync, readFileSync, statfsSync } from 'node:fs'
+import { basename, dirname, join, relative } from 'node:path'
+import type { Category, CategoryId, Disk, Inner, Part, ReadState, ScanProgress, SpaceResult } from '../shared/types.ts'
+import { CHAT, combine, measureAll, missing, type Pool, type Rules } from './walk.ts'
 
 export interface SpaceOptions {
   home: string
@@ -13,99 +14,63 @@ export interface SpaceOptions {
   onDone?: (id: CategoryId) => void
   /** Called a few times a second while a category is being read, and once when it is done. */
   onProgress?: (progress: ScanProgress) => void
+  /** Threads to read with, given what they have to step over. Without it everything is read on this one. */
+  pool?: (rules: Rules) => Pool
 }
 
-/** Cache folders of chat apps are never opened: they can hold received files. */
-const CHAT = /wechat|xinwechat|wxwork|wecom|com\.tencent\.(xin|qq|wework)|^qq$|dingtalk|feishu|lark|telegram|whatsapp|slack|discord|signal|skype|teams/i
-
-interface Walk {
-  never: Set<string>
-  /** Roots that belong to one specific part; a broader walk steps over them. */
-  claimed: Set<string>
-  /** Hard-linked files already counted. */
-  seen: Set<string>
-  cachesDir: string
-  deadline: number
-  /** Told the size read so far in the walk that is running, every thousand entries or so. */
-  tick?: (bytes: number) => void
-}
-
-const refused = (e: unknown) => ['EPERM', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')
-const missing = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')
-
-/** Size on disk of everything under `root`. Symlinks are not followed and other volumes are not entered. */
-function measure(root: string, walk: Walk): { bytes: number; state: ReadState } {
-  if (walk.never.has(root)) return { bytes: 0, state: 'absent' }
-  let top
-  try {
-    top = lstatSync(root)
-  } catch (e) {
-    return { bytes: 0, state: missing(e) ? 'absent' : 'denied' }
-  }
-  if (!top.isDirectory()) return { bytes: top.blocks * 512, state: 'ok' }
-
-  let bytes = 0
-  let holes = false
-  const queue = [root]
-  let visited = 0
-  while (queue.length) {
-    const dir = queue.pop()!
-    let names: string[]
-    try {
-      names = readdirSync(dir)
-    } catch (e) {
-      if (dir === root && refused(e)) return { bytes: 0, state: 'denied' }
-      if (!missing(e)) holes = true
-      continue
-    }
-    for (const name of names) {
-      if ((++visited & 1023) === 0) {
-        if (Date.now() > walk.deadline) return { bytes, state: 'timeout' }
-        walk.tick?.(bytes)
-      }
-      const path = join(dir, name)
-      if (walk.never.has(path) || walk.claimed.has(path)) continue
-      if (dir === walk.cachesDir && CHAT.test(name)) continue
-      let st
-      try {
-        st = lstatSync(path)
-      } catch (e) {
-        if (!missing(e)) holes = true
-        continue
-      }
-      if (st.dev !== top.dev) continue
-      if (st.isDirectory()) {
-        queue.push(path)
-        continue
-      }
-      if (st.nlink > 1) {
-        const key = `${st.dev}:${st.ino}`
-        if (walk.seen.has(key)) continue
-        walk.seen.add(key)
-      }
-      bytes += st.blocks * 512
-    }
-  }
-  return { bytes, state: holes ? 'partial' : 'ok' }
-}
-
-/** Size of one file or folder, with the same rules as the analysis. */
-export const sizeOf = (path: string) => measure(path, { never: new Set(), claimed: new Set(), seen: new Set(), cachesDir: '', deadline: Date.now() + 60_000 })
-
-export function combine(states: ReadState[]): ReadState {
-  const real = states.filter((s) => s !== 'absent')
-  if (!real.length) return 'absent'
-  if (real.includes('timeout')) return 'timeout'
-  if (real.every((s) => s === 'denied')) return 'denied'
-  return real.every((s) => s === 'ok') ? 'ok' : 'partial'
-}
+/** A folder, and its name when the part it belongs to is shown folder by folder. */
+type Root = string | [name: string, path: string]
+const pathOf = (root: Root) => (typeof root === 'string' ? root : root[1])
 
 interface Spec {
   id: CategoryId
   /** Each part is a label and the folders it covers. */
-  parts?: [string, string[]][]
+  parts?: [string, Root[]][]
   /** Or: one part per entry inside these folders. */
   each?: string[]
+}
+
+/** Folders of downloaded or built things that tools make again. A name can stand for several folders. */
+const DEPENDENCIES: [string, string[]][] = [
+  ['npm', ['.npm']],
+  ['Go 编译缓存', ['Library/Caches/go-build']],
+  ['Go 模块', ['go/pkg']],
+  ['pnpm', ['.pnpm-store', 'Library/pnpm', 'Library/Caches/pnpm']],
+  ['Yarn', ['Library/Caches/Yarn']],
+  ['Deno', ['Library/Caches/deno']],
+  ['Gradle', ['.gradle']],
+  ['Maven', ['.m2']],
+  ['Rust（Cargo）', ['.cargo']],
+  ['Python（pip）', ['Library/Caches/pip']],
+  ['Homebrew', ['Library/Caches/Homebrew']],
+  ['CocoaPods', ['Library/Caches/CocoaPods']],
+  ['Playwright 浏览器', ['Library/Caches/ms-playwright']],
+  ['其他工具的缓存', ['.cache']],
+]
+
+const UNNAMED = '没有名字的模拟器'
+/** Every simulator with the name it has in Xcode, and its system: two of them are often called the same. */
+function simulators(devices: string): Root[] {
+  let ids: string[]
+  try {
+    ids = readdirSync(devices).filter((name) => /^[0-9A-F-]{36}$/i.test(name))
+  } catch {
+    // None, or not to be read: the whole folder is then measured as one.
+    return []
+  }
+  return ids.map((id) => {
+    const path = join(devices, id)
+    let plist = ''
+    try {
+      plist = readFileSync(join(path, 'device.plist'), 'utf8')
+    } catch {
+      // Listed without its name.
+    }
+    const value = (key: string) => plist.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`))?.[1]
+    const name = value('name')?.replace(/&(amp|lt|gt|quot|apos);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[e]!)
+    const system = value('runtime')?.match(/SimRuntime\.([A-Za-z]+)-([\d-]+)$/)
+    return [name ? name + (system ? `（${system[1]} ${system[2].replaceAll('-', '.')}）` : '') : UNNAMED, path]
+  })
 }
 
 export function specs(home: string, appDirs: string[]): Spec[] {
@@ -115,18 +80,12 @@ export function specs(home: string, appDirs: string[]): Spec[] {
     {
       id: 'dev',
       parts: [
-        ['模拟器数据', [join(dev, 'CoreSimulator')]],
-        ['Xcode 构建产物', [join(dev, 'Xcode/DerivedData'), join(dev, 'Xcode/Archives')]],
-        [
-          '依赖缓存',
-          ['.npm', '.cache', '.gradle', '.cargo', '.m2', '.pnpm-store', 'Library/pnpm', 'go/pkg']
-            .concat(['pip', 'Homebrew', 'Yarn', 'CocoaPods', 'ms-playwright', 'pnpm', 'go-build', 'deno'].map((n) => `Library/Caches/${n}`))
-            .map(h),
-        ],
+        ['模拟器数据', [...simulators(join(dev, 'CoreSimulator/Devices')), ['模拟器共用的文件', join(dev, 'CoreSimulator')]]],
+        ['Xcode 构建产物', [['编译中间文件', join(dev, 'Xcode/DerivedData')], ['打包归档', join(dev, 'Xcode/Archives')]]],
+        ['依赖缓存', DEPENDENCIES.flatMap(([name, paths]) => paths.map((p): Root => [name, h(p)]))],
         ['其他开发文件', [dev]],
       ],
     },
-    { id: 'apps', each: appDirs },
     {
       id: 'personal',
       parts: [
@@ -138,6 +97,7 @@ export function specs(home: string, appDirs: string[]): Spec[] {
         ['音乐', [h('Music')]],
       ],
     },
+    { id: 'apps', each: appDirs },
     {
       id: 'cache',
       parts: [
@@ -154,80 +114,79 @@ export function diskInfo(path: string): Disk {
   return { total: s.blocks * s.bsize, free: s.bavail * s.bsize }
 }
 
-export function analyzeSpace(options: SpaceOptions): SpaceResult {
+export async function analyzeSpace(options: SpaceOptions): Promise<SpaceResult> {
   const { home, appDirs, only, onDone, onProgress, categoryTimeoutMs = 120_000 } = options
   const all = specs(home, appDirs)
-  const walk: Walk = {
-    never: new Set([join(home, 'Library/Containers'), join(home, 'Library/Group Containers')]),
-    claimed: new Set(all.flatMap((s) => (s.parts ?? []).flatMap(([, roots]) => roots))),
-    seen: new Set(),
+  const rules: Rules = {
+    never: [join(home, 'Library/Containers'), join(home, 'Library/Group Containers')],
+    claimed: all.flatMap((s) => (s.parts ?? []).flatMap(([, roots]) => roots.map(pathOf))),
     cachesDir: join(home, 'Library/Caches'),
-    deadline: 0,
   }
+  const seen = new Set<string>()
+  const pool = options.pool?.(rules)
 
   const categories: Category[] = []
-  for (const spec of all) {
-    if (only && !only.includes(spec.id)) continue
-    walk.deadline = Date.now() + categoryTimeoutMs
-    let parts: Part[] = []
-    const states: ReadState[] = []
-    // What finished walks of this category found; the running walk reports on top of it.
-    let bytes = 0
-    let part: string | undefined
-    let told = 0
-    // At most a few times a second, however fast the entries go by.
-    const tell = (running = 0) => {
-      const now = Date.now()
-      if (now - told < 150) return
-      told = now
-      onProgress?.({ id: spec.id, bytes: bytes + running, part })
-    }
-    walk.tick = tell
-    const sized = (root: string) => {
-      const size = measure(root, walk)
-      bytes += size.bytes
-      // Many small folders never reach a tick of their own; say where things stand after each.
-      tell()
-      return size
-    }
-    onProgress?.({ id: spec.id, bytes: 0 })
-    if (spec.parts) {
-      for (const [name, roots] of spec.parts) {
-        part = name
-        const sizes = roots.map((root) => {
-          // A cache folder of a chat app is skipped even when named as a root.
-          if (dirname(root) === walk.cachesDir && CHAT.test(basename(root))) return { bytes: 0, state: 'absent' as const }
-          return sized(root)
-        })
-        const state = combine(sizes.map((s) => s.state))
-        states.push(state)
-        if (state !== 'absent') parts.push({ name, bytes: sizes.reduce((n, s) => n + s.bytes, 0), state })
+  try {
+    for (const spec of all) {
+      if (only && !only.includes(spec.id)) continue
+      onProgress?.({ id: spec.id, bytes: 0 })
+      const states: ReadState[] = []
+      // The folders of the category, each with the part it counts towards.
+      const names: string[] = []
+      const roots: { part: number; path: string; name?: string }[] = []
+      for (const [name, paths] of spec.parts ?? []) {
+        names.push(name)
+        // A cache folder of a chat app is skipped even when named as a root.
+        for (const root of paths) {
+          const path = pathOf(root)
+          if (dirname(path) !== rules.cachesDir || !CHAT.test(basename(path))) roots.push({ part: names.length - 1, path, name: typeof root === 'string' ? undefined : root[0] })
+        }
       }
-    } else {
-      for (const dir of spec.each!) {
-        let names: string[]
+      for (const dir of spec.each ?? []) {
         try {
-          names = readdirSync(dir)
+          for (const name of readdirSync(dir)) {
+            if (name.startsWith('.')) continue
+            names.push(name.replace(/\.app$/, ''))
+            roots.push({ part: names.length - 1, path: join(dir, name) })
+          }
         } catch (e) {
           if (!missing(e)) states.push('denied')
-          continue
-        }
-        for (const name of names) {
-          if (name.startsWith('.')) continue
-          part = name.replace(/\.app$/, '')
-          const size = sized(join(dir, name))
-          states.push(size.state)
-          parts.push({ name: name.replace(/\.app$/, ''), bytes: size.bytes, state: size.state })
         }
       }
+
+      let told = 0
+      const sizes = await measureAll(roots.map((r) => r.path), {
+        rules,
+        pool,
+        seen,
+        deadline: Date.now() + categoryTimeoutMs,
+        // At most a few times a second, however fast the entries go by.
+        tick: (bytes, root) => {
+          const now = Date.now()
+          if (now - told < 150) return
+          told = now
+          onProgress?.({ id: spec.id, bytes, part: names[roots[root].part] })
+        },
+      })
+
+      const parts: Part[] = []
+      names.forEach((name, part) => {
+        const mine = sizes.filter((_, i) => roots[i].part === part)
+        const inside: Inner[] = sizes.flatMap((s, i) => (roots[i].part === part && roots[i].name && (s.bytes > 0 || s.state === 'denied') ? [{ ...s, name: roots[i].name, key: relative(home, roots[i].path) }] : []))
+        const state = combine(mine.map((s) => s.state))
+        states.push(state)
+        // An app that is in the folder is listed, whatever came of reading it.
+        if (state !== 'absent' || spec.each) parts.push({ name, bytes: mine.reduce((n, s) => n + s.bytes, 0), state, ...(inside.length && { inside: inside.sort((a, b) => b.bytes - a.bytes) }) })
+      })
+      parts.sort((a, b) => b.bytes - a.bytes)
+      const total = parts.reduce((n, p) => n + p.bytes, 0)
+      const state = combine(states)
+      categories.push({ id: spec.id, bytes: total, state, parts })
+      onProgress?.({ id: spec.id, bytes: total, done: true, state, parts })
+      onDone?.(spec.id)
     }
-    parts.sort((a, b) => b.bytes - a.bytes)
-    const total = parts.reduce((n, p) => n + p.bytes, 0)
-    const state = combine(states)
-    categories.push({ id: spec.id, bytes: total, state, parts })
-    walk.tick = undefined
-    onProgress?.({ id: spec.id, bytes: total, done: true, state, parts })
-    onDone?.(spec.id)
+  } finally {
+    pool?.close()
   }
 
   const disk = diskInfo(home)

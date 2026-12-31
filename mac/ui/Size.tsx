@@ -31,3 +31,11 @@ export function Size({ bytes, rise, split }: { bytes: number; rise?: number; spl
     </>
   )
 }
+
+/** A number of things, whose digits roll in the same way. */
+export const Count = ({ count, unit }: { count: number; unit: string }) => (
+  <>
+    <NumberFlow value={count} />
+    <u>{unit}</u>
+  </>
+)

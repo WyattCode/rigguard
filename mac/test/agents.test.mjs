@@ -73,7 +73,7 @@ test('items are grouped by what can be done with them, using real plutil', () =>
   assert.equal(by['org.gone.helper'].orphan, true)
   assert.equal(by['org.gone.helper'].group, 'look')
   assert.equal(by['org.mystery'].group, 'look')
-  assert.equal(by['org.mystery'].note, '没有收录它的说明')
+  assert.equal(by['org.mystery'].note, '暂无说明')
   assert.equal(by['org.mystery'].program, '/bin/sh')
   assert.equal(by['org.demo.inhome'].program, '~/bin/tool')
   // A script launcher: show the script, or the command when there is no file.
@@ -82,7 +82,7 @@ test('items are grouped by what can be done with them, using real plutil', () =>
   // An identifier with the app's name as a whole part is listed under that app; a longer word is not.
   assert.equal(by['so.vendor.demo.login'].name, 'Demo')
   assert.equal(by['so.vendor.demo.login'].group, 'look')
-  assert.match(by['so.vendor.demo.login'].note, /^看标识像是 Demo 的组件/)
+  assert.match(by['so.vendor.demo.login'].note, /^可能是 Demo 的组件/)
   assert.equal(by['so.vendor.demonstration'].name, 'so.vendor.demonstration')
   // Unrelated services under one prefix keep their own names, so each gets its own row.
   assert.equal(by['homebrew.mxcl.redis'].name, 'Homebrew 服务 · redis')

@@ -9,7 +9,7 @@
     "target": [{ "target": "dir", "arch": ["arm64"] }],
     "identity": null,
     "minimumSystemVersion": "14.0",
-    "icon": "build/icon.png",
+    "icon": "mac/build/icon.png",
     "category": "public.app-category.utilities"
   }
 }

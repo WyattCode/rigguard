@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { readOnly, run } from '../engine/agents.ts'
@@ -22,7 +22,7 @@ else {
     // Development only: point the app at a made-up home folder.
     const fake = app.isPackaged ? undefined : process.env.ISWEEP_HOME
     const home = fake ?? homedir()
-    const { busy } = registerIpc({
+    const { busy, cleaning, askIn } = registerIpc({
       home,
       library: fake ? join(fake, 'MachineLibrary') : '/Library',
       appDirs: [fake ? join(fake, 'MachineApplications') : '/Applications', join(home, 'Applications')],
@@ -52,9 +52,10 @@ else {
     let settings: BrowserWindow | undefined
     const openSettings = () => {
       if (settings) return settings.focus()
-      settings = createWindow({ width: 520, height: 440, minWidth: 520, minHeight: 440, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, title: 'iSweep 设置' }, 'settings')
+      settings = createWindow({ width: 520, height: 330, minWidth: 520, minHeight: 330, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, title: 'iSweep 设置' }, 'settings')
       settings.on('closed', () => (settings = undefined))
     }
+    ipcMain.handle('preferences', openSettings)
     /** A menu command for the main window. While the access card is up the window is put back first. */
     const tell = (command: MenuCommand) => () => {
       if (!mainWindow) return
@@ -82,12 +83,12 @@ else {
           // Every action in the toolbar is here too, with a key of its own.
           label: '文件',
           submenu: [
-            { label: '开始分析', accelerator: 'Command+R', click: tell('analyze') },
-            { label: '取消分析', accelerator: 'Command+.', click: tell('cancel') },
+            { label: '开始扫描', accelerator: 'Command+R', click: tell('analyze') },
+            { label: '取消扫描', accelerator: 'Command+.', click: tell('cancel') },
             { type: 'separator' },
             // Not Command+A: that selects text, which the paths on screen can be.
-            { label: '全选可清理的', accelerator: 'Shift+Command+A', click: tell('pickAll') },
-            { label: '清理勾选的项…', accelerator: 'Command+Backspace', click: tell('clean') },
+            { label: '全选可清理的内容', accelerator: 'Shift+Command+A', click: tell('pickAll') },
+            { label: '清理所选内容…', accelerator: 'Command+Backspace', click: tell('clean') },
             { type: 'separator' },
             { role: 'close', label: '关闭窗口' },
           ],
@@ -101,11 +102,40 @@ else {
             { label: '记录', accelerator: 'Command+3', click: tell('log') },
             { type: 'separator' },
             { label: '返回', accelerator: 'Command+[', click: tell('back') },
+            { label: '前进', accelerator: 'Command+]', click: tell('forward') },
           ],
         },
         { role: 'windowMenu' },
       ]),
     )
+
+    // Quitting cuts a clean short, so that is asked about first. Nothing is lost by waiting for the answer.
+    let sure = false
+    const leave = () => {
+      sure = true
+      app.quit()
+    }
+    /** The same question without a window, or when the window does not know of the clean. Once: a second press does not put up a second one. */
+    let asking = false
+    const ask = () => {
+      if (asking) return
+      asking = true
+      void dialog.showMessageBox({ message: '正在清理，要退出吗？', detail: '已删除的内容无法恢复，其余内容不再清理。', buttons: ['继续清理', '退出'], defaultId: 0, cancelId: 0 }).then(({ response }) => {
+        asking = false
+        if (response === 1) leave()
+      })
+    }
+    // Only an answer to the question cuts a clean short. A window that never saw one cannot.
+    ipcMain.handle('quit', (_e, answered: boolean) => (answered === true || !cleaning() ? leave() : ask()))
+    app.on('before-quit', (event) => {
+      if (sure || !cleaning()) return
+      event.preventDefault()
+      if (!mainWindow) return ask()
+      // Brought back first: the window may be hidden behind the access card.
+      if (!mainWindow.isVisible()) guide.close()
+      mainWindow.show()
+      askIn(mainWindow.webContents, tell('quit'))
+    })
 
     open()
     // Coming back to iSweep while the access card is up puts the card away and brings the window back.

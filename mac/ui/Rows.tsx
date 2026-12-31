@@ -2,80 +2,87 @@ import type { ReactNode } from 'react'
 import { once } from './focus'
 import { Icon, type IconName } from './Icon'
 
-/** A list with its name above it. */
-export function Group({ title, side, big, children }: { title: string; side?: ReactNode; /** The list that gives way first when the window is small. */ big?: boolean; children: ReactNode }) {
-  return (
-    <section className={big ? 'grp big' : 'grp'}>
-      <div className="ghd">
-        <h3>{title}</h3>
-        {side}
-      </div>
-      <div className="list">{children}</div>
-    </section>
-  )
-}
+export const Tile = ({ icon }: { icon: IconName }) => <span className="ti" aria-hidden><Icon name={icon} /></span>
+
+/** The words of a line: a name, and one line about it that may be cut short. */
+export const Words = ({ title, line, children }: { title: ReactNode; line?: ReactNode; children?: ReactNode }) => (
+  <span className="tx">
+    <b>{title}</b>
+    {line && <small>{line}</small>}
+    {children}
+  </span>
+)
 
 interface RowProps {
-  /** At the start of the line: a tick box, an icon, a mark. */
+  /** At the start of the line: an icon, or something in its place. */
+  icon?: IconName
   lead?: ReactNode
+  /** When it happened, before everything else. */
+  time?: string
   title: ReactNode
   line?: ReactNode
-  /** At the end of the line: a size, a switch, a button. */
+  /** At the end of the line: a size, a mark, a button. */
   right?: ReactNode
-  /** Opens something: the line ends in a chevron. */
-  chev?: boolean
-  slim?: boolean
-  /** Not there yet, or not the point. */
-  faint?: boolean
-  /** With `onClick`: the line is a tick box, and this is whether it is ticked. */
-  checked?: boolean
+  /** How much of the biggest line of the list this one is, 0 to 1. `rest`: what is left over, in the grey it has in the disk bar. */
+  bar?: number
+  rest?: boolean
+  /** off: nothing to do with it now. picked: goes in this clean. */
+  look?: string
+  /** The line opens something, and ends in an arrow. */
   onClick?: () => void
   label?: string
-  /** The full text, for a line that may be cut short. */
-  hint?: string
-  /** To find the line again, for one that opens a page of its own. */
+  /** To find the line again when one comes back to it. */
   name?: string
+  hint?: string
 }
 
-/** One line of a list. Text starts on one edge and what is at the end stops on one edge, in every list of a column. */
-export function Row({ lead, title, line, right, chev, slim, faint, checked, onClick, label, hint, name }: RowProps) {
-  const cls = ['row', slim && 'slim', faint && 'faint'].filter(Boolean).join(' ')
+/** One line of a list. */
+export function Row({ icon, lead, time, title, line, right, bar, rest, look = '', onClick, label, name, hint }: RowProps) {
   const inner = (
     <>
-      {lead ?? <span />}
-      <span className="tx">
-        <b>{title}</b>
-        {line && <small>{line}</small>}
-      </span>
-      {right ?? <span />}
-      <span className="chev">{chev && <Icon name="chevron" size={12} w={2.2} />}</span>
+      {time && <span className="time">{time}</span>}
+      {icon ? <Tile icon={icon} /> : lead}
+      <Words title={title} line={line}>
+        {bar !== undefined && <span className="bb" aria-hidden><i style={{ width: `${Math.max(1, bar * 100)}%`, background: rest ? 'var(--other)' : undefined }} /></span>}
+      </Words>
+      {right}
     </>
   )
-  if (!onClick) return <div className={cls} title={hint}>{inner}</div>
+  if (!onClick) return <div className={`row ${look}`} title={hint}>{inner}{rest && <i className="gap" aria-hidden />}</div>
   return (
-    <button type="button" className={cls} title={hint} aria-label={label} role={checked === undefined ? undefined : 'checkbox'} aria-checked={checked} data-name={name} onKeyDown={once} onClick={onClick}>
+    <button type="button" className={`row ${look}`} title={hint} aria-label={label} data-name={name} onKeyDown={once} onClick={onClick}>
       {inner}
+      <Icon name="next" size={14} w={2.2} />
     </button>
   )
 }
 
-/** A grey square with the icon of what the line is about. */
-export const Tile = ({ icon }: { icon: IconName }) => (
-  <span className="tile" aria-hidden>
-    <Icon name={icon} size={16} w={1.8} />
-  </span>
-)
-
-/** Where a step stands: finished, under way, not begun, or not finished properly. */
-export function Mark({ state }: { state: 'done' | 'now' | 'wait' | 'warn' }) {
+/** A line that is ticked. `link` ties it to its sandbag, `slice` when it is only a part of what is in there; `open` leads to the things it is made of. */
+export function Pick({ icon, title, line, right, checked, toggle, link, slice, open, hint }: { icon?: IconName; title: string; line?: string; right: ReactNode; checked: boolean | 'mixed'; toggle: () => void; link?: string; slice?: boolean; open?: { label: string; name: string; go: () => void }; hint?: string }) {
   return (
-    <span className={`lead ${state}`} aria-hidden>
-      {state === 'done' && <Icon name="check" size={16} w={2.4} />}
-      {state === 'now' && <i className="spin" />}
-      {state === 'warn' && <Icon name="warn" size={16} w={1.8} />}
-    </span>
+    <div className={checked ? 'row pickd' : 'row off'} data-link={link} data-slice={slice || undefined}>
+      <button type="button" className="hit" role="checkbox" aria-checked={checked} title={hint} onKeyDown={once} onClick={toggle}>
+        <span className="cb"><Icon name="check" size={14} w={3} /></span>
+        {icon && <Tile icon={icon} />}
+        <Words title={title} line={line} />
+      </button>
+      {open && <Link name={open.name} label={open.label} act={open.go}>挑选</Link>}
+      {right}
+    </div>
   )
 }
+
+/** Words that lead somewhere. */
+export const Link = ({ children, act, label, name }: { children: ReactNode; act: () => void; label?: string; name?: string }) => (
+  <button type="button" className="lnk" aria-label={label} data-name={name} onClick={act}>
+    {children}
+    <Icon name="next" size={13} w={2.4} />
+  </button>
+)
+
+/** Where a step stands, at the end of its line. */
+export const Mark = ({ state }: { state: 'done' | 'now' | 'wait' }) =>
+  state === 'done' ? <span className="tick" aria-hidden><Icon name="check" size={18} w={2.6} /></span> : <i className={state === 'now' ? 'spin' : 'dot'} aria-hidden />
 
 /** A size at the end of a line: the figure in ink, the unit beside it in grey. */
 export const Amount = ({ value, unit }: { value: string; unit: string }) => (
@@ -85,25 +92,33 @@ export const Amount = ({ value, unit }: { value: string; unit: string }) => (
   </span>
 )
 
-/** Something that has to be said above the lists. An error stays until it is dealt with. */
-export function Call({ children, action, tone, role }: { children: ReactNode; action?: ReactNode; tone?: 'bad' | 'ok'; role?: 'alert' | 'status' }) {
+/** Something that has to be said above the lists, or, `plain`, that is only good to know. */
+export function Call({ children, action, icon = 'warn', role = 'status', plain }: { children: ReactNode; action?: ReactNode; icon?: IconName; role?: 'alert' | 'status'; plain?: boolean }) {
   return (
-    <div className={tone ? `call ${tone}` : 'call'} role={role}>
-      <Icon name={tone === 'ok' ? 'check' : 'warn'} size={16} w={1.8} />
+    <div className={plain ? 'call b' : 'call'} role={role}>
+      <Icon name={icon} />
       <span>{children}</span>
       {action}
     </div>
   )
 }
 
-/** A page with one thing to say: nothing there, or something went wrong. */
-export function State({ icon, title, line, action, role }: { icon: IconName; title: string; line: ReactNode; action?: ReactNode; role?: 'alert' | 'status' }) {
+/** The one line above the main button. */
+export const Say = ({ icon, children }: { icon: IconName; children: ReactNode }) => (
+  <p className="say">
+    <Icon name={icon} size={18} />
+    <span>{children}</span>
+  </p>
+)
+
+/** A page with one thing to say: nothing there, being read, or something went wrong. */
+export function State({ icon, title, line, action, role = 'status' }: { icon?: IconName; title?: string; line: ReactNode; action?: ReactNode; role?: 'alert' | 'status' }) {
   return (
-    <div className="state" role={role}>
-      <span className="tile big" aria-hidden><Icon name={icon} size={22} w={1.8} /></span>
-      <h2>{title}</h2>
+    <div className="none" role={role}>
+      {icon ? <Tile icon={icon} /> : <i className="spin" aria-hidden />}
+      {title && <b>{title}</b>}
       <p>{line}</p>
-      {action && <div className="acts">{action}</div>}
+      {action}
     </div>
   )
 }

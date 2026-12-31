@@ -194,9 +194,9 @@ export function listBackground(options: AgentOptions): BackgroundList {
     else if (!known && !owner) group = 'look'
 
     const kind = item.plist?.KeepAlive ? '一直在后台运行' : item.plist?.RunAtLoad ? '登录或开机时启动' : '按需启动'
-    let note = known?.note ?? (owner ? `属于 ${owner}` : '没有收录它的说明')
-    if (orphan) note = '它要运行的程序已经不在了'
-    else if (keep) note = '远程控制、输入法或安全类软件，不建议关闭'
+    let note = known?.note ?? (owner ? `属于 ${owner}` : '暂无说明')
+    if (orphan) note = '对应的程序已不存在'
+    else if (keep) note = '远程控制、输入法或安全类软件，建议保留'
     else if (item.scope === 'embedded') note = '只能在系统设置里开关'
     else if (item.scope !== 'user') note = `系统级，改动需要管理员权限。${note}`
 
@@ -274,7 +274,7 @@ export function listBackground(options: AgentOptions): BackgroundList {
     if (!owner) continue
     item.name = owner
     item.app ??= apps.find((a) => a.name === owner)?.path
-    if (item.note === '没有收录它的说明') item.note = `看标识像是 ${owner} 的组件，没有收录它的说明`
+    if (item.note === '暂无说明') item.note = `可能是 ${owner} 的组件`
   }
 
   items.sort((a, b) => a.name.localeCompare(b.name, 'zh'))
