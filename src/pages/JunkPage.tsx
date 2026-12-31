@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Check, RefreshCw, Trash2 } from 'lucide-react';
 import type { JunkItem, JunkReport, JunkResult, JunkStep } from '../../electron/engine/types';
+import { isConfirmationCancelled } from '../../electron/engine/confirmation';
 import { SpaceAnalysis } from '../components/SpaceAnalysis';
 import { Head, useQuickFacts } from '../components/Head';
 import { useRoom } from '../components/useRoom';
 import { Strip } from '../components/Strip';
 import type { Slice } from '../lib/memory';
-import { Dialog, Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
+import { Row, Section, StateIcon, Tick, fmtMb } from '../components/ui';
 
 /** A clean from the moment it is confirmed until the person closes its result. */
 interface Run {
@@ -52,6 +53,7 @@ const unticked = new Set<string>();
 
 async function scan(keepError = false) {
   if (state.scanning) return;
+  again = false;
   set({ scanning: true, live: null, ...(keepError ? {} : { error: '' }) });
   const off = window.iguard.onJunkScan((live) => set({ live }));
   try {
@@ -74,33 +76,46 @@ async function scan(keepError = false) {
 const SHORTEST_MS = 1200;
 const HOLD_MS = 500;
 
-async function clean(items: JunkItem[], onCleaned: () => void) {
+async function clean(items: JunkItem[], onCleaned: () => Promise<void>, onBusyChange?: (busy: boolean) => void) {
   if (cleaningNow() || items.length === 0) return;
+  onBusyChange?.(true);
   set({ run: { items, steps: [], result: null }, error: '' });
   const off = window.iguard.onJunkProgress((steps) => state.run && set({ run: { ...state.run, steps } }));
   const began = Date.now();
   let failed = false;
+  let cancelled = false;
+  let cleaned = false;
   try {
     const result = await window.iguard.junkClean(items.map((i) => i.id));
     // A clean of a few files would otherwise flash past before it could be seen.
     await new Promise((r) => setTimeout(r, Math.max(HOLD_MS, SHORTEST_MS - (Date.now() - began))));
     if (state.run) set({ run: { ...state.run, result } });
-    onCleaned();
+    cleaned = true;
+    await onCleaned();
   } catch (e) {
-    failed = true;
-    set({ run: null, error: `清理失败：${message(e)}` });
+    if (isConfirmationCancelled(e)) {
+      cancelled = true;
+      set({ run: null, error: '' });
+    } else {
+      failed = true;
+      set({ run: cleaned ? state.run : null, error: `${cleaned ? '清理后的刷新失败' : '清理失败'}：${message(e)}` });
+    }
   } finally {
     off();
     // Measured again behind the result, so the new figures are ready when it is closed.
-    void scan(failed);
+    if (!cancelled && !cleaned) void scan(failed);
+    onBusyChange?.(false);
   }
 }
 
 /** Something was cleaned from elsewhere, so the figures here are out of date. */
-export function junkChanged() {
-  if (state.scanning) again = true;
-  else if (listeners.size > 0) void scan();
-  else if (!cleaningNow()) set({ report: null, run: null });
+export async function junkChanged(): Promise<void> {
+  if (cleaningNow() || state.scanning) {
+    again = true;
+    return;
+  }
+  if (listeners.size > 0) await scan();
+  else set({ report: null, run: null });
 }
 
 /** Biggest first, the same order as the bar in the header; what could not be measured comes last. */
@@ -242,15 +257,21 @@ export const JunkStrip: React.FC = () => {
     const stays = items.filter((i) => !s.picked.has(i.id));
     const goes = items.filter((i) => s.picked.has(i.id));
     const held = goes.filter((i) => i.stuck);
+    const heldMb = total(held);
+    const staysMb = total(stays);
+    const heldSlice: Slice[] = heldMb >= 1 ? [{ key: 'held', name: '可能被占用', mb: heldMb, kind: 'prog' }] : [];
+    const staysSlice: Slice[] =
+      staysMb >= 1 ? [{ key: 'stays', name: stays.length === 1 ? stays[0].name : '未选择', mb: staysMb, kind: 'other' }] : [];
     const rest = (x: Slice) => Number(x.key.startsWith('rest-'));
     slices = [
       // What stayed behind last time is drawn as plain use: it is ticked, but may stay again.
-      ...[...parts(goes.filter((i) => !i.stuck).map((i) => part(i, 'save')), PARTS - 2), ...parts(held.map((i) => part(i, 'prog')), 1).map((x) => ({ ...x, key: 'held', name: '可能被占用' }))].sort((a, b) => rest(a) - rest(b) || b.mb - a.mb),
-      ...parts(stays.map((i) => part(i, 'other')), 1).map((x) => ({ ...x, name: stays.length === 1 ? x.name : '未选择' }))
-    ];
+      ...parts(goes.filter((i) => !i.stuck).map((i) => part(i, 'save')), PARTS - 2),
+      ...heldSlice
+    ].sort((a, b) => rest(a) - rest(b) || b.mb - a.mb);
+    slices = [...slices, ...staysSlice];
   }
   if (slices.length === 0) slices = [{ key: 'none', name: nothing, mb: 1, kind: 'free', bare: true }];
-  return <Strip title={title} warn={facts?.cLow} note={facts && facts.cTotalGb > 0 ? `C 盘剩余 ${Math.round(facts.cFreeGb)} GB，共 ${Math.round(facts.cTotalGb)} GB` : ''} slices={slices} />;
+  return <Strip title={title} warn={facts?.cLow} note={facts && facts.cTotalGb > 0 ? `系统盘剩余 ${Math.round(facts.cFreeGb)} GB，共 ${Math.round(facts.cTotalGb)} GB` : ''} slices={slices} />;
 };
 
 /** With nothing to clean, what was looked through is the only thing left to tell. */
@@ -267,13 +288,12 @@ const Looked: React.FC<{ items: JunkItem[] }> = ({ items }) => {
   );
 };
 
-export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => {
+export const JunkPage: React.FC<{ onCleaned: () => Promise<void>; busy: boolean; onBusyChange: (busy: boolean) => void }> = ({ onCleaned, busy, onBusyChange }) => {
   const s = useSyncExternalStore(subscribe, () => state);
-  const [asking, setAsking] = React.useState(false);
 
   useEffect(() => {
-    if (!state.report) void scan();
-  }, []);
+    if (!busy && !state.report) void scan();
+  }, [busy]);
 
   const { run, report } = s;
   const result = run?.result ?? null;
@@ -289,7 +309,6 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
   // Counted before anything is deleted, so files that turn out to be in use make it less;
   // a folder too large to finish counting can make it more.
   const upTo = picked.some((i) => i.partial) ? '预计' : '最多';
-  const openApps = [...new Set(picked.flatMap((i) => i.openApp ?? []))];
 
   const live = phase === 'scanning' ? (s.live ?? []) : [];
   const checked = live.filter((i) => !i.measuring).length;
@@ -331,10 +350,12 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
     const now = run.items.find((i) => i.id === steps.find((x) => x.state === 'running')?.id);
     sub = `${now ? `当前：${now.name}，` : ''}已完成 ${cleaned} / ${run.items.length} 项。`;
   } else if (result) {
-    title = result.deletedFiles === 0 ? '未删除任何文件' : result.freedMb < 1 ? '清理完成' : `已释放 ${fmtMb(figureMb)}`;
+    const incomplete = result.failed.length > 0 || result.denied.length > 0 || result.skippedFiles > 0;
+    title = incomplete ? '部分清理未完成' : result.deletedFiles === 0 ? '未删除任何文件' : result.freedMb < 1 ? '清理完成' : `已释放 ${fmtMb(figureMb)}`;
     sub = [
       result.deletedFiles > 0 ? `已删除 ${result.deletedFiles.toLocaleString()} 个文件。` : '',
       result.skippedFiles > 0 ? `${result.skippedFiles.toLocaleString()} 个文件被占用或无访问权限，未删除。` : '',
+      result.denied.length > 0 ? `${result.denied.join('、')}无访问权限，未读取。` : '',
       result.failed.length > 0 ? `${result.failed.join('、')}清理失败。` : ''
     ].join('');
   } else if (phase === 'ready' && report) {
@@ -358,12 +379,12 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
           phase === 'ready' ? (
             <>
               {items.length > 0 && (
-                <button className="btn pri big" onClick={() => setAsking(true)} disabled={on === 0}>
+                <button className="btn pri big" onClick={() => void clean(picked, onCleaned, onBusyChange)} disabled={on === 0 || busy}>
                   <Trash2 />
                   {on > 0 ? `清理已选 ${on} 项` : '请先选择项目'}
                 </button>
               )}
-              <button className="btn big" onClick={() => scan()}>
+              <button className="btn big" onClick={() => scan()} disabled={busy}>
                 <RefreshCw />
                 重新扫描
               </button>
@@ -428,7 +449,7 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
                     label={f.path}
                     sub={`${fmtMb(f.sizeMb)}，下载已超过 7 天`}
                     control={
-                      <button className="btn" onClick={() => window.iguard.showInFolder(f.path)} aria-label={`打开 ${f.name} 的位置`}>
+                      <button className="btn" onClick={() => void window.iguard.showInFolder(f.path).catch(() => {})} aria-label={`打开 ${f.name} 的位置`}>
                         打开位置
                       </button>
                     }
@@ -441,40 +462,6 @@ export const JunkPage: React.FC<{ onCleaned: () => void }> = ({ onCleaned }) => 
         </>
       )}
 
-      {asking && (
-        <Dialog label="确认清理" onClose={() => setAsking(false)} alert width={460}>
-          <h2>{pickedMb >= 1 ? `清理 ${on} 项，${upTo}释放 ${fmtMb(pickedMb)}？` : `清理 ${on} 项？`}</h2>
-          <ul className="dl">
-            {picked.map((i) => (
-              <li key={i.id}>
-                <span>{i.name}</span>
-                <b className="num">{size(i)}</b>
-              </li>
-            ))}
-          </ul>
-          {doubt && <p>{doubt}</p>}
-          <p>
-            删除后无法恢复。
-            {picked.some((i) => i.group === 'cache') && '缓存清理后，下次使用时将重新下载或生成。'}
-            {picked.some((i) => i.group === 'recycle') && '回收站中的文件将被永久删除。'}
-          </p>
-          {openApps.length > 0 && <p className="warnt">{openApps.join('、')} 正在运行，退出后可清理更多。</p>}
-          <div className="acts">
-            <button data-safe className="btn" onClick={() => setAsking(false)}>
-              取消
-            </button>
-            <button
-              className="btn pri"
-              onClick={() => {
-                setAsking(false);
-                void clean(picked, onCleaned);
-              }}
-            >
-              清理
-            </button>
-          </div>
-        </Dialog>
-      )}
     </>
   );
 };

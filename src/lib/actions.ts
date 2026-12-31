@@ -1,4 +1,5 @@
 import type { ActionItem, AnomalyItem, BackgroundApp, ProcessRow, SealedTargetStatus, StartupItem, StartupSource } from '../../electron/engine/types';
+import { killActionId } from '../../electron/engine/processIdentity';
 
 /**
  * Turns a live anomaly into the queueable action the executor understands.
@@ -7,7 +8,7 @@ import type { ActionItem, AnomalyItem, BackgroundApp, ProcessRow, SealedTargetSt
 export function anomalyToAction(an: AnomalyItem): ActionItem {
   if (an.actionKind === 'seal_target') {
     return {
-      id: an.id,
+      id: `seal_${an.targetKey}`,
       kind: 'seal_target',
       title: `重新禁止后台运行：${an.label}`,
       impactNote: an.sideEffect,
@@ -17,13 +18,13 @@ export function anomalyToAction(an: AnomalyItem): ActionItem {
     };
   }
   return {
-    id: an.id,
+    id: killActionId(an.processName, an.processPath),
     kind: 'kill_process',
-    title: `结束异常进程：${an.label} (${an.metricText})`,
+    title: `结束异常进程：${an.label} (${an.metricText})${an.processPath ? ` · ${an.processPath}` : ''}`,
     impactNote: an.sideEffect,
     rollbackNote: an.rollbackHint,
     requiresAdmin: false,
-    payload: { processName: an.processName }
+    payload: { processName: an.processName, ...(an.processPath ? { processPath: an.processPath } : {}) }
   };
 }
 
@@ -54,14 +55,15 @@ export function startupToAction(item: StartupItem): ActionItem {
 }
 
 export function killToAction(p: ProcessRow): ActionItem {
+  const path = p.path || p.iconPath;
   return {
-    id: `proc_${p.name}`,
+    id: killActionId(p.name, path),
     kind: 'kill_process',
-    title: `结束程序：${p.label}`,
+    title: `结束程序：${p.label}${path ? ` · ${path}` : ''}`,
     impactNote: `结束 ${p.count} 个 ${p.name} 进程，未保存的内容会丢失。`,
     rollbackNote: '重新打开该程序即可。',
     requiresAdmin: false,
-    payload: { processName: p.name }
+    payload: { processName: p.name, ...(path ? { processPath: path } : {}) }
   };
 }
 

@@ -41,16 +41,20 @@ export const CommandPalette: React.FC<Props> = ({ open, commands, onClose }) => 
     : commands;
 
   useEffect(() => {
-    if (open) {
-      setQuery('');
-      setActiveIdx(0);
-      setTimeout(() => inputRef.current?.focus(), 20);
-    }
+    if (!open) return;
+    setQuery('');
+    setActiveIdx(0);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    return () => window.clearTimeout(timer);
   }, [open]);
 
   useEffect(() => {
     setActiveIdx(0);
   }, [query]);
+
+  useEffect(() => {
+    setActiveIdx((i) => Math.min(i, Math.max(0, filtered.length - 1)));
+  }, [filtered.length]);
 
   useEffect(() => {
     if (!open) return;

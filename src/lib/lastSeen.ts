@@ -41,12 +41,29 @@ const ABOUT: [RegExp, string][] = [
 ];
 const inTodaysWords = (text: string, words: [RegExp, string][]) => words.reduce((t, [was, is]) => t.replace(was, is), text);
 
+const isSeenProgram = (value: unknown): value is SeenProgram => {
+  if (!value || typeof value !== 'object') return false;
+  const p = value as Partial<SeenProgram>;
+  return (
+    typeof p.key === 'string' &&
+    typeof p.name === 'string' &&
+    typeof p.mb === 'number' &&
+    Number.isFinite(p.mb) &&
+    (p.about === undefined || typeof p.about === 'string')
+  );
+};
+
 export function readLastSeen(): LastSeen | null {
   try {
-    const v = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as LastSeen | null;
-    if (v?.headline) v.headline = inTodaysWords(v.headline, HEADLINES);
-    if (Array.isArray(v?.programs)) for (const p of v.programs) p.about = p.about && inTodaysWords(p.about, ABOUT);
-    return v && Array.isArray(v.programs) ? v : null;
+    const parsed = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const v = parsed as Partial<LastSeen>;
+    if (typeof v.at !== 'string' || Number.isNaN(Date.parse(v.at))) return null;
+    if (!Array.isArray(v.programs) || !v.programs.every(isSeenProgram)) return null;
+    const headline = typeof v.headline === 'string' ? inTodaysWords(v.headline, HEADLINES) : undefined;
+    const programs = v.programs.map((p) => ({ ...p, ...(p.about ? { about: inTodaysWords(p.about, ABOUT) } : {}) }));
+    const suggested = Array.isArray(v.suggested) ? v.suggested.filter((s): s is string => typeof s === 'string') : undefined;
+    return { at: v.at, programs, ...(headline ? { headline } : {}), ...(suggested ? { suggested } : {}) };
   } catch {
     return null;
   }

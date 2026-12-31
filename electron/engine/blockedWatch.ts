@@ -69,15 +69,35 @@ foreach ($p in Get-Process) {
 `,
     30000
   );
+  if (res.exitCode !== 0) throw new Error(res.stderr.trim() || `读取正在运行的程序失败，退出代码 ${res.exitCode}`);
   const lines = res.stdout.split(/\r?\n/).filter((l) => l.startsWith('R|'));
   // Windows always has processes: an empty list is a failed look, not a program that quit.
   if (lines.length === 0) throw new Error('读取正在运行的程序失败。');
-  return lines
+  const eligible = lines
     .map((l) => {
-      const [, id, started, mb, window, name, exe] = l.split('|');
-      return { id: Number(id), started, mb: Number(mb), window: window === '1', name, exe: exe || '' };
+      const [, id, started, mb, window, name, ...exeParts] = l.split('|');
+      const exe = exeParts.join('|');
+      const pid = Number(id);
+      // PID 0 is the system Idle process and StartTime is unreadable for some system processes;
+      // those rows are simply never kill targets (the start-time filter below drops them).
+      if (!Number.isInteger(pid) || pid < 0 || (started !== '' && !/^\d+$/.test(started)) || !/^(?:0|[1-9]\d*)$/.test(mb) || (window !== '0' && window !== '1') || !name) {
+        throw new Error('读取到的进程数据不完整。');
+      }
+      return { id: pid, started, mb: Number(mb), window: window === '1', name, exe };
     })
     .filter((r) => belongsTo(def, r) && !isProtectedProgram(r.name) && !/^[a-z]:\\windows\\/i.test(r.exe));
+  if (!def.folder) {
+    const paths = new Map<string, Set<string>>();
+    for (const row of eligible) {
+      const key = row.name.toLowerCase();
+      const seen = paths.get(key) ?? new Set<string>();
+      seen.add(row.exe.toLowerCase());
+      paths.set(key, seen);
+    }
+    const ambiguous = [...paths].filter(([, seen]) => seen.size > 1).map(([name]) => name);
+    if (ambiguous.length > 0) throw new Error(`同名进程位于不同目录（${ambiguous.join('、')}），无法安全监控或结束。`);
+  }
+  return eligible;
 }
 
 /** What a blocked program is doing right now, measured. */
@@ -93,6 +113,8 @@ export async function endLeftover(def: SealedTargetDef): Promise<{ window: boole
   // Processes whose start time cannot be read run with administrator rights and cannot be ended from here.
   const mine = rows.filter((r) => /^\d+$/.test(r.started));
   if (mine.length > 0) {
+    // What is left is decided by the rows read again afterwards: a process that quit by itself, or
+    // one we may not touch, is reported by its remaining count rather than by an error here.
     await runPsReadOnly(
       `
 $ErrorActionPreference = 'SilentlyContinue'

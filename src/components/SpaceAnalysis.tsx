@@ -41,9 +41,9 @@ export const SpaceAnalysis: React.FC = () => {
         name={e.name}
         sub={e.path}
         bar={e.sizeMb / max}
-        value={`${e.partial ? '至少 ' : ''}${fmtMb(e.sizeMb)}`}
+        value={e.partial && e.sizeMb === 0 ? '大小未知' : `${e.partial ? '至少 ' : ''}${fmtMb(e.sizeMb)}`}
         control={
-          <button className="btn" onClick={() => window.iguard.showInFolder(e.path)} aria-label={`打开 ${e.name} 的位置`}>
+          <button className="btn" onClick={() => void window.iguard.showInFolder(e.path).catch(() => {})} aria-label={`打开 ${e.name} 的位置`}>
             打开位置
           </button>
         }
@@ -54,7 +54,7 @@ export const SpaceAnalysis: React.FC = () => {
   return (
     <>
       <Section
-        title="C 盘空间占用"
+        title="系统盘空间占用"
         note="仅查看，不删除文件"
         wide
         right={
@@ -65,7 +65,7 @@ export const SpaceAnalysis: React.FC = () => {
         }
         after={
           <>
-            {result?.partial && <p className="foot">文件数量较多，标有“至少”的文件夹仅统计了部分内容。</p>}
+            {result?.partial && <p className="foot">部分位置超时或无法读取，标有“至少”的项目仅统计了可读内容。</p>}
             {error && <p className="foot warnt">分析失败：{error}</p>}
           </>
         }

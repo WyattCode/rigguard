@@ -18,14 +18,14 @@ interface Props {
   onToggleAction: (action: ActionItem) => void;
   /** Suggest a program again; it may be on the list under several keys. */
   onUnignore: (keys: string[], name: string) => void;
-  onUpdateWhitelist: (nextList: string[]) => void;
+  onUpdateWhitelist: (update: (current: string[]) => string[]) => void;
   focus: FocusState;
   onFocusStart: () => void;
   onFocusStop: () => void;
-  onUpdateFocusList: (nextList: string[]) => void;
+  onToggleFocus: (name: string) => void;
 }
 
-export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedActions, onToggleAction, onUnignore, onUpdateWhitelist, focus, onFocusStart, onFocusStop, onUpdateFocusList }) => {
+export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedActions, onToggleAction, onUnignore, onUpdateWhitelist, focus, onFocusStart, onFocusStop, onToggleFocus }) => {
   const [newWhite, setNewWhite] = useState('');
   const [showClean, setShowClean] = useState(false);
   const [showIdle, setShowIdle] = useState(false);
@@ -36,19 +36,19 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
   if (!report) return null;
 
   const blocked = report.sealedTargets.filter((t) => t.blocked);
+  const startupLeft = (t: SealedTargetStatus) => (t.startupEntries ?? []).filter((e) => e.covered && e.enabled).length;
   // Only the ones actually running: something already switched off needs no blocking.
   const openTargets = report.sealedTargets.filter((t) => !t.blocked && !t.isClean);
-  const dirty = blocked.filter((t) => !t.isClean);
-  const quiet = blocked.filter((t) => t.isClean);
+  const dirty = blocked.filter((t) => !t.isClean || startupLeft(t) > 0);
+  const quiet = blocked.filter((t) => t.isClean && startupLeft(t) === 0);
   const focusList = config?.focusList ?? [];
-  const toggleFocus = (name: string) => onUpdateFocusList(focusList.includes(name) ? focusList.filter((n) => n !== name) : [...focusList, name]);
 
   const listed = (name: string) => Boolean(config?.whitelistProcesses.some((w) => w.toLowerCase() === name.trim().toLowerCase()));
   const addWhitelist = (name: string) => {
     const trimmed = name.trim();
     if (!trimmed || !config) return;
     if (listed(trimmed)) return;
-    onUpdateWhitelist([...config.whitelistProcesses, trimmed]);
+    onUpdateWhitelist((current) => (current.some((w) => w.toLowerCase() === trimmed.toLowerCase()) ? current : [...current, trimmed]));
     setNewWhite('');
   };
 
@@ -56,6 +56,8 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
     const queued = selectedActions.has(action.id);
     return <QueueButton queued={queued} idle={idle} undo="取消" label={`${queued ? '取消' : idle} ${name}`} onClick={() => onToggleAction(action)} />;
   };
+
+  const activeNow = (a: BackgroundApp | SealedTargetStatus) => a.runningCount > 0 || (!('folder' in a) && a.activeServices.length > 0);
 
   const candidate = (a: BackgroundApp | SealedTargetStatus) => {
     const isApp = 'folder' in a;
@@ -65,6 +67,8 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
     const action = blockToAction(a);
     const queued = selectedActions.has(action.id);
     const about = isApp ? a.about : undefined;
+    const activeServices = 'folder' in a ? [] : [...new Set([...a.activeServices, ...(a.notDisabledServices ?? [])])];
+    const running = activeNow(a);
     return (
       <Row
         key={a.key}
@@ -73,14 +77,15 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
         warn={queued || Boolean(isApp && a.caution)}
         queued={queued}
         bar={memBar(a.memMb, biggest)}
-        value={a.memMb >= 1 ? fmtMb(a.memMb) : <small>{a.runningCount ? '< 1 MB' : '未运行'}</small>}
+        value={a.memMb >= 1 ? fmtMb(a.memMb) : <small>{running ? '< 1 MB' : !isApp && (a.notDisabledServices?.length ?? 0) > 0 ? '服务未禁用' : '未运行'}</small>}
         control={queueButton(action, '禁用', a.label)}
       >
         <p>{isApp ? (about ? aboutWhen(about, '禁用后') : UNKNOWN_PROGRAM) : a.sideEffect}</p>
         {isApp && a.caution && <p className="warnt">{a.caution}</p>}
         {isApp && a.publisher && a.publisher !== a.label && <p className="mut">发布者：{a.publisher}</p>}
         <p className="mut">
-          {a.runningCount ? `正在运行 ${a.runningCount} 个进程` : '当前未运行'}
+          {a.runningCount ? `正在运行 ${a.runningCount} 个进程` : activeServices.length > 0 ? '服务未禁用' : '当前未运行'}
+          {a.runningCount > 0 && activeServices.length > 0 ? `，服务 ${activeServices.join('、')} 未禁用` : ''}
           {ways ? `，通过 ${ways}启动` : ''}。
         </p>
         {asked(a) && (
@@ -92,16 +97,17 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
     );
   };
 
-  const again = (t: SealedTargetStatus) =>
-    queueButton({ id: `seal_${t.key}`, kind: 'seal_target', title: `禁止后台运行：${t.label}`, impactNote: t.sideEffect, rollbackNote: t.rollbackHint, requiresAdmin: true, payload: { targetKey: t.key } }, '重新禁用', t.label);
+  const again = (t: SealedTargetStatus) => queueButton(blockToAction(t), '重新禁用', t.label);
 
   /** What one alert says and what can be done about it, for the headline or for a row. */
   const alarm = (an: AnomalyItem, big: boolean) => {
     const kill = an.actionKind === 'kill_process';
-    const row = report.processes.find((p) => p.name === an.processName);
-    const fixed = kill && Boolean(row?.isSystem || row?.isProtected);
+    const matches = report.processes.filter((p) => p.name === an.processName && (!an.processPath || (p.path || p.iconPath || '').toLowerCase() === an.processPath.toLowerCase()));
+    const ambiguous = kill && !an.processPath && matches.length > 1;
+    const row = ambiguous ? undefined : matches[0];
+    const fixed = kill && (ambiguous || Boolean(row?.isSystem || row?.isProtected));
     const end = anomalyToAction(an);
-    const owner = kill && !fixed ? ownerOf(an.processName, report) : undefined;
+    const owner = kill && !fixed ? ownerOf(an.processName, report, an.processPath) : undefined;
     const block = owner && blockToAction(owner);
     // Blocking ends it as well, so only one of the two is ever on the list.
     const choose = (pick: ActionItem, other?: ActionItem) => {
@@ -109,7 +115,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
       onToggleAction(pick);
     };
     return {
-      note: fixed ? (row?.isProtected ? '受保护，iSweep 不会结束该进程。' : '系统进程，无法结束。重启电脑通常可恢复。') : block ? `禁用后不再自动运行。${block.impactNote}` : an.sideEffect,
+      note: fixed ? (ambiguous ? '同名进程位于不同目录或路径未知，无法安全结束。' : row?.isProtected ? '受保护，iSweep 不会结束该进程。' : '系统进程，无法结束。重启电脑通常可恢复。') : block ? `禁用后不再自动运行。${block.impactNote}` : an.sideEffect,
       buttons: (
         <>
           {block && <QueueButton big={big} main={big} icon={big && <Shield />} queued={selectedActions.has(block.id)} idle="禁用" undo="取消禁用" label={`禁用 ${an.label}`} onClick={() => choose(block, end)} />}
@@ -151,16 +157,16 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
   // Drivers, input methods and the like: possible to block, but not something to offer first.
   const better = report.apps.filter(stay).sort((a, b) => b.memMb - a.memMb);
   const betterShown = showBetter ? better : better.filter((a) => selectedActions.has(blockToAction(a).id));
-  const idle = candidates.filter((a) => !a.runningCount && !selectedActions.has(blockToAction(a).id));
+  const idle = candidates.filter((a) => !activeNow(a) && !selectedActions.has(blockToAction(a).id));
   // One scale for the whole page, or 36 MB in one card is drawn as long as 900 MB in the next.
   const biggest = Math.max(1, ...[...candidates, ...mine, ...betterShown, ...(live?.processes ?? report.processes)].map((a) => a.memMb));
   // With nothing of it running, that card is one line and the ranking comes first. What is on the to-do list does
   // not count, or a click would move the page.
-  const active = candidates.some((a) => a.runningCount > 0);
+  const active = candidates.some(activeNow);
   const shown = showIdle ? candidates : candidates.filter((a) => !idle.includes(a));
 
   const ranking = (
-    <ProcessRanking processes={report.processes} biggest={biggest} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={toggleFocus} live={live} onLive={setLive} />
+    <ProcessRanking processes={report.processes} biggest={biggest} focusList={focusList} selectedActions={selectedActions} onToggleAction={onToggleAction} onToggleFocus={onToggleFocus} live={live} onLive={setLive} />
   );
 
   return (
@@ -243,7 +249,17 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
                 <Row
                   key={t.key}
                   name={t.label}
-                  sub={t.hasWindow ? '有打开的窗口' : `仍在运行，${t.runningCount} 个进程`}
+                  sub={
+                    t.hasWindow
+                      ? '有打开的窗口'
+                      : t.runningCount > 0 && (t.activeServices.length > 0 || (t.notDisabledServices?.length ?? 0) > 0)
+                        ? `仍在运行，${t.runningCount} 个进程，服务 ${[...new Set([...t.activeServices, ...(t.notDisabledServices ?? [])])].join('、')}`
+                        : t.runningCount > 0
+                          ? `仍在运行，${t.runningCount} 个进程`
+                          : t.activeServices.length > 0 || (t.notDisabledServices?.length ?? 0) > 0
+                            ? `服务未禁用：${[...new Set([...t.activeServices, ...(t.notDisabledServices ?? [])])].join('、')}`
+                            : `开机启动未关闭：${startupLeft(t)} 项`
+                  }
                   warn={!t.hasWindow}
                   control={!t.hasWindow && again(t)}
                 >
@@ -285,7 +301,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
                   name={name}
                   sub={focus.active ? '结束专注后恢复' : '开始后暂停运行，结束后恢复'}
                   control={
-                    <button className="btn" onClick={() => toggleFocus(n)} aria-label={`从专注名单移除 ${name}`}>
+                    <button className="btn" onClick={() => onToggleFocus(n)} aria-label={`从专注名单移除 ${name}`}>
                       移除
                     </button>
                   }
@@ -313,7 +329,7 @@ export const ServicesPage: React.FC<Props> = ({ report, config, prefs, selectedA
                     {config.whitelistProcesses.map((w) => (
                       <span key={w} className="chip">
                         {w}
-                        <button onClick={() => onUpdateWhitelist(config.whitelistProcesses.filter((x) => x !== w))} aria-label={`从白名单移除 ${w}`}>
+                        <button onClick={() => onUpdateWhitelist((current) => current.filter((x) => x !== w))} aria-label={`从白名单移除 ${w}`}>
                           <X />
                         </button>
                       </span>

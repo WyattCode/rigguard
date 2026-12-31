@@ -2,8 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import { getRuntimeDir } from './config';
 
-/** The one rule for "the C: drive is nearly full", shared by the check and the background reminder. */
-export const isLowSpace = (freeGb: number, totalGb: number): boolean => freeGb < 20 || (totalGb > 0 && freeGb / totalGb < 0.08);
+/** The one rule for when the system drive is nearly full, shared by the check and the background reminder. */
+export const isLowSpace = (freeGb: number, totalGb: number): boolean =>
+  Number.isFinite(freeGb) && Number.isFinite(totalGb) && totalGb > 0 && (freeGb < 20 || freeGb / totalGb < 0.08);
 
 export interface Reminded {
   at: number;
@@ -21,11 +22,13 @@ export function shouldRemind(freeGb: number, totalGb: number, last: Reminded | n
 }
 
 /** Free and total size of the system drive in GB, or null when Windows will not say. */
-export function systemDrive(): { freeGb: number; totalGb: number } | null {
+export function systemDrive(): { drive: string; freeGb: number; totalGb: number } | null {
   try {
-    const disk = fs.statfsSync(`${process.env.SystemDrive || 'C:'}\\`);
+    const drive = process.env.SystemDrive?.match(/^([a-zA-Z]:)/)?.[1] || process.env.SystemRoot?.match(/^([a-zA-Z]:)/)?.[1];
+    if (!drive) return null;
+    const disk = fs.statfsSync(`${drive}\\`);
     const gb = (blocks: number) => Math.round(((blocks * disk.bsize) / 1024 ** 3) * 10) / 10;
-    return { freeGb: gb(disk.bavail), totalGb: gb(disk.blocks) };
+    return { drive, freeGb: gb(disk.bavail), totalGb: gb(disk.blocks) };
   } catch {
     return null;
   }
@@ -36,7 +39,9 @@ const file = () => path.join(getRuntimeDir(), 'low-space.json');
 export function lastReminded(): Reminded | null {
   try {
     const v = JSON.parse(fs.readFileSync(file(), 'utf8'));
-    return typeof v?.at === 'number' && typeof v?.freeGb === 'number' ? v : null;
+    return typeof v?.at === 'number' && Number.isFinite(v.at) && typeof v?.freeGb === 'number' && Number.isFinite(v.freeGb)
+      ? v
+      : null;
   } catch {
     return null;
   }

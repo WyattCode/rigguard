@@ -16,6 +16,7 @@ const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 let state: UpdateState = { status: 'idle', current: app.getVersion() };
 let publish: (next: UpdateState) => void = () => {};
 let wasAuto = false;
+let quitHandlerAdded = false;
 let onSwitchedOn: () => void = () => {};
 
 /** The installer leaves its uninstaller beside the exe; an unpacked copy has none. */
@@ -51,7 +52,10 @@ export function initUpdater(onChange: (next: UpdateState) => void): void {
   autoUpdater.on('update-downloaded', (info) => set({ status: 'ready', version: info.version }));
   autoUpdater.on('error', (e) => {
     // A version already downloaded stays installable whatever happens to a later check.
-    if (state.status !== 'ready') set({ status: 'error', message: e.message.split('\n')[0].slice(0, 200) });
+    if (state.status !== 'ready') {
+      const text = e instanceof Error ? e.message : String(e);
+      set({ status: 'error', message: text.split('\n')[0].slice(0, 200) });
+    }
   });
   applyUpdateSettings();
   const auto = () => {
@@ -71,8 +75,12 @@ export function applyUpdateSettings(): void {
   if (!switchedOn) return;
   // The library hooks "install on quit" only when a download finishes with the switch on, so a
   // version fetched while it was off has to be hooked here.
-  if (state.status === 'ready') (autoUpdater as unknown as { addQuitHandler(): void }).addQuitHandler();
-  else onSwitchedOn();
+  if (state.status === 'ready') {
+    if (!quitHandlerAdded) {
+      (autoUpdater as unknown as { addQuitHandler(): void }).addQuitHandler();
+      quitHandlerAdded = true;
+    }
+  } else onSwitchedOn();
 }
 
 export function checkForUpdate(): void {

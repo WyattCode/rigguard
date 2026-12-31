@@ -8,6 +8,7 @@ import os from 'os';
 import path from 'path';
 import { getDataDir } from './config';
 import { runPsReadOnly } from './powershell';
+import { writeFileAtomic } from './pathSafety';
 import type { DailyCleanResult, JunkGroup, JunkItem, JunkLog, JunkReport, JunkResult, JunkStep, SpaceEntry } from './types';
 
 export interface JunkDirs {
@@ -63,11 +64,27 @@ const OWN_FOLDERS = ['Documents', 'Desktop', 'Downloads', 'Pictures', 'Music', '
 function refusal(d: JunkDirs): (realPath: string) => boolean {
   const norm = (p: string) => path.resolve(p).toLowerCase().replace(/\\+$/, '');
   const within = (child: string, parent: string) => child === parent || child.startsWith(parent + path.sep);
-  const whole = [d.home, d.localAppData, d.appData, d.windows, d.programData].map(norm);
-  const own = OWN_FOLDERS.map((name) => norm(path.join(d.home, name)));
+  // Compare canonical paths on both sides: a protected folder reached through a junction must still
+  // match after the candidate root has been resolved through the same kind of link.
+  const canon = (p: string) => norm(resolved(p));
+  const systemInside = [
+    d.windows,
+    d.programData,
+    process.env.ProgramFiles,
+    process.env['ProgramFiles(x86)'],
+    process.env.ProgramW6432
+  ].filter((p): p is string => Boolean(p)).map(canon);
+  const whole = [d.home, d.localAppData, d.appData, d.windows, d.programData, ...systemInside].map(canon);
+  const own = [
+    ...OWN_FOLDERS.map((name) => canon(path.join(d.home, name))),
+    canon(path.join(d.localAppData, 'Programs')),
+    ...systemInside
+  ];
   return (realPath) => {
     const r = norm(realPath);
-    return r.length <= 2 || whole.some((w) => within(w, r)) || own.some((o) => within(r, o));
+    const root = norm(path.parse(realPath).root);
+    const extendedRoot = /^\\\\\?\\(?:unc\\[^\\]+\\[^\\]+|[a-z]:|volume\{[^}]+\})$/i.test(r);
+    return r.length <= 2 || r === root || extendedRoot || whole.some((w) => within(w, r)) || own.some((o) => within(r, o));
   };
 }
 
@@ -105,7 +122,6 @@ function chromiumCaches(userData: string): string[] {
 
 export function junkRules(d: JunkDirs = junkDirs()): JunkRule[] {
   const local = (...p: string[]) => path.join(d.localAppData, ...p);
-  const win = (...p: string[]) => path.join(d.windows, ...p);
   const home = (...p: string[]) => path.join(d.home, ...p);
 
   const leftover = (id: string, name: string, description: string, roots: string[], more: Partial<JunkRule> = {}): JunkRule => ({
@@ -194,7 +210,7 @@ const newest = (st: fs.Stats) => Math.max(st.mtimeMs, st.birthtimeMs);
 
 /**
  * Visits every file a rule covers; with remove, deletes them and the folders that end up empty.
- * Links and junctions below a root are never followed, so nothing outside the root can be reached.
+ * Links and junctions at or below a root are never followed, so nothing outside the root can be reached.
  */
 async function sweep(rule: JunkRule, root: string, tally: Tally, remove: boolean, deadline: number): Promise<void> {
   const cutoff = rule.minAgeHours > 0 ? Date.now() - rule.minAgeHours * 3600_000 : Infinity;
@@ -224,13 +240,17 @@ async function sweep(rule: JunkRule, root: string, tally: Tally, remove: boolean
     try {
       entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch (e) {
-      if (depth === 0 && isDenied(e)) tally.denied = true;
+      if (isDenied(e)) tally.denied = true;
       return false;
     }
     let empty = true;
     const files: string[] = [];
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        empty = false;
+        continue;
+      }
       if (rule.guarded && depth === 0 && GUARDED_RE.test(entry.name)) empty = false;
       else if (rule.only) {
         if (entry.isFile() && rule.only.test(entry.name)) files.push(full);
@@ -256,38 +276,91 @@ async function sweep(rule: JunkRule, root: string, tally: Tally, remove: boolean
     return empty;
   }
 
+  const rootPath = path.resolve(root);
   let st: fs.Stats;
   try {
-    // A root may itself be a link: someone who moved their temp folder still wants it cleaned.
-    st = await fs.promises.stat(root);
+    // A moved temp folder on a real directory is fine; a root link can point into personal data.
+    st = await fs.promises.lstat(rootPath);
   } catch (e) {
     if (isDenied(e)) tally.denied = true;
     return;
   }
-  if (rule.refuse?.(resolved(root))) return;
-  if (st.isFile()) await file(root);
-  else await folder(root, 0);
+  if (st.isSymbolicLink() || rule.refuse?.(resolved(rootPath))) return;
+  // Rules clean folders, never loose files: a root that is a regular file (for example a redirected
+  // TEMP variable pointing at one) is refused instead of being unlinked.
+  if (!st.isDirectory()) return;
+  await folder(rootPath, 0);
 }
 
-/** Only the deleted items themselves; each drive keeps one folder per account and we can read our own. */
+let currentSidPromise: Promise<string> | undefined;
+
+/** The account folder is a security boundary: never fall back to enumerating every account. */
+function currentUserSid(): Promise<string> {
+  if (!currentSidPromise) {
+    currentSidPromise = (async () => {
+      const res = await runPsReadOnly(`$ErrorActionPreference = 'Stop'
+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value`);
+      if (res.exitCode !== 0) throw new Error(res.stderr.trim() || `读取当前用户 SID 失败，退出代码 ${res.exitCode}`);
+      const sid = res.stdout.trim();
+      if (!/^S-1-(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*)){1,15}$/.test(sid)) throw new Error('PowerShell 返回了无效的当前用户 SID');
+      return sid;
+    })().catch((e) => {
+      currentSidPromise = undefined;
+      throw e;
+    });
+  }
+  return currentSidPromise;
+}
+
+/** Only the deleted items in the current account; links are never followed. */
 async function sweepRecycleBin(roots: string[], deadline: number, tally: Tally): Promise<Tally> {
-  const all: JunkRule = { id: 'recycle_bin', group: 'recycle', name: '', description: '', consequence: '', unattended: false, minAgeHours: 0, roots: [] };
-  for (const root of roots) {
-    for (const account of subfolders(root)) {
-      let names: string[];
+  const expired = () => {
+    if (Date.now() < deadline) return false;
+    tally.partial = true;
+    return true;
+  };
+  const readFailed = (e: unknown) => {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+    if (isDenied(e)) tally.denied = true;
+    else tally.partial = true;
+  };
+
+  async function folder(dir: string, account = false): Promise<void> {
+    if (expired()) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch (e) {
+      readFailed(e);
+      return;
+    }
+    if (expired()) return;
+    for (const entry of entries) {
+      if (expired()) return;
+      if (account && !entry.name.startsWith('$R')) continue;
+      const full = path.join(dir, entry.name);
+      let st: fs.Stats;
       try {
-        names = await fs.promises.readdir(account);
-      } catch {
+        st = await fs.promises.lstat(full);
+      } catch (e) {
+        readFailed(e);
         continue;
       }
-      for (const name of names) {
-        if (!name.startsWith('$R')) continue;
-        const full = path.join(account, name);
-        // A deleted link counts for itself, not for what it points at.
-        const st = await fs.promises.lstat(full).catch(() => null);
-        if (st && !st.isSymbolicLink()) await sweep(all, full, tally, false, deadline);
-      }
+      if (expired()) return;
+      if (st.isSymbolicLink()) continue;
+      if (st.isFile()) {
+        tally.files++;
+        tally.bytes += st.size;
+      } else if (st.isDirectory()) await folder(full);
     }
+  }
+
+  if (expired()) return tally;
+  const sid = await currentUserSid();
+  if (expired()) return tally;
+  for (const root of roots) {
+    if (expired()) break;
+    await folder(path.join(root, sid), true);
   }
   return tally;
 }
@@ -376,7 +449,7 @@ try { Clear-RecycleBin -Force; Write-Output 'RG_BIN=ok' } catch { Write-Output (
  */
 export async function cleanJunk(ids: string[], deps: CleanDeps = {}): Promise<JunkResult> {
   const rules = (deps.rules ?? junkRules()).filter((r) => ids.includes(r.id));
-  const result: JunkResult = { freedMb: 0, deletedFiles: 0, skippedFiles: 0, failed: [], stuck: [], tried: rules.map((r) => r.id) };
+  const result: JunkResult = { freedMb: 0, deletedFiles: 0, skippedFiles: 0, denied: [], failed: [], stuck: [], tried: rules.map((r) => r.id) };
   const tallies = rules.map(emptyTally);
   const states: JunkStep['state'][] = rules.map(() => 'waiting');
   const report = () => deps.onProgress?.(rules.map((r, i) => ({ id: r.id, state: states[i], files: tallies[i].files, freedMb: mb(tallies[i].bytes), skipped: tallies[i].skipped })));
@@ -387,16 +460,28 @@ export async function cleanJunk(ids: string[], deps: CleanDeps = {}): Promise<Ju
       const tally = tallies[i];
       states[i] = 'running';
       report();
-      if (rule.group === 'recycle') {
-        const before = await measureRule(rule, 60000);
-        const said = await (deps.emptyRecycleBin ?? emptyRecycleBin)();
-        const after = await measureRule(rule, 60000);
-        tally.bytes = Math.max(0, before.bytes - after.bytes);
-        tally.files = Math.max(0, before.files - after.files);
-        // Clear-RecycleBin can report an error after emptying, so what is left decides.
-        if (!said && after.files > 0) result.failed.push(rule.name);
-      } else {
-        for (const root of rule.roots) await sweep(rule, root, tally, true, Infinity);
+      try {
+        if (rule.group === 'recycle') {
+          const before = await measureRule(rule, 60000);
+          tally.denied ||= before.denied;
+          tally.partial ||= before.partial;
+          tally.skipped += before.skipped;
+          await (deps.emptyRecycleBin ?? emptyRecycleBin)();
+          const after = await measureRule(rule, 60000);
+          tally.denied ||= after.denied;
+          tally.partial ||= after.partial;
+          tally.skipped += after.skipped;
+          const incomplete = before.denied || before.partial || before.skipped > 0 || after.denied || after.partial || after.skipped > 0;
+          // A partial after reading is not an empty bin: never publish its zero as deleted data.
+          tally.bytes = incomplete ? 0 : Math.max(0, before.bytes - after.bytes);
+          tally.files = incomplete ? 0 : Math.max(0, before.files - after.files);
+          // Clear-RecycleBin can report an error after emptying, so what is left decides.
+          if (incomplete || after.files > 0) result.failed.push(rule.name);
+        } else {
+          for (const root of rule.roots) await sweep(rule, root, tally, true, Infinity);
+        }
+      } catch {
+        result.failed.push(rule.name);
       }
       states[i] = 'done';
       report();
@@ -408,7 +493,8 @@ export async function cleanJunk(ids: string[], deps: CleanDeps = {}): Promise<Ju
   result.freedMb = mb(tallies.reduce((a, t) => a + t.bytes, 0));
   result.deletedFiles = tallies.reduce((a, t) => a + t.files, 0);
   result.skippedFiles = tallies.reduce((a, t) => a + t.skipped, 0);
-  result.stuck = rules.filter((r, i) => tallies[i].files === 0 && tallies[i].skipped > 0).map((r) => r.id);
+  result.denied = rules.filter((_, i) => tallies[i].denied).map((r) => r.name);
+  result.stuck = rules.filter((_, i) => tallies[i].files === 0 && tallies[i].skipped > 0).map((r) => r.id);
   return result;
 }
 
@@ -416,8 +502,19 @@ const logFile = () => path.join(getDataDir(), 'junk-log.json');
 
 export function loadJunkLog(): JunkLog | null {
   try {
-    const log = JSON.parse(fs.readFileSync(logFile(), 'utf8')) as JunkLog;
-    return typeof log.lastAt === 'string' && typeof log.lastFreedMb === 'number' && typeof log.totalFreedMb === 'number' ? log : null;
+    const log = JSON.parse(fs.readFileSync(logFile(), 'utf8')) as Partial<JunkLog>;
+    if (
+      typeof log.lastAt !== 'string' ||
+      Number.isNaN(Date.parse(log.lastAt)) ||
+      typeof log.lastFreedMb !== 'number' ||
+      !Number.isFinite(log.lastFreedMb) ||
+      typeof log.totalFreedMb !== 'number' ||
+      !Number.isFinite(log.totalFreedMb)
+    ) {
+      return null;
+    }
+    const stuck = Array.isArray(log.stuck) ? log.stuck.filter((id): id is string => typeof id === 'string') : undefined;
+    return { lastAt: log.lastAt, lastFreedMb: log.lastFreedMb, totalFreedMb: log.totalFreedMb, ...(stuck ? { stuck } : {}) };
   } catch {
     return null;
   }
@@ -434,7 +531,7 @@ export function recordClean({ freedMb, stuck, tried }: JunkResult): void {
     stuck: [...(old?.stuck ?? []).filter((id) => !tried.includes(id)), ...stuck]
   };
   try {
-    fs.writeFileSync(logFile(), JSON.stringify(log, null, 2), 'utf8');
+    writeFileAtomic(logFile(), JSON.stringify(log, null, 2));
   } catch {
     // Only shown on the page; losing it costs nothing.
   }
@@ -449,7 +546,8 @@ const BROWSERS: [rule: string, exe: string, name: string][] = [
 /** Browsers running now, by the rule that cleans them: they hold on to part of their cache. */
 function openBrowsers(): Promise<Map<string, string>> {
   return new Promise((resolve) => {
-    execFile('tasklist.exe', ['/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 8000, maxBuffer: 4 * 1024 * 1024 }, (_err, stdout) => {
+    const tasklist = path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'tasklist.exe');
+    execFile(tasklist, ['/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 8000, maxBuffer: 4 * 1024 * 1024 }, (_err, stdout) => {
       const list = (stdout || '').toLowerCase();
       resolve(new Map(BROWSERS.filter(([, exe]) => list.includes(`"${exe}"`)).map(([rule, , name]) => [rule, name])));
     });
@@ -476,10 +574,20 @@ export const defaultJunk = (rules: JunkRule[] = junkRules()) => rules.filter((r)
 export async function runSafeDailyClean(): Promise<DailyCleanResult> {
   const res = await cleanJunk(defaultJunk().map((r) => r.id));
   recordClean(res);
+  const incomplete = res.failed.length > 0 || res.denied.length > 0 || res.skippedFiles > 0;
+  const details = [
+    res.failed.length > 0 ? `失败：${res.failed.join('、')}` : '',
+    res.denied.length > 0 ? `无访问权限：${res.denied.join('、')}` : '',
+    res.skippedFiles > 0 ? `${res.skippedFiles} 个文件被占用或无法删除` : ''
+  ].filter(Boolean).join('；');
   return {
-    success: true,
+    success: !incomplete,
     deletedFiles: res.deletedFiles,
     freedMb: res.freedMb,
-    message: res.deletedFiles > 0 ? `已清理 ${res.deletedFiles} 个文件，释放 ${res.freedMb} MB` : '没有可清理的文件'
+    message: incomplete
+      ? `清理未完全完成（${details}）`
+      : res.deletedFiles > 0
+        ? `已清理 ${res.deletedFiles} 个文件，释放 ${res.freedMb} MB`
+        : '没有可清理的文件'
   };
 }

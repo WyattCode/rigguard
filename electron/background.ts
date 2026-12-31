@@ -6,6 +6,8 @@ import { focusState, stopFocus } from './engine/focus';
 import { psq, runPsReadOnly } from './engine/powershell';
 import { lastReminded, saveReminded, shouldRemind, systemDrive } from './engine/lowSpace';
 import { RUN_ENTRIES_PS, findNew, forgetSeen, newStartupText, parseRunEntries, readSeen, saveSeen } from './engine/newStartup';
+import { endOperation, isOperationActive, operationIdle, tryBeginOperation } from './operationLock';
+import type { FocusState } from './engine/types';
 
 /**
  * Everything that happens while no window is open. All of it is opt-in: with the guard off,
@@ -17,6 +19,7 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 let tray: Tray | null = null;
 let checkTimer: NodeJS.Timeout | null = null;
+let firstCheck: NodeJS.Timeout | null = null;
 let checking = false;
 /** Keys seen over the limit last time: something is only reported when it stays that way. */
 let lastHot = new Set<string>();
@@ -38,15 +41,29 @@ let hooks: Hooks;
 
 export function initBackground(h: Hooks): void {
   hooks = h;
-  setInterval(() => autoCleanIfDue(), 60 * 60 * 1000);
+  setInterval(() => void autoCleanIfDue().catch(() => {}), 60 * 60 * 1000);
   applyBackgroundSettings();
   // Cleaning is synchronous; let the window finish its first check before starting it.
-  setTimeout(() => autoCleanIfDue(), 90 * 1000);
+  setTimeout(() => void autoCleanIfDue().catch(() => {}), 90 * 1000);
 }
 
 /** True when the app should outlive its window. */
 export function staysResident(): boolean {
   return loadUserConfig().guardEnabled || focusState().active;
+}
+
+let applyQuitPending = false;
+function applySettingsWhenIdle(): void {
+  if (applyQuitPending) return;
+  applyQuitPending = true;
+  void operationIdle().then(() => {
+    applyQuitPending = false;
+    if (isOperationActive()) {
+      applySettingsWhenIdle();
+      return;
+    }
+    applyBackgroundSettings();
+  });
 }
 
 export function applyBackgroundSettings(): void {
@@ -68,17 +85,34 @@ export function applyBackgroundSettings(): void {
     tray = null;
   }
 
+  // With no window and no tray left, there is nothing for the process to show or do.
+  if (!staysResident() && BrowserWindow.getAllWindows().length === 0 && app.isReady()) {
+    if (isOperationActive()) applySettingsWhenIdle();
+    else app.quit();
+    return;
+  }
+
   if (cfg.guardEnabled && !checkTimer) {
     checkTimer = setInterval(() => void runGuardCheck(), CHECK_EVERY_MS);
-    setTimeout(() => void runGuardCheck(), 60 * 1000);
+    if (!firstCheck) {
+      firstCheck = setTimeout(() => {
+        firstCheck = null;
+        void runGuardCheck();
+      }, 60 * 1000);
+    }
   } else if (!cfg.guardEnabled && checkTimer) {
     clearInterval(checkTimer);
     checkTimer = null;
     lastHot = new Set();
+    notified.clear();
     forgetSeen();
     watch.clear();
     if (lookAgain) clearTimeout(lookAgain);
     lookAgain = null;
+  }
+  if (!cfg.guardEnabled && firstCheck) {
+    clearTimeout(firstCheck);
+    firstCheck = null;
   }
 }
 
@@ -92,7 +126,7 @@ function refreshTray(): void {
       ...(focusing
         ? [{
             label: '结束专注模式',
-            click: () => void stopFocus().then(() => { applyBackgroundSettings(); hooks.focusChanged(); })
+            click: () => void stopFocusFromTray()
           }]
         : []),
       { type: 'separator' },
@@ -101,14 +135,47 @@ function refreshTray(): void {
   );
 }
 
+async function stopFocusFromTray(): Promise<void> {
+  if (!tryBeginOperation()) {
+    notify('focus_stop_busy', '无法结束专注模式', '另一个操作正在进行，请稍候。', 'services');
+    return;
+  }
+  let state: FocusState | null = null;
+  let failure = '';
+  try {
+    const response = await showBox({
+      type: 'warning',
+      message: '确认结束专注模式？',
+      detail: '将恢复本次暂停的程序。',
+      buttons: ['取消', '恢复程序'],
+      defaultId: 0,
+      cancelId: 0
+    });
+    if (response !== 1) return;
+    state = await stopFocus();
+  } catch (e) {
+    failure = e instanceof Error ? e.message : String(e);
+  } finally {
+    endOperation();
+  }
+  // Releasing first lets applyBackgroundSettings quit without fighting the operation guard.
+  applyBackgroundSettings();
+  hooks.focusChanged();
+  if (failure) notify('focus_stop', '结束专注模式失败', failure, 'services');
+  else if (state?.active) notify('focus_stop', '结束专注模式失败', state.error || '部分程序未能恢复，点击打开 iSweep 查看。', 'services');
+}
+
 function notify(key: string, title: string, body: string, onClick?: string | (() => void)): void {
   const last = notified.get(key);
   // These two keep their own record of when they last spoke.
   if (key !== 'low_space' && !key.startsWith('left_') && last && Date.now() - last < QUIET_FOR_MS) return;
-  notified.set(key, Date.now());
   if (!Notification.isSupported()) return;
+  notified.set(key, Date.now());
   const n = new Notification({ title, body, icon: hooks.iconPath });
   n.on('click', () => (typeof onClick === 'function' ? onClick() : hooks.open(onClick)));
+  n.on('close', () => {
+    if (shown.get(key) === n) shown.delete(key);
+  });
   shown.set(key, n);
   n.show();
 }
@@ -119,17 +186,26 @@ function remindIfLowSpace(): void {
   if (!drive || !shouldRemind(drive.freeGb, drive.totalGb, lastReminded(), Date.now())) return;
   if (!Notification.isSupported()) return;
   saveReminded({ at: Date.now(), freeGb: drive.freeGb });
-  notify('low_space', `C 盘剩余 ${drive.freeGb} GB`, '可用空间不足，会影响系统更新和运行速度。点击打开垃圾清理。', 'clean');
+  notify('low_space', `${drive.drive.replace(/:$/, '')} 盘剩余 ${drive.freeGb} GB`, '可用空间不足，会影响系统更新和运行速度。点击打开垃圾清理。', 'clean');
 }
 
 export async function autoCleanIfDue(): Promise<void> {
-  const cfg = loadUserConfig();
-  if (!cfg.autoCleanWeekly) return;
-  if (cfg.lastAutoCleanAt && Date.now() - Date.parse(cfg.lastAutoCleanAt) < WEEK_MS) return;
-  // Written first, so a second timer firing during the clean does not start another one.
-  saveUserConfig({ ...cfg, lastAutoCleanAt: new Date().toISOString() });
-  const res = await runSafeDailyClean();
-  if (res.deletedFiles > 0) notify('autoclean', '每周清理已完成', res.message);
+  // A due timer skips rather than queues behind a window operation; the next hourly pass retries.
+  if (!tryBeginOperation()) return;
+  try {
+    const cfg = loadUserConfig();
+    if (!cfg.autoCleanWeekly) return;
+    if (cfg.lastAutoCleanAt && Date.now() - Date.parse(cfg.lastAutoCleanAt) < WEEK_MS) return;
+    const res = await runSafeDailyClean();
+    if (!res.success) return;
+    // Commit only after success. A crash or interrupted clean remains due instead of looking completed.
+    const latest = loadUserConfig();
+    if (!latest.autoCleanWeekly) return;
+    saveUserConfig({ ...latest, lastAutoCleanAt: new Date().toISOString() });
+    if (res.deletedFiles > 0) notify('autoclean', '每周清理已完成', res.message);
+  } finally {
+    endOperation();
+  }
 }
 
 /** Said once each time a blocked program's window is closed and it stays behind. */
@@ -156,7 +232,13 @@ async function askToEnd(def: SealedTargetDef): Promise<void> {
   if (asking) return;
   asking = true;
   const tell = (message: string, detail = '') => showBox({ type: 'info', message, detail, buttons: ['确定'] });
+  let locked = false;
   try {
+    if (!tryBeginOperation()) {
+      await tell('另一个操作正在进行，请稍候。');
+      return;
+    }
+    locked = true;
     const now = await lookAt(def);
     if (now.count === 0) return void (await tell(`${def.label} 已退出。`));
     if (now.window) return void (await tell(`${def.label} 有打开的窗口，未结束。`));
@@ -175,13 +257,17 @@ async function askToEnd(def: SealedTargetDef): Promise<void> {
   } catch (e) {
     await tell(`结束 ${def.label} 失败。`, e instanceof Error ? e.message : String(e));
   } finally {
-    asking = false;
+    try {
+      if (locked) endOperation();
+    } finally {
+      asking = false;
+    }
   }
 }
 
 /** Said once for each program that puts itself into startup while the guard is on. */
-function tellNewStartup(stdout: string): void {
-  const now = parseRunEntries(stdout);
+function tellNewStartup(stdout: string, exitCode: number): void {
+  const now = parseRunEntries(stdout, exitCode);
   if (!now) return;
   const { fresh, seen } = findNew(readSeen(), now);
   saveSeen(seen);
@@ -193,6 +279,7 @@ function tellNewStartup(stdout: string): void {
 /** A much lighter pass than a full check: one short process sample and the blocked programs. */
 export async function runGuardCheck(): Promise<void> {
   if (checking) return;
+  if (!loadUserConfig().guardEnabled) return;
   checking = true;
   try {
     remindIfLowSpace();
@@ -216,19 +303,22 @@ ${services.length ? `Get-Service -Name ${services.map(psq).join(',')} | Where-Ob
 ${RUN_ENTRIES_PS}
 `, 30000);
 
-    const procs = res.stdout.split(/\r?\n/).filter((l) => l.startsWith('P|')).map((l) => {
+    const lines = res.stdout.split(/\r?\n/);
+    // R-END is emitted only after the process, service and startup reads have finished.
+    if (res.exitCode !== 0 || !lines.includes('R-END')) return;
+    const procs = lines.filter((l) => l.startsWith('P|')).map((l) => {
       const [, name, cpu, handles] = l.split('|');
       return { name, cpu: Number(cpu), handles: Number(handles) };
     });
     // Switched off while the sample was being taken.
     if (!loadUserConfig().guardEnabled) return;
-    // The sample failed: saying nothing is better than taking every program for closed.
-    if (procs.length === 0) return;
-    const each = res.stdout.split(/\r?\n/).filter((l) => l.startsWith('B|')).map((l) => {
+    // A partial or malformed sample must not make missing programs look stopped.
+    if (procs.length === 0 || procs.some((p) => !p.name || !Number.isFinite(p.cpu) || !Number.isFinite(p.handles))) return;
+    const each = lines.filter((l) => l.startsWith('B|')).map((l) => {
       const [, name, window, exe] = l.split('|');
       return { name, window: window === '1', exe: exe || '' };
     });
-    const running = new Set(res.stdout.split(/\r?\n/).filter((l) => l.startsWith('S|')).map((l) => l.slice(2).toLowerCase()));
+    const running = new Set(lines.filter((l) => l.startsWith('S|')).map((l) => l.slice(2).toLowerCase()));
     const whitelist = new Set(cfg.whitelistProcesses.map((w) => w.toLowerCase()));
 
     const hot = new Set<string>();
@@ -242,7 +332,7 @@ ${RUN_ENTRIES_PS}
     }
     lastHot = hot;
 
-    tellNewStartup(res.stdout);
+    tellNewStartup(res.stdout, res.exitCode);
 
     for (const def of blocked) {
       const mine = each.filter((p) => belongsTo(def, p));
@@ -262,6 +352,8 @@ ${RUN_ENTRIES_PS}
       if (say === 'back') notify(`back_${def.key}`, '已禁用的程序再次运行', def.label, 'services');
       if (say === 'left' && now) tellLeftover(def, now);
     }
+    const activeKeys = new Set(blocked.map((d) => d.key));
+    for (const key of watch.keys()) if (!activeKeys.has(key)) watch.delete(key);
     // Something without a window gets its second look sooner than the next regular pass.
     if (!lookAgain && blocked.some((d) => ['closing', 'starting'].includes(watch.get(d.key) ?? ''))) {
       lookAgain = setTimeout(() => {
@@ -269,6 +361,8 @@ ${RUN_ENTRIES_PS}
         void runGuardCheck();
       }, LOOK_AGAIN_MS);
     }
+  } catch {
+    // A failed pass is retried on the next timer tick.
   } finally {
     checking = false;
   }

@@ -24,8 +24,9 @@ export interface IGuardApi {
   dailyClean: () => Promise<DailyCleanResult>;
   execute: (actions: ActionItem[]) => Promise<ExecuteResult>;
   listSnapshots: () => Promise<SnapshotRecord[]>;
-  markFailed: (snapshotId: string, actionIds: string[]) => Promise<void>;
+  markFailed: (snapshotId: string) => Promise<boolean>;
   rollback: (snapshotId: string, actionIds?: string[]) => Promise<ExecuteResult>;
+  rollbackMany: (refs: { snapshotId: string; actionIds: string[] }[]) => Promise<ExecuteResult[]>;
   getConfig: () => Promise<UserConfig>;
   saveConfig: (cfg: UserConfig) => Promise<UserConfig>;
   openSnapshotsDir: () => Promise<boolean>;
@@ -41,7 +42,6 @@ export interface IGuardApi {
   focusStart: (names: string[]) => Promise<FocusState>;
   focusStop: () => Promise<FocusState>;
   onFocusChanged: (cb: (state: FocusState) => void) => () => void;
-  resetHistory: () => Promise<boolean>;
   winMinimize: () => Promise<void>;
   winToggleMaximize: () => Promise<boolean>;
   winIsMaximized: () => Promise<boolean>;
@@ -91,8 +91,9 @@ const api: IGuardApi = {
   dailyClean: () => ipcRenderer.invoke('iguard:daily-clean'),
   execute: (actions) => ipcRenderer.invoke('iguard:execute', actions),
   listSnapshots: () => ipcRenderer.invoke('iguard:list-snapshots'),
-  markFailed: (snapshotId: string, actionIds: string[]) => ipcRenderer.invoke('iguard:mark-failed', snapshotId, actionIds),
+  markFailed: (snapshotId) => ipcRenderer.invoke('iguard:mark-failed', snapshotId),
   rollback: (snapshotId, actionIds) => ipcRenderer.invoke('iguard:rollback', snapshotId, actionIds),
+  rollbackMany: (refs) => ipcRenderer.invoke('iguard:rollback-many', refs),
   getConfig: () => ipcRenderer.invoke('iguard:get-config'),
   saveConfig: (cfg) => ipcRenderer.invoke('iguard:save-config', cfg),
   openSnapshotsDir: () => ipcRenderer.invoke('iguard:open-snapshots-dir'),
@@ -128,7 +129,6 @@ const api: IGuardApi = {
     ipcRenderer.on('iguard:goto', listener);
     return () => ipcRenderer.removeListener('iguard:goto', listener);
   },
-  resetHistory: () => ipcRenderer.invoke('iguard:reset-history'),
   winMinimize: () => ipcRenderer.invoke('iguard:win-minimize'),
   winToggleMaximize: () => ipcRenderer.invoke('iguard:win-toggle-maximize'),
   winIsMaximized: () => ipcRenderer.invoke('iguard:win-is-maximized'),

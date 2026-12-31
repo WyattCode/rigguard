@@ -1,13 +1,13 @@
 import os from 'os';
-import path from 'path';
 import { psq, runPsReadOnly } from './powershell';
 import { OPEN_WINDOWS_PROBE } from './windows';
-import { DEFAULT_CONFIG, allTargets, isProtectedProgram, loadUserConfig, SEALED_TARGET_DEFS } from './config';
+import { BALANCED_PLAN_GUID, DEFAULT_CONFIG, allTargets, isProtectedProgram, loadUserConfig } from './config';
 import { startupEntriesOf } from './sameSoftware';
-import { discoverApps, exeFromCommand, hasTrayIcon, runInventory, type Inventory } from './inventory';
+import { discoverApps, exeFromCommand, hasTrayIcon, installFolder, runInventory, type Inventory } from './inventory';
 import { COUNTED_AS, recordMetrics } from './history';
 import { aboutProgram, productName } from './about';
 import { isLowSpace } from './lowSpace';
+import { processIdentity } from './processIdentity';
 import {
   AnomalyItem,
   HardwareBaseline,
@@ -31,6 +31,7 @@ interface RawScanJson {
     usedRamPct: number;
     cFreeGb: number;
     cTotalGb: number;
+    systemDrive: string;
     uptimeHours: number;
     processCount: number;
     handleCount: number;
@@ -63,6 +64,71 @@ interface RawScanJson {
     StartMode: string;
     State: string;
   }>;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const text = (value: unknown, nonEmpty = false): value is string =>
+  typeof value === 'string' && (!nonEmpty || value.length > 0);
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const nonNegativeInt = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+function isRawScanJson(value: unknown): value is RawScanJson {
+  if (!isObject(value)) return false;
+  const { hw, mem, procs, services } = value;
+  if (!isObject(hw) || !Array.isArray(mem) || !Array.isArray(procs) || !Array.isArray(services)) return false;
+  const hwStrings = ['cpuName', 'gpuName', 'displayMode', 'powerSchemeLine'] as const;
+  const hwNumbers = [
+    'totalRamGb', 'freeRamGb', 'usedRamPct', 'cFreeGb', 'cTotalGb', 'uptimeHours',
+    'dpcPct', 'interruptPct', 'pcieAspmAc', 'usbSuspendAc', 'fastStartup'
+  ] as const;
+  if (!text(hw.systemDrive, true) || !/^[a-zA-Z]:$/.test(hw.systemDrive)) return false;
+  if (
+    !hwStrings.every((key) => text(hw[key])) ||
+    !hwNumbers.every((key) => finite(hw[key])) ||
+    !nonNegativeInt(hw.processCount) ||
+    !nonNegativeInt(hw.handleCount) ||
+    !Number.isInteger(hw.pcieAspmAc) ||
+    !Number.isInteger(hw.usbSuspendAc) ||
+    !Number.isInteger(hw.fastStartup) ||
+    typeof hw.hasNvidiaVirtualAudio !== 'boolean' ||
+    typeof hw.animationsOn !== 'boolean' ||
+    procs.length === 0 ||
+    mem.length === 0
+  ) {
+    return false;
+  }
+  return (
+    mem.every(
+      (p) =>
+        isObject(p) &&
+        nonNegativeInt(p.i) &&
+        text(p.p) &&
+        finite(p.m) &&
+        p.m >= 0 &&
+        typeof p.w === 'boolean'
+    ) &&
+    procs.every(
+      (p) =>
+        isObject(p) &&
+        text(p.Name, true) &&
+        nonNegativeInt(p.Count) &&
+        finite(p.CpuDeltaPct) &&
+        finite(p.TotalCpuSec) &&
+        finite(p.WsMb) &&
+        nonNegativeInt(p.Handles) &&
+        text(p.Path) &&
+        text(p.Company) &&
+        text(p.Description) &&
+        typeof p.HasWindow === 'boolean' &&
+        (p.ConfirmPct === null || finite(p.ConfirmPct)) &&
+        finite(p.IoMbps)
+    ) &&
+    services.every(
+      (s) => isObject(s) && text(s.Name, true) && text(s.StartMode, true) && text(s.State, true)
+    )
+  );
 }
 
 export const NT_PROBE = String.raw`# Task Manager's own source for private memory and file traffic; one call, no elevation.
@@ -175,6 +241,7 @@ export function toProcessRows(allProcs: ProcessMetric[], whitelistSet: Set<strin
       isSystem: !p.path || /^[a-z]:\\windows\\/i.test(p.path) || /^(isweep|iguard|electron)$/i.test(p.name),
       whitelisted: whitelisted(p.name),
       isProtected: isProtectedProgram(p.name),
+      path: p.path || undefined,
       iconPath: p.path || undefined,
       about: aboutProgram([p.name, p.description], p.company)
     }));
@@ -198,7 +265,7 @@ export async function runSystemScan(managedServices: string[] = [], onPart?: (pa
     ])
   );
 
-  const svcListPs = watchedSvcNames.map((s) => `'${s.replace(/'/g, "''")}'`).join(', ');
+  const svcListPs = watchedSvcNames.map(psq).join(', ');
 
   const psScript = `
 $ErrorActionPreference = 'SilentlyContinue'
@@ -221,21 +288,22 @@ $p2List = Get-Process
 $io2 = Get-ProcRows
 $ioSecs = [math]::Max(0.5, $ioWatch.Elapsed.TotalSeconds)
 $privMb = @{}
-$ioByName = @{}
+$ioById = @{}
 foreach ($p in $p2List) {
   $now = $io2[$p.Id]
   $privMb[$p.Id] = if ($now) { $now[1] / 1MB } else { $p.WorkingSet64 / 1MB }
   if ($now -and $io1.ContainsKey($p.Id)) {
-    if (-not $ioByName.ContainsKey($p.ProcessName)) { $ioByName[$p.ProcessName] = 0.0 }
-    $ioByName[$p.ProcessName] += [math]::Max(0.0, $now[2] - $io1[$p.Id][2]) / 1MB / $ioSecs
+    $ioById[$p.Id] = [math]::Max(0.0, $now[2] - $io1[$p.Id][2]) / 1MB / $ioSecs
   }
 }
 $deltaByName = @{}
+$deltaById = @{}
 foreach ($p in $p2List) {
   $d = 0.0
   if ($p1Map.ContainsKey($p.Id) -and $null -ne $p.CPU) {
     $d = [math]::Max(0.0, ($p.CPU - $p1Map[$p.Id]))
   }
+  $deltaById[$p.Id] = $d
   if (-not $deltaByName.ContainsKey($p.ProcessName)) { $deltaByName[$p.ProcessName] = 0.0 }
   $deltaByName[$p.ProcessName] += $d
 }
@@ -244,7 +312,7 @@ foreach ($p in $p2List) {
 # Programs that can never raise an alert are not worth waiting four seconds for.
 $skip = @(${[...cfg.whitelistProcesses, 'Idle', 'powershell', 'WmiPrvSE'].map(psq).join(', ')})
 $hot = @($deltaByName.Keys | Where-Object { $skip -notcontains $_ -and ($deltaByName[$_] / 2.0) * 100.0 -ge ${cfg.cpuSpikeThresholdPct} })
-$confirm = @{}
+$confirmById = @{}
 if ($hot.Count -gt 0) {
   $c1 = @{}
   foreach ($p in (Get-Process -Name $hot)) { if ($null -ne $p.CPU) { $c1[$p.Id] = $p.CPU } }
@@ -253,31 +321,32 @@ if ($hot.Count -gt 0) {
   $c2 = @(Get-Process -Name $hot)
   $secs = $watch.Elapsed.TotalSeconds
   foreach ($p in $c2) {
-    if (-not $confirm.ContainsKey($p.ProcessName)) { $confirm[$p.ProcessName] = 0.0 }
-    if ($c1.ContainsKey($p.Id) -and $null -ne $p.CPU) { $confirm[$p.ProcessName] += [math]::Max(0.0, $p.CPU - $c1[$p.Id]) / $secs * 100.0 }
+    if ($c1.ContainsKey($p.Id) -and $null -ne $p.CPU) { $confirmById[$p.Id] = [math]::Max(0.0, $p.CPU - $c1[$p.Id]) / $secs * 100.0 }
   }
 }
 
-$procGroups = @($p2List | Group-Object ProcessName | ForEach-Object {
-  $nm = $_.Name
-  $exe = ''
-  foreach ($one in $_.Group) { if ($one.Path) { $exe = $one.Path; break } }
-  # Version info is read once per program, not once per process.
+$procGroups = @($p2List | Group-Object { $_.ProcessName + '|' + $_.Path } | ForEach-Object {
+  $members = $_.Group
+  $nm = $members[0].ProcessName
+  $exe = [string]$members[0].Path
+  # Version info is read once per path identity, not once per process.
   $ver = if ($exe) { [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe) } else { $null }
-  $dSec = if ($deltaByName.ContainsKey($nm)) { $deltaByName[$nm] } else { 0.0 }
+  $dSec = @($members | ForEach-Object { if ($deltaById.ContainsKey($_.Id)) { $deltaById[$_.Id] } else { 0.0 } } | Measure-Object -Sum).Sum
+  $io = @($members | ForEach-Object { if ($ioById.ContainsKey($_.Id)) { $ioById[$_.Id] } else { 0.0 } } | Measure-Object -Sum).Sum
+  $confirmed = @($members | Where-Object { $confirmById.ContainsKey($_.Id) } | ForEach-Object { $confirmById[$_.Id] })
   [PSCustomObject]@{
     Name        = $nm
-    Count       = $_.Count
+    Count       = $members.Count
     CpuDeltaPct = [math]::Round(($dSec / 2.0) * 100.0, 1)
-    TotalCpuSec = [math]::Round(($_.Group | Measure-Object CPU -Sum).Sum, 1)
-    WsMb        = [math]::Round(($_.Group | ForEach-Object { $privMb[$_.Id] } | Measure-Object -Sum).Sum, 1)
-    IoMbps      = if ($ioByName.ContainsKey($nm)) { [math]::Round($ioByName[$nm], 1) } else { 0.0 }
-    Handles     = [int](($_.Group | Measure-Object Handles -Sum).Sum)
-    Path        = [string]$exe
+    TotalCpuSec = [math]::Round(($members | Measure-Object CPU -Sum).Sum, 1)
+    WsMb        = [math]::Round(($members | ForEach-Object { $privMb[$_.Id] } | Measure-Object -Sum).Sum, 1)
+    IoMbps      = [math]::Round($io, 1)
+    Handles     = [int](($members | Measure-Object Handles -Sum).Sum)
+    Path        = $exe
     Company     = [string]$ver.CompanyName
     Description = [string]$ver.FileDescription
-    HasWindow   = [bool]($_.Group | Where-Object { Test-OpenWindow $_ })
-    ConfirmPct  = if ($confirm.ContainsKey($nm)) { [math]::Round($confirm[$nm], 1) } else { $null }
+    HasWindow   = [bool]($members | Where-Object { Test-OpenWindow $_ })
+    ConfirmPct  = if ($confirmed.Count -gt 0) { [math]::Round(($confirmed | Measure-Object -Sum).Sum, 1) } else { $null }
   }
 })
 
@@ -292,7 +361,13 @@ $real = @($gpus | Where-Object { $_.PNPDeviceID -like 'PCI\\*' })
 if (-not $real.Count) { $real = $gpus }
 $mainGpu = ($real | Where-Object { $_.CurrentHorizontalResolution -gt 0 } | Select-Object -First 1)
 if (-not $mainGpu) { $mainGpu = $real | Select-Object -First 1 }
-$cDisk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
+$systemDrive = [string]$env:SystemDrive
+if ($systemDrive -match '^[a-zA-Z]:') { $systemDrive = $Matches[0] }
+elseif ([string]$env:SystemRoot -match '^[a-zA-Z]:') { $systemDrive = $Matches[0] }
+else { $systemDrive = '' }
+if (-not $systemDrive) { throw 'System drive is missing from SystemDrive and SystemRoot' }
+$cDisk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$systemDrive'" -ErrorAction Stop
+if ($null -eq $cDisk) { throw "System drive $systemDrive was not found" }
 $hb = (Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power').HiberbootEnabled
 $schemeLine = (powercfg /getactivescheme | Out-String).Trim()
 
@@ -308,7 +383,7 @@ $nvAudio = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPClass -eq 'A
 
 # 4. Target services
 $watchSvcs = @(${svcListPs})
-$svcsOut = @(Get-CimInstance Win32_Service | Where-Object { $watchSvcs -contains $_.Name } | ForEach-Object {
+$svcsOut = @(Get-CimInstance Win32_Service -ErrorAction Stop | Where-Object { $watchSvcs -contains $_.Name } | ForEach-Object {
   [PSCustomObject]@{ Name=$_.Name; StartMode=$_.StartMode; State=$_.State }
 })
 
@@ -322,6 +397,7 @@ $payload = [PSCustomObject]@{
     usedRamPct            = [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100, 1)
     cFreeGb               = [math]::Round($cDisk.FreeSpace / 1GB, 2)
     cTotalGb              = [math]::Round($cDisk.Size / 1GB, 2)
+    systemDrive           = $systemDrive
     uptimeHours           = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 2)
     processCount          = $p2List.Count
     handleCount           = [int](($p2List | Measure-Object Handles -Sum).Sum)
@@ -330,7 +406,7 @@ $payload = [PSCustomObject]@{
     powerSchemeLine       = $schemeLine
     pcieAspmAc            = Parse-PowerIdx $aspmRaw
     usbSuspendAc          = Parse-PowerIdx $usbRaw
-    fastStartup           = if ($null -ne $hb) { [int]$hb } else { 1 }
+    fastStartup           = if ($null -ne $hb) { [int]$hb } else { -1 }
     hasNvidiaVirtualAudio = $nvAudio
     animationsOn          = ((Get-ItemProperty 'HKCU:\\Control Panel\\Desktop\\WindowMetrics').MinAnimate -ne '0')
   }
@@ -345,16 +421,29 @@ $payload | ConvertTo-Json -Depth 5 -Compress
 Write-Output "===JSON_END==="
 `;
 
-  const [res, inventory] = await Promise.all([runPsReadOnly(psScript, 45000, onLine), runInventory(managedServices, onLine)]);
+  // Include every target's services, not only the blocked ones: a Manual service that is running still
+  // has to be seen so it can be stopped and reported.
+  const watchServices = Array.from(new Set([...managedServices, ...allTargets().flatMap((t) => t.serviceNames)]));
+  const [res, inventory] = await Promise.all([runPsReadOnly(psScript, 45000, onLine), runInventory(watchServices, onLine)]);
+  if (res.exitCode !== 0) {
+    throw new Error(`体检命令失败，退出代码 ${res.exitCode}：${res.stderr || res.stdout.slice(0, 300)}`);
+  }
   const match = res.stdout.match(/===JSON_BEGIN===\s*([\s\S]*?)\s*===JSON_END===/);
   if (!match) {
     throw new Error(`未读取到体检数据：${res.stderr || res.stdout.slice(0, 300)}`);
   }
 
-  const raw = JSON.parse(match[1]) as RawScanJson;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(match[1]);
+  } catch {
+    throw new Error('体检数据不是有效的 JSON');
+  }
+  if (!isRawScanJson(parsed)) throw new Error('体检数据字段不完整或类型无效');
+  const raw = parsed;
   const procMap = new Map<string, ProcessMetric>();
-  for (const p of raw.procs || []) {
-    procMap.set(p.Name.toLowerCase(), {
+  for (const p of raw.procs) {
+    procMap.set(processIdentity(p.Name, p.Path), {
       name: p.Name,
       count: p.Count,
       cpuDeltaPct: p.CpuDeltaPct,
@@ -369,19 +458,25 @@ Write-Output "===JSON_END==="
       ioMbps: p.IoMbps
     });
   }
-  attributeMemory(inventory, raw.mem || []);
+  const procsByName = new Map<string, ProcessMetric[]>();
+  for (const proc of procMap.values()) {
+    const key = proc.name.toLowerCase();
+    const group = procsByName.get(key);
+    if (group) group.push(proc);
+    else procsByName.set(key, [proc]);
+  }
+  const named = (name: string) => procsByName.get(name.toLowerCase()) ?? [];
+  attributeMemory(inventory, raw.mem);
 
   const svcMap = new Map<string, { StartMode: string; State: string }>();
-  for (const s of raw.services || []) {
+  for (const s of raw.services) {
     svcMap.set(s.Name.toLowerCase(), { StartMode: s.StartMode, State: s.State });
   }
 
 
-  const schemeGuidMatch = raw.hw.powerSchemeLine.match(/([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})/);
+  const schemeGuidMatch = raw.hw.powerSchemeLine.match(/(?<![0-9a-fA-F-])([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?![0-9a-fA-F-])/i);
   const powerSchemeGuid = schemeGuidMatch ? schemeGuidMatch[1].toLowerCase() : '';
-  const isBalancedPlan =
-    powerSchemeGuid === '381b4222-f694-41f0-9685-ff5bb260df2e' ||
-    /平衡|Balanced/i.test(raw.hw.powerSchemeLine);
+  const isBalancedPlan = powerSchemeGuid === BALANCED_PLAN_GUID;
   const schemeNameMatch = raw.hw.powerSchemeLine.match(/\(([^)]+)\)/);
   const powerSchemeName = schemeNameMatch ? schemeNameMatch[1] : isBalancedPlan ? '平衡' : '自定义';
 
@@ -426,21 +521,31 @@ Write-Output "===JSON_END==="
     });
     const iconPath = starter?.iconPath || (def.folder
       ? allProcs.find((m) => m.path?.toLowerCase().startsWith(`${def.folder!.toLowerCase()}\\`))?.path
-      : def.processNames.map((pn) => procMap.get(pn.toLowerCase())?.path).find(Boolean));
+      : def.processNames.map((pn) => named(pn)[0]?.path).find(Boolean));
     const activeServices: string[] = [];
+    const runningServices: string[] = [];
+    const notDisabledServices: string[] = [];
     let installed = runningCount > 0;
     for (const sn of def.serviceNames) {
       const sv = svcMap.get(sn.toLowerCase());
       if (!sv) continue;
       installed = true;
-      if (sv.State === 'Running') {
+      const running = sv.State === 'Running';
+      if (running) {
+        runningServices.push(sn);
         // LightingService in Manual mode triggered on-demand by ArmouryCrateService with 0% CPU is benign
         if (!(sn === 'LightingService' && sv.StartMode === 'Manual')) activeServices.push(sn);
       }
-      if (sn === 'AndrowsSvr' && sv.StartMode !== 'Disabled') activeServices.push(`${sn}(${sv.StartMode})`);
+      // A stopped service is not clean while it can still start automatically. Manual targets use
+      // Manual mode, Disabled targets use Disabled mode; either way Automatic/Boot/System is unfinished.
+      const mode = sv.StartMode || '未知';
+      const automatic = mode === 'Auto' || mode === 'Automatic' || mode === 'Boot' || mode === 'System';
+      const unfinished = def.serviceMode === 'Disabled' ? mode !== 'Disabled' : automatic;
+      if (unfinished && !running) notDisabledServices.push(`${sn}(${mode})`);
     }
     // A blocked program stays listed; anything else is only shown when this machine actually has it.
     if (!blocked && (def.folder || !installed)) return [];
+    const startupEntries = startupEntriesOf(def, inventory.startup);
     return [{
       key: def.key,
       label: def.label,
@@ -449,13 +554,15 @@ Write-Output "===JSON_END==="
       serviceNames: def.serviceNames,
       runningCount,
       activeServices,
+      runningServices,
+      ...(notDisabledServices.length > 0 ? { notDisabledServices } : {}),
       memMb: Math.round(own.reduce((sum, m) => sum + m.wsMb, 0)),
       hasWindow: own.some((m) => m.hasWindow),
       iconPath,
       tray: hasTrayIcon(inventory.trayPaths, def.folder, def.processNames),
       blocked,
-      startupEntries: startupEntriesOf(def, inventory.startup),
-      isClean: runningCount === 0 && activeServices.length === 0,
+      startupEntries,
+      isClean: runningCount === 0 && activeServices.length === 0 && notDisabledServices.length === 0,
       sideEffect: def.sideEffect,
       brief: def.brief,
       rollbackHint: def.rollbackHint
@@ -469,7 +576,8 @@ Write-Output "===JSON_END==="
 
   for (const st of sealedTargets) {
     // With a window open the user is using it; that is not the program coming back by itself.
-    if (st.blocked && !st.isClean && !st.hasWindow) {
+    // A stopped service that is merely not disabled yet is shown in the services list, not as a resurrection.
+    if (st.blocked && !st.isClean && !st.hasWindow && (st.runningCount > 0 || st.activeServices.length > 0)) {
       anomalies.push({
         id: `resurrect_${st.key}`,
         processName: st.processNames[0] || st.serviceNames[0] || st.key,
@@ -500,8 +608,9 @@ Write-Output "===JSON_END==="
     const label = productName([pm.name]) ?? (pm.description || pm.name);
     if (pm.handles >= cfg.handleLeakThreshold) {
       anomalies.push({
-        id: `handle_${pm.name}`,
+        id: `handle_${processIdentity(pm.name, pm.path)}`,
         processName: pm.name,
+        processPath: pm.path,
         label,
         reason: 'handle_leak',
         severity: 'high',
@@ -512,13 +621,13 @@ Write-Output "===JSON_END==="
         rollbackHint: '重新打开该程序即可。',
         requiresAdmin: false,
         actionKind: 'kill_process',
-        targetKey: pm.name
+        targetKey: processIdentity(pm.name, pm.path)
       });
-      seenAnomalyProcs.add(lower);
     } else if (pm.cpuDeltaPct >= cfg.cpuSpikeThresholdPct && (pm.confirmPct ?? 0) >= cfg.cpuSpikeThresholdPct) {
       anomalies.push({
-        id: `cpu_${pm.name}`,
+        id: `cpu_${processIdentity(pm.name, pm.path)}`,
         processName: pm.name,
+        processPath: pm.path,
         label,
         reason: 'cpu_spike',
         severity: 'medium',
@@ -532,15 +641,14 @@ Write-Output "===JSON_END==="
         rollbackHint: '重新打开该程序即可。',
         requiresAdmin: false,
         actionKind: 'kill_process',
-        targetKey: pm.name
+        targetKey: processIdentity(pm.name, pm.path)
       });
-      seenAnomalyProcs.add(lower);
     }
   }
 
   // Protected items & guardrails
   const getSvcRunning = (name: string) => svcMap.get(name.toLowerCase())?.State === 'Running';
-  const getProcCount = (name: string) => procMap.get(name.toLowerCase())?.count || 0;
+  const getProcCount = (name: string) => named(name).reduce((sum, proc) => sum + proc.count, 0);
 
   const protectedItems: ProtectedItemStatus[] = [
     {
@@ -614,8 +722,9 @@ Write-Output "===JSON_END==="
       name: 'PCIe 省电 (ASPM)',
       description: '关闭后减少显卡、固态硬盘和网卡的唤醒延迟，待机功耗增加约 2–5 W',
       currentValueLabel:
-        hardware.pcieAspmAc === 0 ? '已关闭' : hardware.pcieAspmAc === 1 ? '中等省电' : '最大省电',
+        hardware.pcieAspmAc === 0 ? '已关闭' : hardware.pcieAspmAc === 1 ? '中等省电' : hardware.pcieAspmAc === 2 ? '最大省电' : '未知',
       isOptimized: hardware.pcieAspmAc === 0,
+      optional: hardware.pcieAspmAc < 0,
       locked: false,
       sideEffect: '空闲时不降速，待机功耗增加约 2–5 W。',
       rollbackHint: '可在“更改记录”中恢复为中等省电。',
@@ -625,8 +734,9 @@ Write-Output "===JSON_END==="
       id: 'usb_suspend',
       name: 'USB 选择性暂停',
       description: '关闭后减少无线鼠标、耳机和麦克风的唤醒延迟，功耗基本不变',
-      currentValueLabel: hardware.usbSuspendAc === 0 ? '已关闭' : '已开启',
+      currentValueLabel: hardware.usbSuspendAc === 0 ? '已关闭' : hardware.usbSuspendAc === 1 ? '已开启' : '未知',
       isOptimized: hardware.usbSuspendAc === 0,
+      optional: hardware.usbSuspendAc < 0,
       locked: false,
       sideEffect: 'USB 设备空闲时不断电，功耗基本不变。',
       rollbackHint: '可在“更改记录”中恢复为开启。',
@@ -636,7 +746,7 @@ Write-Output "===JSON_END==="
       id: 'fast_startup',
       name: 'Windows 快速启动',
       description: '关闭后每次关机均为完整关机，开机时间增加约 1–2 秒',
-      currentValueLabel: hardware.fastStartup === 0 ? '已关闭' : '已开启',
+      currentValueLabel: hardware.fastStartup === 0 ? '已关闭' : hardware.fastStartup === 1 ? '已开启' : '未知',
       isOptimized: hardware.fastStartup === 0,
       optional: true,
       locked: false,
@@ -665,8 +775,19 @@ Write-Output "===JSON_END==="
   // Built-in entries already cover their programs, and blocked folders are listed as blocked.
   const covered = new Set(sealedTargets.flatMap((t) => t.processNames.map((n) => n.toLowerCase())));
   const blockedFolders = new Set(allTargets().filter((t) => t.folder && blockedKeys.has(t.key)).map((t) => t.folder!.toLowerCase()));
-  const apps = discoverApps(allProcs, inventory.startup, cores, whitelistSet, inventory.trayPaths).filter(
-    (a) => !blockedFolders.has(a.folder.toLowerCase()) && !a.processNames.some((n) => covered.has(n.toLowerCase()))
+  const discoveredApps = discoverApps(allProcs, inventory.startup, cores, whitelistSet, inventory.trayPaths, true);
+  const enabledFolders = new Set(
+    inventory.startup.flatMap((item) => {
+      if (!item.enabled) return [];
+      const folder = installFolder(exeFromCommand(item.command));
+      return folder ? [folder.toLowerCase()] : [];
+    })
+  );
+  const apps = discoveredApps.filter(
+    (a) =>
+      enabledFolders.has(a.folder.toLowerCase()) &&
+      !blockedFolders.has(a.folder.toLowerCase()) &&
+      !a.processNames.some((n) => covered.has(n.toLowerCase()))
   );
 
   // Things the user told us to leave alone say so in the startup list too. The names iSweep ships in
@@ -680,7 +801,9 @@ Write-Output "===JSON_END==="
 
   const alerts: SystemAlert[] = [];
   for (const d of inventory.disks) {
-    if (d.health && d.health !== 'Healthy') {
+    const health = d.health.trim().toLowerCase();
+    // Unknown is inconclusive, not evidence of failure; every other new state remains conservatively alertable.
+    if (health && health !== 'healthy' && health !== 'unknown') {
       alerts.push({
         id: `disk_${d.name}`,
         severity: 'high',
@@ -689,16 +812,16 @@ Write-Output "===JSON_END==="
       });
     }
   }
-  if (isLowSpace(hardware.cFreeGb, raw.hw.cTotalGb)) {
+  if (raw.hw.cTotalGb > 0 && isLowSpace(hardware.cFreeGb, raw.hw.cTotalGb)) {
     alerts.push({
       id: 'low_space',
       severity: 'medium',
-      title: `C 盘剩余 ${hardware.cFreeGb} GB`,
+      title: `${raw.hw.systemDrive.replace(/:$/, '')} 盘剩余 ${hardware.cFreeGb} GB`,
       description: '可用空间不足会影响系统更新。可在“垃圾清理”中查看占用空间较大的文件。'
     });
   }
 
-  const history = recordMetrics({
+  recordMetrics({
     t: new Date().toISOString(),
     processCount: hardware.processCount,
     freeRamGb: hardware.freeRamGb,
@@ -707,20 +830,14 @@ Write-Output "===JSON_END==="
     countedAs: COUNTED_AS
   }, inventory.ok);
 
-  const topByCpu = [...allProcs]
-    .filter((p) => p.name.toLowerCase() !== 'powershell')
-    .sort((a, b) => b.cpuDeltaPct - a.cpuDeltaPct || b.totalCpuSec - a.totalCpuSec)
-    .slice(0, 12);
-  const topByHandles = [...allProcs].sort((a, b) => b.handles - a.handles).slice(0, 10);
-
   return {
     processes,
     apps,
+    discoveredApps,
     startup: inventory.startup,
     startupRead: inventory.ok,
     disks: inventory.disks,
     alerts,
-    history,
     timestamp: new Date().toISOString(),
     scanDurationMs: Date.now() - startedAt,
     hardware,
@@ -728,8 +845,6 @@ Write-Output "===JSON_END==="
     sealedTargets,
     // Only what this machine actually has.
     protectedItems: protectedItems.filter((p) => p.isRunning || (p.kind === 'service' && svcMap.has(p.name.toLowerCase()))),
-    tunings,
-    topByCpu,
-    topByHandles
+    tunings
   };
 }

@@ -32,6 +32,21 @@ export interface Proc {
   window: boolean;
 }
 
+const isStartupItem = (value: unknown): value is StartupItem => {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<StartupItem>;
+  return (
+    typeof item.id === 'string' &&
+    typeof item.name === 'string' &&
+    typeof item.label === 'string' &&
+    typeof item.command === 'string' &&
+    typeof item.source === 'string' &&
+    typeof item.enabled === 'boolean' &&
+    (item.programKey === undefined || typeof item.programKey === 'string') &&
+    (item.memMb === undefined || (typeof item.memMb === 'number' && Number.isFinite(item.memMb)))
+  );
+};
+
 /** Programs changed after `since` and before this sign-in, one entry per program. */
 export function changesToReport(
   snapshots: SnapshotRecord[],
@@ -41,7 +56,7 @@ export function changesToReport(
 ): Change[] {
   const from = Math.max(since, signedInAt - WEEK_MS);
   const recent = snapshots
-    .filter((s) => !s.restored && Date.parse(s.timestamp) > from && Date.parse(s.timestamp) < signedInAt)
+    .filter((s) => !s.restored && !Number.isNaN(Date.parse(s.timestamp)) && Date.parse(s.timestamp) > from && Date.parse(s.timestamp) < signedInAt)
     .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 
   const changes = new Map<string, Change>();
@@ -52,22 +67,51 @@ export function changesToReport(
   };
   // Oldest first, so switching something back on here afterwards takes it out again.
   for (const snap of recent) {
-    const items = snap.items.filter((i) => !i.restored && !i.failed);
+    if (!Array.isArray(snap.items)) continue;
+    const items = snap.items.filter((i) => !i.restored && !i.failed && i.execution !== 'failed');
     for (const item of items) {
       if (item.kind !== 'seal_target') continue;
-      const def = target(String(item.payload.targetKey || ''));
+      const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
+      const def = target(String(payload.targetKey || ''));
       if (!def) continue;
-      const before = (item.prevState as { before?: { mb?: number; startup?: StartupItem[] } } | undefined)?.before;
-      const change: Change = { name: def.label, items: [], target: def, beforeMb: before?.mb ?? 0 };
+      const before = (item.prevState as { before?: { mb?: unknown; startup?: unknown } } | undefined)?.before;
+      const change: Change = {
+        name: def.label,
+        items: [],
+        target: def,
+        beforeMb: typeof before?.mb === 'number' && Number.isFinite(before.mb) ? before.mb : 0
+      };
       // The startup entries that blocking switches off by itself have no change of their own.
-      for (const entry of before?.startup ?? []) add(change, entry);
-      changes.set(`target:${def.key}`, change);
+      const beforeEntries = Array.isArray(before?.startup) ? before.startup.filter(isStartupItem) : [];
+      for (const entry of beforeEntries) add(change, entry);
+      // A startup disable recorded before the seal is the same program, not a second effect.
+      const folder = def.folder?.toLowerCase();
+      const owners = [...changes.entries()].filter(([, existing]) =>
+        existing.target?.key === def.key ||
+        existing.items.some((entry) => beforeEntries.some((beforeEntry) => beforeEntry.id === entry.id)) ||
+        (existing.items.length > 0 && startupEntriesOf(def, existing.items).length > 0) ||
+        Boolean(folder && existing.items.some((entry) => entry.programKey?.toLowerCase() === folder))
+      );
+      if (owners.length > 0) {
+        const [, existing] = owners[0];
+        for (const entry of change.items) add(existing, entry);
+        existing.beforeMb = Math.max(existing.beforeMb, change.beforeMb);
+        // Aliases can have produced separate keys before the seal identified them as one program.
+        for (const [key, duplicate] of owners.slice(1)) {
+          for (const entry of duplicate.items) add(existing, entry);
+          existing.beforeMb = Math.max(existing.beforeMb, duplicate.beforeMb);
+          changes.delete(key);
+        }
+        existing.name = def.label;
+        existing.target = def;
+      } else changes.set(`target:${def.key}`, change);
     }
     for (const item of items) {
       if (item.kind !== 'set_startup') continue;
-      const entry = (item.prevState as { item?: StartupItem } | undefined)?.item;
-      if (!entry) continue;
-      if (item.payload.enable !== false) {
+      const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
+      const entry = (item.prevState as { item?: unknown } | undefined)?.item;
+      if (!isStartupItem(entry)) continue;
+      if (payload.enable !== false) {
         // The user switched it back on here: nothing was saved, and it did not come back by itself.
         for (const [key, change] of changes) {
           change.items = change.items.filter((i) => i.id !== entry.id);
@@ -154,11 +198,39 @@ Write-Output '===FX_END==='
 `,
     30000
   );
+  if (res.exitCode !== 0) return null;
   const match = res.stdout.match(/===FX_BEGIN===\s*([\s\S]*?)\s*===FX_END===/);
   if (!match) return null;
   try {
-    const raw = JSON.parse(match[1]) as { signedInAt: number; procs: Proc[] };
-    return raw.signedInAt > 0 ? raw : null;
+    const raw: unknown = JSON.parse(match[1]);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const value = raw as { signedInAt?: unknown; procs?: unknown };
+    if (
+      typeof value.signedInAt !== 'number' ||
+      !Number.isFinite(value.signedInAt) ||
+      value.signedInAt <= 0 ||
+      !Array.isArray(value.procs)
+    ) {
+      return null;
+    }
+    const procs: Proc[] = [];
+    for (const entry of value.procs) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+      const p = entry as { path?: unknown; name?: unknown; mb?: unknown; window?: unknown };
+      if (
+        (p.path !== undefined && p.path !== null && typeof p.path !== 'string') ||
+        typeof p.name !== 'string' ||
+        !p.name ||
+        typeof p.mb !== 'number' ||
+        !Number.isFinite(p.mb) ||
+        p.mb < 0 ||
+        typeof p.window !== 'boolean'
+      ) {
+        return null;
+      }
+      procs.push({ path: typeof p.path === 'string' ? p.path : '', name: p.name, mb: p.mb, window: p.window });
+    }
+    return { signedInAt: value.signedInAt, procs };
   } catch {
     return null;
   }

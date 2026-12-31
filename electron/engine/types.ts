@@ -48,6 +48,8 @@ export type ScanPart = 'startup' | 'programs' | 'settings' | 'disks';
 export interface AnomalyItem {
   id: string;
   processName: string;
+  /** Executable path that distinguishes equal names in different folders. */
+  processPath?: string;
   /** The name people know it by. */
   label: string;
   reason: 'handle_leak' | 'cpu_spike' | 'resurrected';
@@ -71,6 +73,10 @@ export interface SealedTargetStatus {
   serviceNames: string[];
   runningCount: number;
   activeServices: string[];
+  /** Every running target service, including benign manual-mode exceptions. */
+  runningServices?: string[];
+  /** Services that should be disabled but are only stopped, so they are not clean yet. */
+  notDisabledServices?: string[];
   memMb: number;
   hasWindow: boolean;
   /** Has a tray icon, so the user may well be using it. */
@@ -78,7 +84,7 @@ export interface SealedTargetStatus {
   /** The user asked for this one to stay off. */
   blocked: boolean;
   /** Startup entries of the same software; `covered` ones are switched off by blocking it. */
-  startupEntries?: { id: string; covered: boolean }[];
+  startupEntries?: { id: string; covered: boolean; enabled?: boolean }[];
   isClean: boolean;
   sideEffect: string;
   /** The same in one line of a list. */
@@ -142,6 +148,8 @@ export interface ProcessRow {
   whitelisted: boolean;
   /** Never ended or paused: remote access, input method, peripheral and cooling software. */
   isProtected: boolean;
+  /** Executable path; iconPath remains for display and older reports. */
+  path?: string;
   iconPath?: string;
   /** What the program is and what stops working without it; absent when iSweep does not know it. */
   about?: string;
@@ -166,6 +174,8 @@ export interface StartupItem {
   approvedHex?: string;
   /** Store apps only: the StartupTask state as found. */
   storeState?: number;
+  /** Services only: the StartMode as found, so undo can restore Disabled/Boot/System too. */
+  serviceStartMode?: string;
   /** Lower-case folder (or exe) that stands for the program; empty when it cannot be told apart. */
   programKey: string;
   /** Memory the whole program holds right now, shared by all of its entries. */
@@ -239,7 +249,7 @@ export interface SpaceEntry {
 export interface SpaceReport {
   folders: SpaceEntry[];
   files: SpaceEntry[];
-  /** True when the time budget ran out before everything was measured. */
+  /** True when the time budget ran out or any file/directory could not be measured. */
   partial: boolean;
 }
 
@@ -247,6 +257,8 @@ export interface FocusState {
   active: boolean;
   since?: string;
   paused: { pid: number; name: string; started: string }[];
+  /** Set when pausing or resuming some programs failed; the state file is kept so it can be retried. */
+  error?: string;
 }
 
 /** Stages of carrying out a plan, in the order they happen. */
@@ -283,12 +295,14 @@ export interface QuickFacts {
 
 export interface SystemScanReport {
   processes: ProcessRow[];
+  /** What the pages offer. Already blocked and covered programs are filtered out. */
   apps: BackgroundApp[];
+  /** Unfiltered discovery evidence used only to authorize custom-target execution. */
+  discoveredApps: BackgroundApp[];
   startup: StartupItem[];
   startupRead: boolean;
   disks: DiskInfo[];
   alerts: SystemAlert[];
-  history: MetricPoint[];
   timestamp: string;
   scanDurationMs: number;
   hardware: HardwareBaseline;
@@ -296,13 +310,14 @@ export interface SystemScanReport {
   sealedTargets: SealedTargetStatus[];
   protectedItems: ProtectedItemStatus[];
   tunings: TuningItem[];
-  topByCpu: ProcessMetric[];
-  topByHandles: ProcessMetric[];
 }
+
+export type ActionKind = 'kill_process' | 'seal_target' | 'set_tuning' | 'set_startup';
+export type SnapshotItemKind = ActionKind | 'clean_cache';
 
 export interface ActionItem {
   id: string;
-  kind: 'clean_cache' | 'kill_process' | 'seal_target' | 'set_tuning' | 'set_startup';
+  kind: ActionKind;
   title: string;
   impactNote: string;
   rollbackNote: string;
@@ -370,6 +385,8 @@ export interface JunkResult {
   freedMb: number;
   deletedFiles: number;
   skippedFiles: number;
+  /** Names of rules whose folders could not be read because access was denied. */
+  denied: string[];
   /** Names of items that could not be cleaned at all. */
   failed: string[];
   /** Ids of rules where every file was in use. */
@@ -383,13 +400,15 @@ export interface ExecuteResult {
   snapshotId?: string;
   snapshotPath?: string;
   uacCancelled?: boolean;
+  /** Main-process confirmation that at least one action actually ran. */
+  changed?: boolean;
   logs: string[];
   error?: string;
 }
 
 export interface SnapshotItemRecord {
   actionId: string;
-  kind: ActionItem['kind'];
+  kind: SnapshotItemKind;
   title: string;
   rollbackHint: string;
   reversible: boolean;
@@ -399,6 +418,12 @@ export interface SnapshotItemRecord {
   restored?: boolean;
   /** The check afterwards showed this change had not taken. */
   failed?: boolean;
+  /** Main-process execution outcome, absent only in snapshots from older versions. */
+  execution?: 'confirmed' | 'not_needed' | 'failed' | 'unknown';
+  /** Independent restore attempt state; never inferred from the original action outcome. */
+  rollbackStatus?: 'pending' | 'confirmed' | 'not_attempted' | 'failed' | 'unknown';
+  /** Matches the sidecar done journal before a restore can be committed. */
+  rollbackAttemptId?: string;
 }
 
 export interface SnapshotRecord {

@@ -1,32 +1,52 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { QuickFacts, ScanPart } from '../../electron/engine/types';
 import { Row, Section, StateIcon } from './ui';
 
-// Kept between pages, so the figures do not blink when another page opens.
+// Kept between pages, so the figures do not blink when another page opens. One timer serves every page.
 let lastFacts: QuickFacts | null = null;
+const factListeners = new Set<() => void>();
+let factsTimer: number | null = null;
+let factsReading = false;
+
+function refreshFacts(first?: boolean): void {
+  if (factsReading) return;
+  // The first reading is taken even before the window shows, so nothing opens empty.
+  if (document.hidden && first !== true && lastFacts) return;
+  factsReading = true;
+  window.iguard
+    .quickFacts()
+    .then((f) => {
+      lastFacts = f;
+      factListeners.forEach((l) => l());
+    })
+    .catch(() => {})
+    .finally(() => {
+      factsReading = false;
+    });
+}
+
+const onFactsVisible = () => refreshFacts();
+
+function subscribeFacts(listener: () => void): () => void {
+  factListeners.add(listener);
+  if (factListeners.size === 1) {
+    refreshFacts(true);
+    factsTimer = window.setInterval(() => refreshFacts(), 5000);
+    document.addEventListener('visibilitychange', onFactsVisible);
+  }
+  return () => {
+    factListeners.delete(listener);
+    if (factListeners.size === 0) {
+      if (factsTimer !== null) window.clearInterval(factsTimer);
+      factsTimer = null;
+      document.removeEventListener('visibilitychange', onFactsVisible);
+    }
+  };
+}
 
 export function useQuickFacts(): QuickFacts | null {
-  const [facts, setFacts] = useState(lastFacts);
-  useEffect(() => {
-    // The first reading is taken even before the window shows, so nothing opens empty.
-    const read = (first?: boolean) => {
-      if (document.hidden && first !== true && lastFacts) return;
-      window.iguard
-        .quickFacts()
-        .then((f) => setFacts((lastFacts = f)))
-        .catch(() => {});
-    };
-    read(true);
-    const t = window.setInterval(read, 5000);
-    const seen = () => read();
-    document.addEventListener('visibilitychange', seen);
-    return () => {
-      window.clearInterval(t);
-      document.removeEventListener('visibilitychange', seen);
-    };
-  }, []);
-  return facts;
+  return useSyncExternalStore(subscribeFacts, () => lastFacts);
 }
 
 /** "已开机 14 小时。" */

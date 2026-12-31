@@ -69,11 +69,11 @@ export const ClosedList: React.FC<{ entries: TurnedOff[]; busy: boolean; onRecov
         <Row
           key={e.name}
           name={e.name}
-          sub={`${e.whats.join('，')}，${date(e.when)}`}
+          sub={`${e.whats.join('，')}，${date(e.when)}${e.uncertain ? '，上次恢复结果不确定' : ''}`}
           control={
-            <button className="btn" onClick={() => onRecover(e)} disabled={busy} aria-label={`恢复 ${e.name}`}>
+            <button className="btn" onClick={() => onRecover(e)} disabled={busy} aria-label={`${e.uncertain ? '重试恢复' : '恢复'} ${e.name}`}>
               <Undo2 />
-              恢复
+              {e.uncertain ? '重试恢复' : '恢复'}
             </button>
           }
         />

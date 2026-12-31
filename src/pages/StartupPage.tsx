@@ -26,12 +26,12 @@ const entryName = (i: StartupItem) => i.name.slice(i.name.lastIndexOf('\\') + 1)
 export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, onToggleAction, onUnignore, onOpen }) => {
   const [query, setQuery] = useState('');
   const [showServices, setShowServices] = useState(false);
+  const settling = useContext(Settling);
   if (!report) return null;
 
   const queued = (i: StartupItem) => selectedActions.has(startupToAction(i).id);
   const willBeOn = (i: StartupItem) => (queued(i) ? !i.enabled : i.enabled);
   const sections = startSections(report.startup, leftAlone(report, prefs));
-  const settling = useContext(Settling);
   const q = query.trim().toLowerCase();
   const hit = (r: StartRow) => !q || [r.name, r.publisher, ...r.items.flatMap((i) => [i.label, i.name, i.command])].join(' ').toLowerCase().includes(q);
   const [can, mine, keep, fixed, services, off] = [sections.can, sections.mine, sections.keep, sections.fixed, sections.services, sections.off].map((l) => l.filter(hit));
@@ -43,8 +43,7 @@ export const StartupPage: React.FC<Props> = ({ report, prefs, selectedActions, o
   const boot = bootPrograms(report);
   const next = bootPrograms({ ...report, startup: report.startup.map((i) => ({ ...i, enabled: willBeOn(i) })) });
   const sum = (list: { mb: number }[]) => list.reduce((a, p) => a + p.mb, 0);
-  const staying = new Set(next.map((p) => p.key));
-  const changed = next.length !== boot.length || boot.some((p) => !staying.has(p.key));
+  const changed = report.startup.some((i) => willBeOn(i) !== i.enabled);
   /** The row's switch moves all of the program's own entries to the same side. */
   const flip = (r: StartRow, on: boolean) => {
     for (const i of r.main) if (willBeOn(i) !== on) onToggleAction(startupToAction(i));

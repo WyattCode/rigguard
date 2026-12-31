@@ -3,6 +3,7 @@ import path from 'node:path';
 import { getRuntimeDir } from './config';
 import { productName } from './about';
 import { friendly } from './inventory';
+import { backupCorruptFile, writeFileAtomic } from './pathSafety';
 
 /**
  * Programs that have put themselves into startup since the last look. Only the Run keys and the
@@ -28,33 +29,43 @@ foreach ($s in @(
   @('run_machine', "HKLM:\\$cv\\Run", "HKLM:\\$cv\\Explorer\\StartupApproved\\Run"),
   @('run_machine32', "HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run", "HKLM:\\$cv\\Explorer\\StartupApproved\\Run32")
 )) {
-  $k = Get-Item -LiteralPath $s[1]
+  $k = Get-Item -LiteralPath $s[1] -ErrorAction SilentlyContinue
   if ($k) { foreach ($n in $k.GetValueNames()) { if ($n) { Say-Run $s[0] $s[2] $n } } }
 }
 foreach ($f in @(
   @('folder_user', [Environment]::GetFolderPath('Startup'), "HKCU:\\$cv\\Explorer\\StartupApproved\\StartupFolder"),
   @('folder_common', [Environment]::GetFolderPath('CommonStartup'), "HKLM:\\$cv\\Explorer\\StartupApproved\\StartupFolder")
 )) {
-  foreach ($file in (Get-ChildItem -LiteralPath $f[1] -File)) { if ($file.Name -ne 'desktop.ini') { Say-Run $f[0] $f[2] $file.Name } }
+  foreach ($file in (Get-ChildItem -LiteralPath $f[1] -File -ErrorAction SilentlyContinue)) { if ($file.Name -ne 'desktop.ini') { Say-Run $f[0] $f[2] $file.Name } }
 }
 Write-Output 'R-END'
 `;
 
 const OWN = /^(iguard|isweep)$|^electron\.app\.(iguard|isweep)$|^com\.wyatt\.rigguard$/i;
 
+const RUN_SOURCES: Record<string, true> = {
+  run_user: true,
+  run_machine: true,
+  run_machine32: true,
+  folder_user: true,
+  folder_common: true
+};
+
 /** Null when the list did not arrive whole: an entry that is merely missing must not look new later. */
-export function parseRunEntries(stdout: string): RunEntry[] | null {
+export function parseRunEntries(stdout: string, exitCode = 0): RunEntry[] | null {
+  if (exitCode !== 0) return null;
   const lines = stdout.split(/\r?\n/);
   if (!lines.includes('R-END')) return null;
-  return lines
-    .filter((l) => l.startsWith('R\t'))
-    .map((l) => {
-      const [, src, hex, ...rest] = l.split('\t');
-      const name = rest.join('\t');
-      // Task Manager stores an odd first byte for "disabled".
-      return { key: `${src}|${name.toLowerCase()}`, name, on: !hex || (parseInt(hex, 16) & 1) === 0 };
-    })
-    .filter((e) => e.name && !OWN.test(e.name));
+  const entries: RunEntry[] = [];
+  for (const line of lines) {
+    if (!line.startsWith('R\t')) continue;
+    const [, src, hex, ...rest] = line.split('\t');
+    const name = rest.join('\t');
+    if (!name || RUN_SOURCES[src] !== true || !/^(?:[0-9a-fA-F]{2})*$/.test(hex)) return null;
+    // Task Manager stores an odd first byte for "disabled".
+    entries.push({ key: `${src}|${name.toLowerCase()}`, name, on: !hex || (parseInt(hex, 16) & 1) === 0 });
+  }
+  return entries.filter((e) => !OWN.test(e.name));
 }
 
 /**
@@ -89,11 +100,29 @@ export function readSeen(): string[] | null {
   }
 }
 
+function isSeenFileCorrupt(seenFile: string): boolean {
+  let text: string;
+  try {
+    text = fs.readFileSync(seenFile, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw e;
+  }
+  try {
+    const value = JSON.parse(text) as unknown;
+    return !Array.isArray(value) || !value.every((x) => typeof x === 'string');
+  } catch {
+    return true;
+  }
+}
+
 export function saveSeen(seen: string[]): void {
   try {
-    fs.writeFileSync(file(), JSON.stringify(seen));
+    const seenFile = file();
+    if (isSeenFileCorrupt(seenFile)) backupCorruptFile(seenFile);
+    writeFileAtomic(seenFile, JSON.stringify(seen));
   } catch {
-    /* the next look starts over by taking stock */
+    /* startup history is convenient; a later look can retry */
   }
 }
 

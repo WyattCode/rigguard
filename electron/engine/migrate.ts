@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { pathHasLink, treeHasLink } from './pathSafety';
 
 const ITEMS = [
   'config.json',
@@ -38,40 +39,101 @@ function oldZoom(dir: string): number {
  * left untouched, and anything already present under the new name is never overwritten.
  *
  * Done once: some of these files are deleted on purpose later (usage history, the startup entries
- * seen while the guard was on) and must not come back from the old folder.
+ * seen while the guard was on) and must not come back from the old folder. Until every item succeeds,
+ * both old names are retried: iGuard first, then RigGuard fills any gaps without replacing new data.
  *
  * Returns the zoom for the first window, 0 for none.
  */
-export function migrateLegacyData(): number {
+export interface MigrationResult {
+  zoom: number;
+  error?: string;
+}
+
+export function migrateLegacyData(): MigrationResult {
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-  // iGuard already took over what RigGuard had, so the older folder only counts without it.
-  const from = ['iGuard', 'RigGuard'].map((name) => path.join(appData, name)).find((dir) => fs.existsSync(dir));
+  const from = ['iGuard', 'RigGuard'].map((name) => path.join(appData, name)).filter((dir) => {
+    try {
+      fs.lstatSync(dir);
+      return true;
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code !== 'ENOENT';
+    }
+  });
   const to = path.join(appData, 'iSweep');
   const done = path.join(to, '.migrated');
-  if (!from || fs.existsSync(done)) return 0;
+  // In particular, the uninstaller can run elevated. Never copy through a link in either tree.
+  // lstat-based checks also catch dangling links, for which existsSync is false.
+  if (from.length === 0) return { zoom: 0 };
+  if (pathHasLink(done) || pathHasLink(to)) return { zoom: 0, error: '数据目录包含链接，无法确认旧数据迁移。' };
+  if (fs.existsSync(done)) {
+    try {
+      if (!fs.lstatSync(done).isFile()) return { zoom: 0, error: '迁移完成标记不是常规文件，旧数据可能尚未迁移。' };
+    } catch (e) {
+      return { zoom: 0, error: `无法读取迁移完成标记：${e instanceof Error ? e.message : String(e)}` };
+    }
+    return { zoom: 0 };
+  }
 
   let whole = true;
-  for (const name of ITEMS) {
-    const src = path.join(from, name);
-    const dest = path.join(to, name);
-    if (!fs.existsSync(src) || fs.existsSync(dest)) continue;
-    // Copy to a temporary name first so an interrupted copy is retried next launch.
-    const tmp = `${dest}.migrating`;
-    try {
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.rmSync(tmp, { recursive: true, force: true });
-      fs.cpSync(src, tmp, { recursive: true });
-      fs.renameSync(tmp, dest);
-    } catch (err) {
-      whole = false;
-      console.error(`iSweep: could not migrate ${name}`, err);
+  let failure = '';
+  const fail = (name: string) => {
+    whole = false;
+    failure ||= `旧数据 ${name} 未能迁移，请检查旧版本目录后重试。`;
+  };
+  for (const source of from) {
+    for (const name of ITEMS) {
+      const src = path.join(source, name);
+      const dest = path.join(to, name);
+      if (pathHasLink(src) || pathHasLink(dest)) {
+        fail(name);
+        console.error(`iSweep: refused to migrate linked data ${name}`);
+        continue;
+      }
+      if (!fs.existsSync(src)) continue;
+      if (treeHasLink(src) || (fs.existsSync(dest) && treeHasLink(dest))) {
+        fail(name);
+        console.error(`iSweep: refused to migrate linked data ${name}`);
+        continue;
+      }
+      try {
+        const srcStat = fs.lstatSync(src);
+        let destStat: fs.Stats | null = null;
+        try {
+          destStat = fs.lstatSync(dest);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+        }
+        if (destStat && srcStat.isDirectory() !== destStat.isDirectory()) {
+          throw new Error('destination type conflicts with source');
+        }
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        if (pathHasLink(dest)) throw new Error('destination contains a link');
+        if (destStat) {
+          // Existing files win; a directory is merged one missing child at a time.
+          fs.cpSync(src, dest, { recursive: true, force: false, errorOnExist: false });
+        } else {
+          // Copy a new item to a temporary name first so an interrupted copy is retried next launch.
+          const tmp = `${dest}.migrating`;
+          if (pathHasLink(tmp)) throw new Error('temporary destination contains a link');
+          fs.rmSync(tmp, { recursive: true, force: true });
+          fs.cpSync(src, tmp, { recursive: true, force: false, errorOnExist: false });
+          if (pathHasLink(dest) || pathHasLink(tmp)) throw new Error('destination contains a link');
+          fs.renameSync(tmp, dest);
+        }
+        if (pathHasLink(dest)) throw new Error('destination contains a link');
+      } catch (err) {
+        fail(name);
+        console.error(`iSweep: could not migrate ${name}`, err);
+      }
     }
   }
   try {
+    if (pathHasLink(to) || pathHasLink(done)) throw new Error('data directory contains a link');
     fs.mkdirSync(to, { recursive: true });
     if (whole) fs.writeFileSync(done, '');
   } catch (err) {
+    fail('完成标记');
     console.error('iSweep: could not note the migration', err);
   }
-  return oldZoom(from);
+  return { zoom: from.length > 0 ? oldZoom(from[0]) : 0, ...(failure ? { error: failure } : {}) };
 }

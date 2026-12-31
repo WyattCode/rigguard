@@ -92,7 +92,13 @@
 !macro customUnInit
   ${IfNot} ${Silent}
     ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-      ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --restore-all'
+      ClearErrors
+      ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --restore-all' $0
+      ${If} ${Errors}
+      ${OrIf} $0 != 0
+        MessageBox MB_OK|MB_ICONEXCLAMATION "iSweep 正在运行，或卸载前恢复程序无法启动。卸载已取消。请先完全退出 iSweep（包括托盘），然后重试。"
+        Abort
+      ${EndIf}
       ; What that run kept in the temp folder.
       RMDir /r "$TEMP\isweep-restore"
     ${EndIf}

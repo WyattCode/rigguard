@@ -57,9 +57,5 @@ export function useTheme() {
     setPrefState(next);
   }, []);
 
-  const cycle = useCallback(() => {
-    setPref(THEME_ORDER[(THEME_ORDER.indexOf(pref) + 1) % THEME_ORDER.length]);
-  }, [pref, setPref]);
-
-  return { pref, setPref, cycle };
+  return { pref, setPref };
 }

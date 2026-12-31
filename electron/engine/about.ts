@@ -278,7 +278,7 @@ const PRODUCTS: [RegExp, string][] = [
 export function productName(names: (string | undefined)[]): string | undefined {
   // A scheduled task is called by its folder and name; the name alone counts too.
   const clean = names.flatMap((n) => {
-    const whole = (n || '').trim().replace(/\.(exe|lnk)$/i, '');
+    const whole = (typeof n === 'string' ? n : '').trim().replace(/\.(exe|lnk)$/i, '');
     return [whole, whole.slice(whole.lastIndexOf('\\') + 1)];
   });
   return PRODUCTS.find(([re]) => clean.some((n) => re.test(n)))?.[1];
@@ -286,8 +286,8 @@ export function productName(names: (string | undefined)[]): string | undefined {
 
 /** Names are tried in the order given; file extensions and surrounding spaces are ignored. */
 export function aboutProgram(names: (string | undefined)[], maker?: string): string | undefined {
-  const clean = names.map((n) => (n || '').trim().replace(/\.(exe|lnk)$/i, '')).filter(Boolean);
+  const clean = names.map((n) => (typeof n === 'string' ? n : '').trim().replace(/\.(exe|lnk)$/i, '')).filter(Boolean);
   for (const [re, text] of TABLE) if (clean.some((n) => re.test(n))) return text;
-  if (maker) for (const [re, text] of BY_MAKER) if (re.test(maker.trim())) return text;
+  if (typeof maker === 'string') for (const [re, text] of BY_MAKER) if (re.test(maker.trim())) return text;
   return undefined;
 }

@@ -3,6 +3,7 @@
  * Pure functions, so the rules can be checked without the app.
  */
 import type { ActionItem, AnomalyItem, BackgroundApp, SealedTargetStatus, StartupItem, SystemAlert, SystemScanReport } from '../../electron/engine/types';
+import { processIdentity } from '../../electron/engine/processIdentity';
 import { anomalyToAction, blockToAction, startupToAction } from './actions';
 import { breaksSomething, ifItStops, madeBy } from './text';
 
@@ -61,20 +62,11 @@ export interface Advice {
   button?: string;
 }
 
-export interface MemorySplit {
-  total: number;
-  used: number;
-  boot: number;
-  back: number;
-  free: number;
-}
-
 export interface Diagnosis {
   cause: Cause;
   headline: string;
   sub: string;
   groups: PlanGroup[];
-  memory: MemorySplit;
   /** Distinct programs that start by themselves at sign-in. */
   startCount: number;
   startKeys: string[];
@@ -141,18 +133,23 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
     }));
   for (const t of report.sealedTargets) {
     if (t.isClean) continue;
+    const active = t.runningCount > 0 || t.activeServices.length > 0;
     // Something the user already blocked that is running again is always offered.
     const back = report.anomalies.find((an) => an.reason === 'resurrected' && an.targetKey === t.key);
     if (!back && (t.blocked || t.hasWindow || shouldKeep(t.label, ...t.processNames, ...t.serviceNames))) continue;
+    // A service that is only stopped, not disabled, belongs on the services page, not in the plan.
+    if (!t.blocked && !active) continue;
+    const serviceNames = [...new Set([...t.activeServices, ...(t.notDisabledServices ?? [])])];
+    const serviceNote = serviceNames.length > 0 && t.runningCount === 0 ? `服务未禁用：${serviceNames.join('、')}` : undefined;
     found.push({
       id: t.key,
       name: t.label,
       memMb: t.memMb,
-      running: t.runningCount > 0,
+      running: active,
       hasWindow: t.hasWindow,
       programKey: `builtin:${t.key}`,
-      note: back ? (t.hasWindow ? '已禁用，当前有打开的窗口' : '已禁用，但再次运行') : breaksSomething(t.brief) ? t.brief : trayNote(t.tray),
-      optional: back ? t.hasWindow : t.tray !== false || breaksSomething(t.brief),
+      note: back ? (t.hasWindow ? '已禁用，当前有打开的窗口' : '已禁用，但再次运行') : serviceNote ?? (breaksSomething(t.brief) ? t.brief : trayNote(t.tray)),
+      optional: back ? t.hasWindow : !active || t.tray !== false || breaksSomething(t.brief),
       actions: [back ? anomalyToAction(back) : blockToAction(t)]
     });
   }
@@ -163,8 +160,14 @@ function backgroundPrograms(report: SystemScanReport): PlanProgram[] {
  * The blockable program a process belongs to, if iSweep can keep it from starting by itself. Chat, sync,
  * remote access and driver software is left out: being busy is no reason to switch those off for good.
  */
-export function ownerOf(processName: string, report: SystemScanReport): BackgroundApp | SealedTargetStatus | undefined {
-  const mine = (t: { processNames: string[] }) => t.processNames.some((n) => n.toLowerCase() === processName.toLowerCase());
+export function ownerOf(processName: string, report: SystemScanReport, processPath?: string): BackgroundApp | SealedTargetStatus | undefined {
+  const path = processPath?.toLowerCase();
+  const mine = (t: { processNames: string[]; folder?: string }) => {
+    if (!t.processNames.some((n) => n.toLowerCase() === processName.toLowerCase())) return false;
+    if (!path || !t.folder) return true;
+    const folder = t.folder.toLowerCase();
+    return path === folder || path.startsWith(`${folder}\\`);
+  };
   return (
     report.sealedTargets.find((t) => !t.blocked && mine(t) && !shouldKeep(t.label, ...t.processNames, ...t.serviceNames)) ??
     report.apps.find((a) => mine(a) && !a.caution && !shouldKeep(a.label, a.publisher, a.folder, ...a.processNames, ...a.serviceNames))
@@ -212,6 +215,12 @@ export function leftAlone(report: SystemScanReport, prefs: Prefs): ReadonlySet<s
 export function ignoredKeys(report: SystemScanReport, prefs: Prefs, key: string): string[] {
   const aliases = aliasesOf(report);
   return [...prefs.ignored].filter((k) => k === key || aliases.get(k)?.has(key));
+}
+
+/** Every key a program is known by, so clearing a preference removes all of its aliases. */
+export function keysOfProgram(report: SystemScanReport, key: string): string[] {
+  const aliases = aliasesOf(report);
+  return [key, ...(aliases.get(key) ?? [])];
 }
 
 const honour = (list: PlanProgram[], prefs: Prefs, aliases: Map<string, Set<string>>): PlanProgram[] =>
@@ -262,7 +271,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
       name: first.label,
       memMb: Math.max(...items.map((i) => i.memMb)),
       running: items.some((i) => i.running),
-      runningUnknown: items.every((i) => i.runningUnknown),
+      runningUnknown: items.some((i) => i.runningUnknown),
       hasWindow: items.some((i) => i.hasWindow),
       programKey: key,
       note: breaksSomething(about) ? ifItStops(about!, '关闭自启后') : first.publisher ? madeBy(first.publisher) : undefined,
@@ -276,26 +285,34 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
   // Ending a process cannot be undone and loses unsaved work, so these are never ticked in advance.
   // Windows' own processes are not offered at all.
   // One that can be blocked is offered that instead: ending it alone does not keep it from coming back.
+  const rowFor = (a: AnomalyItem) => {
+    const matches = report.processes.filter((p) =>
+      p.name.toLowerCase() === a.processName.toLowerCase() &&
+      (!a.processPath || (p.path || p.iconPath || '').toLowerCase() === a.processPath.toLowerCase())
+    );
+    return !a.processPath && matches.length > 1 ? undefined : matches[0];
+  };
+  const ambiguous = (a: AnomalyItem) => !a.processPath && report.processes.filter((p) => p.name.toLowerCase() === a.processName.toLowerCase()).length > 1;
   const blockable = (a: AnomalyItem) => {
-    const owner = ownerOf(a.processName, report);
+    const owner = ownerOf(a.processName, report, a.processPath);
     const row = owner && background.find((b) => b.id === owner.key);
     // "Don't suggest this again" said about the alert still holds.
-    if (!row || prefs.ignored.has(`proc:${a.processName.toLowerCase()}`)) return false;
+    if (!row || prefs.ignored.has(`proc:${processIdentity(a.processName, a.processPath)}`)) return false;
     row.heavy = true;
     row.note = a.metricText;
     return true;
   };
   const runaway: PlanProgram[] = report.anomalies
-    .filter((a) => a.reason !== 'resurrected' && !report.processes.find((p) => p.name === a.processName)?.isSystem && !blockable(a))
+    .filter((a) => a.reason !== 'resurrected' && !ambiguous(a) && !rowFor(a)?.isSystem && !blockable(a))
     .map((a) => {
-      const row = report.processes.find((p) => p.name === a.processName);
+      const row = rowFor(a);
       return {
         id: a.id,
-        name: row?.label || a.processName,
+        name: `${row?.label || a.processName}${a.processPath ? ` · ${a.processPath}` : ''}`,
         memMb: row?.memMb ?? 0,
         running: true,
         hasWindow: false,
-        programKey: `proc:${a.processName.toLowerCase()}`,
+        programKey: `proc:${processIdentity(a.processName, a.processPath)}`,
         note: a.metricText,
         about: row?.about,
         optional: true,
@@ -303,7 +320,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
       };
     });
 
-  // The memory figures below still count every program: ignoring one does not make it lighter.
+  // The groups below still count every program: ignoring one does not make it lighter.
   const shownRunaway = honour(runaway, prefs, aliases);
   const shownBackground = honour(background, prefs, aliases);
   const shownStartup = honour(startup, prefs, aliases);
@@ -318,25 +335,8 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     ] as PlanGroup[]
   ).filter((g) => g.programs.length > 0);
 
-  // Memory: program figures are private memory, so whatever is left (shared pages, drivers,
-  // cache, what the user opened) belongs to "in use". The four parts always add up.
   const total = hw.totalRamGb * 1024;
   const free = hw.freeRamGb * 1024;
-  const inUse = Math.max(0, total - free);
-  const bootByKey = new Map<string, number>();
-  for (const s of report.startup) {
-    if (!s.enabled || blockedKeys.has(keyOf(s))) continue;
-    bootByKey.set(keyOf(s), Math.max(bootByKey.get(keyOf(s)) ?? 0, s.memMb));
-  }
-  let boot = [...bootByKey.values()].reduce((a, b) => a + b, 0);
-  let back = background.reduce((a, b) => a + b.memMb, 0);
-  if (boot + back > inUse && boot + back > 0) {
-    const k = inUse / (boot + back);
-    boot *= k;
-    back *= k;
-  }
-  const memory: MemorySplit = { total, used: Math.max(0, inUse - boot - back), boot, back, free };
-
   const startCount = programs.size;
   const disk = report.alerts.find((a) => a.id.startsWith('disk_'));
   const lowSpace = report.alerts.some((a) => a.id === 'low_space');
@@ -394,7 +394,7 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
 
   const advice: Advice[] = [];
   // The home page is about speed; a nearly full drive gets one line that leads to the cleaning page.
-  if (lowSpace) advice.push({ id: 'space', text: 'C 盘可用空间不足，会影响系统更新和运行速度。', button: '前往清理' });
+  if (lowSpace) advice.push({ id: 'space', text: '系统盘可用空间不足，会影响系统更新和运行速度。', button: '前往清理' });
   if (hw.totalRamGb <= 8.5 && total > 0 && free / total < 0.35) {
     advice.push({ id: 'ram', text: `内存容量为 ${Math.round(hw.totalRamGb)} GB，同时打开较多网页时可能不足，建议增加内存。` });
   }
@@ -413,7 +413,6 @@ export function diagnose(report: SystemScanReport, prefs: Prefs = NO_PREFS): Dia
     headline,
     sub,
     groups,
-    memory,
     startCount,
     startKeys: [...programs.keys()],
     advice,
@@ -435,9 +434,10 @@ export function planOf(d: Diagnosis, choices: Choices) {
   const chosen = d.groups.map((g) => ({ kind: g.kind, programs: g.programs.filter((p) => isTicked(p, choices)) })).filter((g) => g.programs.length > 0);
   const programs = chosen.flatMap((g) => g.programs.map((p) => ({ ...p, kind: g.kind })));
   const stopping = new Set(programs.filter((p) => p.kind !== 'runaway').flatMap(startKeysOf));
+  const actions = [...new Map(programs.flatMap((p) => p.actions).map((a) => [a.id, a])).values()];
   return {
     groups: chosen,
-    actions: programs.flatMap((p) => p.actions),
+    actions,
     /** Freed as soon as the programs are stopped. */
     freedNowMb: programs.filter((p) => p.kind !== 'startup').reduce((a, p) => a + p.memMb, 0),
     startAfter: d.startCount - d.startKeys.filter((k) => stopping.has(k)).length,
@@ -451,6 +451,8 @@ export interface Outcome {
   missed: { program: PlanProgram; why: string }[];
   /** Keys of the programs that will no longer start or run by themselves. */
   off: Set<string>;
+  /** Startup entry ids actually switched off, for per-entry memory accounting. */
+  offStartupIds: Set<string>;
   /** Ids of the actions that did not take. */
   failed: string[];
 }
@@ -460,14 +462,27 @@ export interface Outcome {
  * of suggestions proves nothing: it may only have gone quiet for the moment.
  */
 export function outcomeOf(groups: PlanGroup[], before: SystemScanReport, after: SystemScanReport): Outcome {
+  // An incomplete inventory cannot prove a startup change took: with no entries read, every entry
+  // would look switched off. Startup and background outcomes are unknown then, never done.
+  const startupKnown = after.startupRead !== false;
   const stillOn = new Set(after.startup.filter((s) => s.enabled).map((s) => s.id));
-  const running = new Set(after.processes.map((p) => p.name.toLowerCase()));
-  const out: Outcome = { done: [], missed: [], off: new Set(), failed: [] };
+  const running = (action: ActionItem | undefined) => {
+    if (!action || action.kind !== 'kill_process') return false;
+    const name = String(action.payload.processName || '').toLowerCase();
+    const path = String(action.payload.processPath || '').toLowerCase();
+    return after.processes.some((p) => p.name.toLowerCase() === name && (!path || (p.path || p.iconPath || '').toLowerCase() === path));
+  };
+  const out: Outcome = { done: [], missed: [], off: new Set(), offStartupIds: new Set(), failed: [] };
 
   for (const { kind, programs } of groups) {
     for (const program of programs) {
       const done = (what: string) => out.done.push({ program, kind, what });
       const missed = (why: string) => out.missed.push({ program, why });
+      if ((kind === 'startup' || kind === 'background') && !startupKnown) {
+        missed('复查时无法读取开机启动项，无法确认。');
+        out.failed.push(...program.actions.map((a) => a.id));
+        continue;
+      }
       if (kind === 'startup') {
         const left = program.actions.filter((a) => stillOn.has(String(a.payload.startupId)));
         out.failed.push(...left.map((a) => a.id));
@@ -477,25 +492,61 @@ export function outcomeOf(groups: PlanGroup[], before: SystemScanReport, after: 
         else {
           done('已关闭开机启动');
           out.off.add(program.programKey);
+          for (const a of program.actions) out.offStartupIds.add(String(a.payload.startupId));
         }
       } else if (kind === 'background') {
         const key = String(program.actions[0]?.payload.targetKey);
         const target = after.sealedTargets.find((t) => t.key === key);
         const extra = program.actions.filter((a) => a.kind === 'set_startup' && stillOn.has(String(a.payload.startupId)));
-        out.failed.push(...extra.map((a) => a.id));
         // Entries the block was meant to switch off by itself have no action of their own, so look at them too.
-        const left = after.startup.filter((s) => s.enabled && s.source !== 'service' && program.startKeys?.includes(keyOf(s)));
+        const covered = new Set(target?.startupEntries?.filter((e) => e.covered).map((e) => e.id) ?? []);
+        const coveredLeft = [...covered].filter((id) => stillOn.has(id)).length;
+        const left = after.startup.filter(
+          (s) => s.enabled && s.source !== 'service' && program.startKeys?.includes(keyOf(s)) && !covered.has(s.id)
+        );
+        const leftCount = left.length + coveredLeft;
         // Blocking it again only counts if it actually stopped.
         const again = before.sealedTargets.some((t) => t.key === key && t.blocked);
-        if (!target?.blocked || (again && !target.isClean)) {
+        const runningLeft = Boolean(target && (target.runningCount > 0 || target.activeServices.length > 0 || (target.notDisabledServices?.length ?? 0) > 0 || target.hasWindow));
+        // Only entries enabled before this run and disabled afterwards count as switched off.
+        // Already-disabled or uncovered entries must not trigger a restart hint.
+        const actionStartupIds = new Set(
+          program.actions.filter((a) => a.kind === 'set_startup' && a.payload.enable !== true).map((a) => String(a.payload.startupId))
+        );
+        const closedStartupIds = before.startupRead !== false
+          ? before.startup.filter((s) => {
+              if (!s.enabled || (!covered.has(s.id) && !actionStartupIds.has(s.id))) return false;
+              return after.startup.find((a) => a.id === s.id)?.enabled === false;
+            }).map((s) => s.id)
+          : [];
+        for (const id of closedStartupIds) out.offStartupIds.add(id);
+        const sealDone = Boolean(target?.blocked) && !(again && runningLeft);
+        if (!target?.blocked || (again && runningLeft)) {
           missed(again ? '仍在运行' : '禁用失败');
-          out.failed.push(...program.actions.map((a) => a.id));
+          // A re-disable can fail to stop the program while its covered startup entries really did close.
+          const failedActions = closedStartupIds.length > 0
+            ? program.actions.filter((a) => a.kind !== 'set_startup' || stillOn.has(String(a.payload.startupId)))
+            : program.actions;
+          out.failed.push(...failedActions.map((a) => a.id));
+          if (closedStartupIds.length > 0) done(leftCount > 0 ? '部分开机启动已关闭' : '已关闭开机启动');
         } else {
-          done(left.length > 0 ? '已禁止后台运行，部分开机启动未关闭' : target.isClean ? '已禁止后台运行' : '已禁止后台运行，但仍有进程在运行');
-          // With a startup entry still on, only the block itself counts.
-          for (const k of left.length > 0 ? [program.programKey] : startKeysOf(program)) out.off.add(k);
+          out.failed.push(...extra.map((a) => a.id));
+          const serviceLeft = target.activeServices.length > 0 || (target.notDisabledServices?.length ?? 0) > 0;
+          done(
+            leftCount > 0
+              ? '已禁止后台运行，部分开机启动未关闭'
+              : target.isClean
+                ? '已禁止后台运行'
+                : serviceLeft
+                  ? '已禁止后台运行，服务未禁用'
+                  : '已禁止后台运行，但仍有进程或服务未关闭'
+          );
         }
-      } else if (running.has(String(program.actions[0]?.payload.processName).toLowerCase())) {
+        if (leftCount === 0 && closedStartupIds.length > 0) {
+          const closedKeys = before.startup.filter((s) => closedStartupIds.includes(s.id)).map(keyOf);
+          for (const k of sealDone ? startKeysOf(program) : closedKeys) out.off.add(k);
+        }
+      } else if (running(program.actions[0])) {
         missed('仍在运行');
         out.failed.push(...program.actions.map((a) => a.id));
       } else done('已结束');

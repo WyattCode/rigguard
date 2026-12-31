@@ -89,13 +89,15 @@ function effectRows(effect: BootEffect | 'soon' | null): React.ReactNode[] {
   if (!effect) return [];
   if (effect === 'soon') return [<Row key="soon" name="开机 2 分钟后开始统计" icon={<StateIcon state="doing" />} />];
   const saved = effect.beforeMb - effect.nowMb;
-  // A few MB either way is how memory always moves, not something that was saved.
+  // A few MB either way is how memory always moves, not something that was saved or lost.
   const real = saved >= Math.max(10, effect.beforeMb * 0.1);
-  const same = !real && effect.beforeMb >= 1 && effect.nowMb >= 1;
-  if (effect.startupOff === 0 && !real && effect.back.length === 0) return [];
+  const grew = saved <= -Math.max(10, effect.nowMb * 0.1);
+  const same = !real && !grew && effect.beforeMb >= 1 && effect.nowMb >= 1;
+  if (effect.startupOff === 0 && !real && !grew && effect.back.length === 0) return [];
   return [
     effect.startupOff > 0 && <Row key="off" name="开机启动程序减少" value={`${effect.startupOff} 个`} />,
     real && <Row key="mem" name="内存占用减少" sub={`已关闭的程序处理前占用 ${fmtMb(effect.beforeMb)}，${effect.nowMb >= 1 ? `当前占用 ${fmtMb(effect.nowMb)}` : '当前未占用内存'}`} value={fmtMb(saved)} />,
+    grew && <Row key="mem" name="内存占用增加" sub={`已关闭的程序处理前占用 ${fmtMb(effect.beforeMb)}，当前占用 ${fmtMb(effect.nowMb)}`} value={fmtMb(-saved)} />,
     same && <Row key="mem" name="内存占用无明显变化" sub={`已关闭的程序处理前占用 ${fmtMb(effect.beforeMb)}，当前占用 ${fmtMb(effect.nowMb)}`} />,
     effect.back.length > 0 && <Row key="back" wrap name={`${effect.back.join('、')} 已重新自动运行`} warn sub="可在“更改记录”中再次关闭" />
   ].filter(Boolean);
@@ -123,10 +125,10 @@ const Running: React.FC<{ rows: MemoryRow[]; max: number; top?: number; alone?: 
 };
 
 // 1. Before the check -----------------------------------------------------------
-const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, onOpen }) => {
+const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, onOpen, busy }) => {
   const facts = useQuickFacts();
   // A change that did not take is not something that was done.
-  const applied = (s: SnapshotRecord) => s.items.filter((i) => !i.restored && !i.failed);
+  const applied = (s: SnapshotRecord) => s.items.filter((i) => !i.restored && !i.failed && i.execution !== 'failed');
   const last = snapshots.find((s) => !s.restored && applied(s).length > 0);
   const seen = lastSeen && lastSeen.programs.length > 0 ? lastSeen : null;
   const told = effectRows(effect);
@@ -142,7 +144,7 @@ const Idle: React.FC<Props> = ({ snapshots, lastSeen, effect, memory, onCheck, o
         title={lastSeen?.headline ? `上次体检：${lastSeen.headline}` : lastSeen ? `上次体检：${day(lastSeen.at)}` : last ? '没有体检记录' : '尚未体检'}
         sub={`${lastSeen?.headline ? `体检时间：${day(lastSeen.at)}。` : '体检仅读取系统状态，不做更改，约需 10 秒。'}${uptimeText(facts)}`}
         actions={
-          <button className="btn pri big" onClick={onCheck}>
+          <button className="btn pri big" onClick={onCheck} disabled={busy}>
             <ScanSearch />
             开始体检
           </button>
@@ -292,7 +294,7 @@ function noteRows(d: Diagnosis, report: SystemScanReport, { snapshots, prefs, on
               className="btn"
               onClick={() => {
                 if (a.id === 'space') onOpen('clean');
-                else window.iguard.openSettings(a.id === 'power' ? 'power' : 'animations');
+                else void window.iguard.openSettings(a.id === 'power' ? 'power' : 'animations').catch(() => {});
               }}
             >
               {a.button}
@@ -329,7 +331,7 @@ const notes = (rows: React.ReactNode[]) =>
   );
 
 const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
-  const { report, choices, prefs, onTick, onIgnore, onExecute, onCheck, onOpen } = props;
+  const { report, choices, prefs, onTick, onIgnore, onExecute, onCheck, onOpen, busy } = props;
   const d = diagnose(report, prefs);
   const plan = planOf(d, choices);
   const listed = d.groups.flatMap((g) => g.programs);
@@ -352,7 +354,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
         actions={
           <>
             {listed.length > 0 ? (
-              <button className="btn pri big" onClick={onExecute} disabled={!any}>
+              <button className="btn pri big" onClick={onExecute} disabled={!any || busy}>
                 <Zap />
                 {any ? `处理已选 ${plan.count} 项` : '请先选择程序'}
               </button>
@@ -365,7 +367,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
                 </button>
               )
             )}
-            <button className="btn big" onClick={onCheck}>
+            <button className="btn big" onClick={onCheck} disabled={busy}>
               <RefreshCw />
               重新体检
             </button>
@@ -385,7 +387,7 @@ const Verdict: React.FC<Props & { report: SystemScanReport }> = (props) => {
 
 // 5. Nothing to fix -------------------------------------------------------------
 const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
-  const { report, prefs, onCheck, onOpen } = props;
+  const { report, prefs, onCheck, onOpen, busy } = props;
   const facts = useQuickFacts();
   const d = diagnose(report, prefs);
   const boot = bootPrograms(report);
@@ -402,7 +404,7 @@ const Healthy: React.FC<Props & { report: SystemScanReport }> = (props) => {
         title={d.headline}
         sub={`${d.sub}${uptimeText(facts)}`}
         actions={
-          <button className="btn big" onClick={onCheck}>
+          <button className="btn big" onClick={onCheck} disabled={busy}>
             <RefreshCw />
             重新体检
           </button>
@@ -487,13 +489,20 @@ const Result: React.FC<Props & { report: SystemScanReport; run: Run }> = ({ repo
   const after = diagnose(report, prefs);
 
   const { done, missed, off } = outcomeOf(run.groups, run.before, report);
-  const switchedOff = done.filter((d) => d.kind === 'startup');
+  const beforeBoot = bootPrograms(run.before);
+  // Only actual closed keys justify a restart hint. Merely having a startup action in a done row is
+  // not enough when another covered startup entry is still enabled.
+  const switchedOff = done.filter((d) => {
+    if (d.kind === 'startup') return off.has(d.program.programKey);
+    if (d.kind !== 'background') return false;
+    return [d.program.programKey, ...(d.program.startKeys ?? [])].some((key) => off.has(key));
+  });
   const changed = done.length > 0;
   const error = run.result?.error;
   const snapshot = run.result?.snapshotId;
   // Programs switched off keep running until the restart, so this is what they hold now.
   // One in use will be opened again by hand, so it saves nothing.
-  const saved = totalMb(bootPrograms(run.before).filter((p) => off.has(p.key) && !p.open));
+  const saved = totalMb(beforeBoot.filter((p) => off.has(p.key) && !p.open));
 
   // Never "done" when nothing was: the title follows what the computer shows.
   const title = !changed ? '处理失败' : error || missed.length > 0 ? '部分处理成功' : '处理完成';

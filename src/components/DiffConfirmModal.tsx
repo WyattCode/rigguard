@@ -10,8 +10,8 @@ interface Props {
 }
 
 const USUAL_WAY_BACK = '可在“更改记录”中恢复。';
-/** Ending a program and deleting files cannot be taken back. */
-const isFinal = (a: ActionItem) => a.kind === 'kill_process' || a.kind === 'clean_cache';
+/** Ending a program cannot be taken back. */
+const isFinal = (a: ActionItem) => a.kind === 'kill_process';
 
 /** Nothing on the to-do list happens until this is confirmed; each item says what it costs. */
 export const DiffConfirmModal: React.FC<Props> = ({ actions, executing, onCancel, onConfirm }) => {

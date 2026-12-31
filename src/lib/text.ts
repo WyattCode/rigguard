@@ -39,6 +39,7 @@ export const breaksSomething = (about: string | undefined) =>
 
 /** A publisher's legal name is mostly boilerplate: "Tencent Technology (Shenzhen) Company Limited" is Tencent. */
 export function madeBy(publisher: string): string {
+  if (!publisher.trim()) return '';
   let name = publisher
     .replace(/[（(][^（()）]*[)）]/g, ' ')
     // The city in brackets goes without leaving a gap inside a Chinese name.

@@ -2,6 +2,7 @@ import os from 'node:os';
 import { loadUserConfig } from './config';
 import { runPsReadOnly } from './powershell';
 import { NT_PROBE, toProcessRows } from './scanner';
+import { OPEN_WINDOWS_PROBE } from './windows';
 import type { LiveSample, MemoryRow, ProcessMetric } from './types';
 
 /** How busy the whole processor was between two readings, 0-100. */
@@ -20,6 +21,7 @@ async function readPrograms(seconds: number): Promise<ProcessMetric[]> {
   const res = await runPsReadOnly(`
 $ErrorActionPreference = 'SilentlyContinue'
 ${NT_PROBE}
+${OPEN_WINDOWS_PROBE}
 $io1 = Get-ProcRows
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $c1 = @{}
@@ -28,42 +30,59 @@ Start-Sleep -Seconds ${seconds}
 $list = Get-Process
 $io2 = Get-ProcRows
 $secs = [math]::Max(0.5, $watch.Elapsed.TotalSeconds)
-foreach ($g in ($list | Group-Object ProcessName)) {
+foreach ($g in ($list | Group-Object { $_.ProcessName + '|' + $_.Path })) {
   $cpu = 0.0; $mem = 0.0; $io = 0.0; $exe = ''; $win = 0
   foreach ($p in $g.Group) {
     if (-not $exe -and $p.Path) { $exe = $p.Path }
-    if ($p.MainWindowHandle -ne 0) { $win = 1 }
+    if (Test-OpenWindow $p) { $win = 1 }
     if ($c1.ContainsKey($p.Id) -and $null -ne $p.CPU) { $cpu += [math]::Max(0.0, $p.CPU - $c1[$p.Id]) }
     $now = $io2[$p.Id]
     $mem += if ($now) { $now[1] / 1MB } else { $p.WorkingSet64 / 1MB }
     if ($now -and $io1.ContainsKey($p.Id)) { $io += [math]::Max(0.0, $now[2] - $io1[$p.Id][2]) / 1MB / $secs }
   }
   $ver = if ($exe) { [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe) } else { $null }
-  Write-Output ("L\`t{0}\`t{1}\`t{2}\`t{3}\`t{4}\`t{5}\`t{6}\`t{7}\`t{8}" -f $g.Name, $g.Count, [math]::Round($cpu / $secs * 100.0, 1), [math]::Round($mem, 1), [math]::Round($io, 1), $exe, $win, $ver.CompanyName, $ver.FileDescription)
+  Write-Output ("L\`t{0}\`t{1}\`t{2}\`t{3}\`t{4}\`t{5}\`t{6}\`t{7}\`t{8}" -f $g.Group[0].ProcessName, $g.Count, [math]::Round($cpu / $secs * 100.0, 1), [math]::Round($mem, 1), [math]::Round($io, 1), $exe, $win, $ver.CompanyName, $ver.FileDescription)
 }
 Write-Output 'L-END'
 `, 30000);
   const lines = res.stdout.split(/\r?\n/);
-  if (!lines.includes('L-END')) throw new Error(`读取资源占用失败：${res.stderr || res.stdout.slice(0, 200)}`);
+  if (res.exitCode !== 0 || !lines.includes('L-END')) {
+    throw new Error(`读取资源占用失败：${res.stderr || res.stdout.slice(0, 200) || `退出代码 ${res.exitCode}`}`);
+  }
+  // Windows always has processes: an empty list is a failed read, not an idle computer.
+  const rows = lines.filter((l) => l.startsWith('L\t'));
+  if (rows.length === 0) throw new Error('读取资源占用失败：没有进程数据。');
 
-  return lines
-    .filter((l) => l.startsWith('L\t'))
-    .map((l) => {
-      const [, name, count, cpu, mem, io, exe, win, company, description] = l.split('\t');
-      return {
-        name,
-        count: Number(count),
-        cpuDeltaPct: Number(cpu),
-        totalCpuSec: 0,
-        wsMb: Number(mem),
-        handles: 0,
-        path: exe || undefined,
-        hasWindow: win === '1',
-        company: company || undefined,
-        description: description || undefined,
-        ioMbps: Number(io)
-      };
-    });
+  return rows.map((l) => {
+    const [, name, count, cpu, mem, io, exe, win, company, ...descParts] = l.split('\t');
+    const num = (v: string) => Number(v);
+    if (
+      !name ||
+      !/^[1-9]\d*$/.test(count) ||
+      !Number.isFinite(num(cpu)) ||
+      num(cpu) < 0 ||
+      !Number.isFinite(num(mem)) ||
+      num(mem) < 0 ||
+      !Number.isFinite(num(io)) ||
+      num(io) < 0 ||
+      (win !== '0' && win !== '1')
+    ) {
+      throw new Error('读取到的资源数据不完整。');
+    }
+    return {
+      name,
+      count: num(count),
+      cpuDeltaPct: num(cpu),
+      totalCpuSec: 0,
+      wsMb: num(mem),
+      handles: 0,
+      path: exe || undefined,
+      hasWindow: win === '1',
+      company: company || undefined,
+      description: descParts.join('\t') || undefined,
+      ioMbps: num(io)
+    };
+  });
 }
 
 const rowsOf = (procs: ProcessMetric[]) => toProcessRows(procs, new Set(loadUserConfig().whitelistProcesses.map((w) => w.toLowerCase())));

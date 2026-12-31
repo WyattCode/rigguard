@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ActionItem, LiveSample, ProcessRow } from '../../electron/engine/types';
 import { liveVerdict } from '../lib/liveVerdict';
 import { killToAction } from '../lib/actions';
+import { processIdentity } from '../../electron/engine/processIdentity';
 import { QueueButton, Row, Section, fmtMb, memBar } from './ui';
 
 interface Props {
@@ -32,16 +33,22 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
   // The check's figures go stale; "it is slow right now" needs ones taken now.
   const [looking, setLooking] = useState(false);
   const [failed, setFailed] = useState(false);
+  // A newer check invalidates any look that is still in flight, so a late sample cannot repopulate
+  // the ranking after the report has moved on.
+  const lookGen = useRef(0);
+  useEffect(() => { lookGen.current += 1; }, [processes]);
   const lookNow = async () => {
     setLooking(true);
     setFailed(false);
+    const gen = ++lookGen.current;
     try {
       const s = await window.iguard.sampleNow();
+      if (gen !== lookGen.current) return;
       onLive(s);
       const cause = liveVerdict(s).by;
       if (cause) setBy(cause);
     } catch {
-      setFailed(true);
+      if (gen === lookGen.current) setFailed(true);
     } finally {
       setLooking(false);
     }
@@ -87,6 +94,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
       {sorted.length === 0 && <Row name={`${when}没有程序占用${METRIC[by]}`} />}
       {rows.map((p) => {
         const action = killToAction(p);
+        const path = p.path || p.iconPath;
         const queued = selectedActions.has(action.id);
         const inFocus = focusList.includes(p.name);
         const about = p.about && aboutRunning(p.about);
@@ -94,7 +102,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
         const fixed = p.isProtected || p.isSystem;
         return (
           <Row
-            key={p.name}
+            key={processIdentity(p.name, path)}
             name={p.label}
             sub={queued ? '将结束，待应用' : [`${p.count} 个进程`, inFocus && '专注时暂停'].filter(Boolean).join('，')}
             warn={queued}
@@ -111,7 +119,7 @@ export const ProcessRanking: React.FC<Props> = ({ processes, biggest, focusList,
           >
             {about && <p>{about}</p>}
             <p className="mut">
-              进程名 {p.name}
+              进程名 {p.name}{path ? ` · ${path}` : ''}
               {others.length > 0 && `，${others.join('，')}`}
             </p>
             {fixed ? (

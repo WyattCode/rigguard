@@ -28,12 +28,13 @@ export async function analyzeSpace(): Promise<SpaceReport> {
   let partial = false;
 
   // Each root gets its own share of the budget so one huge tree cannot starve the rest.
-  async function measure(root: string, stopAt: number): Promise<{ bytes: number; cut: boolean }> {
+  async function measure(root: string, stopAt: number): Promise<{ bytes: number; cut: boolean; unreadable: boolean }> {
     let total = 0;
     let cut = false;
+    let unreadable = false;
     const stack = [root];
     while (stack.length > 0) {
-      if (Date.now() > stopAt) {
+      if (Date.now() >= stopAt) {
         partial = true;
         cut = true;
         break;
@@ -43,6 +44,8 @@ export async function analyzeSpace(): Promise<SpaceReport> {
       try {
         entries = await fs.promises.readdir(dir, { withFileTypes: true });
       } catch {
+        // Any unreadable directory makes the total a lower bound, not an empty or complete folder.
+        unreadable = true;
         continue;
       }
       const sizes = await Promise.all(
@@ -58,21 +61,29 @@ export async function analyzeSpace(): Promise<SpaceReport> {
             if (st.size >= BIG_FILE_BYTES) files.push({ path: full, name: e.name, sizeMb: mb(st.size) });
             return st.size;
           } catch {
+            unreadable = true;
             return 0;
           }
         })
       );
       total += sizes.reduce((a, b) => a + b, 0);
     }
-    return { bytes: total, cut };
+    // The last read can finish after the deadline when the stack is already empty.
+    if (Date.now() >= stopAt) {
+      partial = true;
+      cut = true;
+    }
+    return { bytes: total, cut, unreadable };
   }
 
   const folders: SpaceEntry[] = [];
   for (let i = 0; i < roots.length; i++) {
     const [name, dir] = roots[i];
-    const share = Math.max(1500, (deadline - Date.now()) / (roots.length - i));
-    const { bytes, cut } = await measure(dir, Date.now() + share);
-    if (mb(bytes) > 0) folders.push({ path: dir, name, sizeMb: mb(bytes), partial: cut });
+    const remaining = deadline - Date.now();
+    const share = remaining > 0 ? Math.max(1500, remaining / (roots.length - i)) : 0;
+    const { bytes, cut, unreadable } = await measure(dir, Date.now() + share);
+    if (unreadable) partial = true;
+    if (mb(bytes) > 0 || unreadable || cut) folders.push({ path: dir, name, sizeMb: mb(bytes), partial: cut || unreadable });
   }
   folders.sort((a, b) => b.sizeMb - a.sizeMb);
   files.sort((a, b) => b.sizeMb - a.sizeMb);

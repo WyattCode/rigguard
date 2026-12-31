@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import type { UpdateState, UserConfig } from '../../electron/engine/types';
 import { Head } from '../components/Head';
@@ -7,7 +7,7 @@ import { THEME_LABEL, THEME_ORDER, type ThemePref } from '../theme';
 
 interface Props {
   config: UserConfig | null;
-  onChange: (patch: Partial<UserConfig>) => void;
+  onChange: (patch: Partial<UserConfig> | ((current: UserConfig) => Partial<UserConfig>)) => void;
   theme: ThemePref;
   onTheme: (next: ThemePref) => void;
   update: UpdateState | null;
@@ -29,9 +29,12 @@ function updateText(u: UpdateState, auto: boolean): string {
 const THEME_ICON: Record<ThemePref, React.ReactNode> = { system: <Monitor />, light: <Sun />, dark: <Moon /> };
 
 export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme, update, onCheckUpdate, onInstallUpdate, onUnignore }) => {
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<number | null>(null);
+  useEffect(() => () => window.clearTimeout(copiedTimer.current ?? undefined), []);
   if (!config) return null;
   const rows: { key: 'guardEnabled' | 'launchAtLogin' | 'autoCleanWeekly'; title: string; desc: string; disabled?: boolean }[] = [
-    { key: 'guardEnabled', title: '后台守护', desc: '在托盘运行。占用过高、已禁用的程序再次运行、新增开机启动、C 盘空间不足时发送通知。' },
+    { key: 'guardEnabled', title: '后台守护', desc: '在托盘运行。占用过高、已禁用的程序再次运行、新增开机启动、系统盘空间不足时发送通知。' },
     {
       key: 'launchAtLogin',
       title: '开机时启动后台守护',
@@ -42,10 +45,13 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
   ];
 
   const ready = update?.status === 'ready';
-  const [copied, setCopied] = useState(false);
   const copy = async () => {
     setCopied(await window.iguard.copyFeedback().catch(() => false));
-    setTimeout(() => setCopied(false), 3000);
+    window.clearTimeout(copiedTimer.current ?? undefined);
+    copiedTimer.current = window.setTimeout(() => {
+      copiedTimer.current = null;
+      setCopied(false);
+    }, 3000);
   };
   return (
     <>
@@ -91,7 +97,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
             <Row
               name="自动更新"
               sub="从 GitHub 下载，退出时安装"
-              control={<Switch on={config.autoUpdate} label="自动更新" disabled={update?.status === 'unsupported'} onClick={() => onChange({ autoUpdate: !config.autoUpdate })} />}
+              control={<Switch on={config.autoUpdate} label="自动更新" disabled={update?.status === 'unsupported'} onClick={() => onChange((current) => ({ autoUpdate: !current.autoUpdate }))} />}
             />
           </Section>
           <Section title="后台和清理">
@@ -102,7 +108,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
                 name={r.title}
                 off={r.disabled}
                 sub={r.desc.replace(/。$/, '')}
-                control={<Switch on={config[r.key] && !r.disabled} label={r.title} disabled={r.disabled} onClick={() => onChange({ [r.key]: !config[r.key] })} />}
+                control={<Switch on={config[r.key] && !r.disabled} label={r.title} disabled={r.disabled} onClick={() => onChange((current) => ({ [r.key]: !current[r.key] }))} />}
               />
             ))}
           </Section>
@@ -137,7 +143,7 @@ export const SettingsPage: React.FC<Props> = ({ config, onChange, theme, onTheme
               name="在 GitHub 上反馈"
               sub="在浏览器中打开，需要 GitHub 账号"
               control={
-                <button className="btn" onClick={() => void window.iguard.openFeedback()}>
+                <button className="btn" onClick={() => void window.iguard.openFeedback().catch(() => {})}>
                   打开
                 </button>
               }

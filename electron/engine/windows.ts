@@ -22,7 +22,9 @@ public static class IgWin {
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
   public static HashSet<int> Open() {
     var ids = new HashSet<int>();
-    EnumWindows((h, l) => {
+    // A false return means the list is incomplete: throw so the caller falls back to MainWindowHandle
+    // instead of treating every process as windowless and ending programs the user can see.
+    if (!EnumWindows((h, l) => {
       if (!IsWindowVisible(h)) return true;
       // Tool windows (overlays, tray helpers) never show in the taskbar.
       if ((GetWindowLong(h, -20) & 0x80) != 0) return true;
@@ -33,7 +35,7 @@ public static class IgWin {
       if (!IsIconic(h) && (!GetWindowRect(h, out r) || r.R - r.L < 50 || r.B - r.T < 50)) return true;
       uint pid; GetWindowThreadProcessId(h, out pid); ids.Add((int)pid);
       return true;
-    }, IntPtr.Zero);
+    }, IntPtr.Zero))) throw new InvalidOperationException("EnumWindows failed");
     return ids;
   }
 }

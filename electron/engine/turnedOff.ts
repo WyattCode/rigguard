@@ -17,6 +17,8 @@ export interface TurnedOff {
   refs: { snapshotId: string; actionIds: string[] }[];
   /** Switched off here, yet starting by itself again although nobody undid it in iSweep. */
   backOn?: StartupItem;
+  /** A later restore attempt may already have happened; retry requires fresh evidence. */
+  uncertain?: boolean;
 }
 
 const afterColon = (title: string) => title.slice(title.indexOf('：') + 1);
@@ -32,7 +34,8 @@ const before = (item: Item) => (item.prevState as { item?: StartupItem } | undef
 /** The name a change was filed under. */
 function filedAs(item: Item): string {
   // "结束异常进程：name (figures)" carries what it measured at the time.
-  const name = before(item)?.label || afterColon(item.title);
+  const label = before(item)?.label;
+  const name = typeof label === 'string' && label ? label : afterColon(item.title);
   return item.title.startsWith('结束异常进程') ? name.replace(/ \([^()]*\)$/, '') : name;
 }
 
@@ -40,14 +43,36 @@ function filedAs(item: Item): string {
 function subject(item: Item): string {
   const name = filedAs(item);
   const known = item.kind === 'set_startup' || item.kind === 'kill_process';
-  return (known && productName([name, before(item)?.name, item.payload?.processName as string | undefined])) || name;
+  const prevName = before(item)?.name;
+  const processName = item.payload?.processName;
+  return (
+    (known &&
+      productName([
+        name,
+        typeof prevName === 'string' ? prevName : undefined,
+        typeof processName === 'string' ? processName : undefined
+      ])) ||
+    name
+  );
 }
 
-export const titleOf = (item: Item) => inTodaysWords(item.title.replace(filedAs(item), () => subject(item)));
+export const titleOf = (item: Item) => {
+  const was = filedAs(item);
+  if (!was) return inTodaysWords(item.title);
+  // Replace only the name after the colon: a program called "开机启动" must not rewrite the action.
+  const colon = item.title.indexOf('：');
+  if (colon < 0) return inTodaysWords(item.title.replace(was, () => subject(item)));
+  const head = item.title.slice(0, colon + 1);
+  const tail = item.title.slice(colon + 1);
+  const nextTail = tail.startsWith(was) ? `${subject(item)}${tail.slice(was.length)}` : tail.replace(was, () => subject(item));
+  return inTodaysWords(`${head}${nextTail}`);
+};
 
 /** The entry this change switched off, if it is on again now. */
 export function onAgain(item: Item, report: SystemScanReport | null): StartupItem | undefined {
-  const prev = item.kind === 'set_startup' && !item.failed && !item.restored ? before(item) : undefined;
+  const failed = item.failed === true || item.execution === 'failed';
+  const unknown = item.failed !== true && item.execution === 'unknown';
+  const prev = item.kind === 'set_startup' && (!failed || unknown) && !item.restored ? before(item) : undefined;
   return prev?.enabled ? report?.startup.find((s) => s.id === prev.id && s.enabled) : undefined;
 }
 
@@ -88,20 +113,28 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
   const newestFirst = [...snapshots].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   for (const snap of newestFirst) {
     for (const item of snap.items) {
-      const id = item.kind === 'set_startup' && !item.failed ? before(item)?.id : undefined;
+      if (item.rollbackStatus === 'confirmed') continue;
+      const failed = item.failed === true || item.execution === 'failed';
+      const unknown = item.failed !== true && item.execution === 'unknown';
+      const rollbackUncertain = item.rollbackStatus === 'pending' || item.rollbackStatus === 'unknown';
+      const id = item.kind === 'set_startup' && (!failed || unknown || rollbackUncertain) && !item.restored && !snap.restored ? before(item)?.id : undefined;
       const newest = id !== undefined && !decided.has(id);
-      if (id !== undefined) decided.add(id);
+      if (id !== undefined) {
+        // A later enable or disable supersedes every older ref for this entry, even with no live report.
+        if (!newest) continue;
+        decided.add(id);
+      }
       if (!item.reversible || item.restored || snap.restored) continue;
       let name: string;
       let what: string;
       if (item.kind === 'set_startup') {
         const prev = (item.prevState as { item?: StartupItem } | undefined)?.item;
         // Only entries iSweep turned off; turning one on is not something to "recover" from.
-        // One that did not take is still on, so there is nothing to recover either.
-        if (!prev?.enabled || item.failed) continue;
+        // Proven failures are still on; unknown outcomes remain eligible because they may be partial.
+        if (!prev?.enabled || (failed && !unknown && !rollbackUncertain)) continue;
         // Switched back on elsewhere, for example in Task Manager.
         const on = onAgain(item, report);
-        if (on) {
+        if (on && !rollbackUncertain) {
           const wanted = leave.has(on.programKey || on.id.toLowerCase());
           if (newest && !on.locked && !wanted) found.set(`on:${on.id}`, { name: subject(item), whats: ['开机启动已重新开启'], when: snap.timestamp, refs: [], backOn: on });
           continue;
@@ -119,9 +152,9 @@ export function turnedOff(snapshots: SnapshotRecord[], report: SystemScanReport 
 
       let entry = found.get(name);
       if (!entry) {
-        entry = { name, whats: [], when: snap.timestamp, refs: [] };
+        entry = { name, whats: [], when: snap.timestamp, refs: [], ...(rollbackUncertain ? { uncertain: true } : {}) };
         found.set(name, entry);
-      }
+      } else if (rollbackUncertain) entry.uncertain = true;
       if (!entry.whats.includes(what)) entry.whats.push(what);
       const ref = entry.refs.find((r) => r.snapshotId === snap.id);
       if (ref) ref.actionIds.push(item.actionId);

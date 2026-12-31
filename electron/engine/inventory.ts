@@ -1,5 +1,5 @@
 import path from 'path';
-import { psq, runPsReadOnly } from './powershell';
+import { OPTIONAL_PROPERTY_PROBE, psq, runPsReadOnly } from './powershell';
 import { aboutProgram, productName } from './about';
 import { isProtectedProgram, type StartupRef } from './config';
 import type { BackgroundApp, DiskInfo, ProcessMetric, StartupItem, StartupSource } from './types';
@@ -10,6 +10,102 @@ interface RawRun { src: StartupSource; name: string; command: string; approved: 
 interface RawTask { path: string; name: string; disabled: boolean; command: string; author: string }
 interface RawService { name: string; display: string; mode: string; state: string; command: string; company: string; pid: number }
 interface RawStore { family: string; task: string; state: number; label: string; folder: string; exe: string }
+interface RawDisk { name: string; media: string; health: string; size: number; system: boolean }
+interface RawInventory {
+  runs: RawRun[];
+  tasks: RawTask[];
+  services: RawService[];
+  store: RawStore[];
+  publishers: Record<string, string>;
+  tray: string[];
+  disks: RawDisk[];
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const text = (value: unknown, nonEmpty = false): value is string =>
+  typeof value === 'string' && (!nonEmpty || value.length > 0);
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const nonNegativeInt = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+const RUN_SOURCES: Record<string, true> = {
+  run_user: true,
+  run_machine: true,
+  run_machine32: true,
+  folder_user: true,
+  folder_common: true
+};
+
+function isRawInventory(value: unknown): value is RawInventory {
+  if (!isObject(value)) return false;
+  const { runs, tasks, services, store, publishers, tray, disks } = value;
+  if (
+    !Array.isArray(runs) ||
+    !Array.isArray(tasks) ||
+    !Array.isArray(services) ||
+    !Array.isArray(store) ||
+    !Array.isArray(tray) ||
+    !Array.isArray(disks) ||
+    !isObject(publishers)
+  ) {
+    return false;
+  }
+  return (
+    runs.every(
+      (r) =>
+        isObject(r) &&
+        typeof r.src === 'string' &&
+        RUN_SOURCES[r.src] === true &&
+        text(r.name, true) &&
+        text(r.command) &&
+        text(r.approved) &&
+        (r.approved === '' || /^(?:[0-9a-fA-F]{2})+$/.test(r.approved))
+    ) &&
+    tasks.every(
+      (t) =>
+        isObject(t) &&
+        text(t.path, true) &&
+        t.path.startsWith('\\') &&
+        text(t.name, true) &&
+        typeof t.disabled === 'boolean' &&
+        text(t.command) &&
+        text(t.author)
+    ) &&
+    services.every(
+      (s) =>
+        isObject(s) &&
+        text(s.name, true) &&
+        text(s.display) &&
+        text(s.mode, true) &&
+        text(s.state, true) &&
+        text(s.command) &&
+        text(s.company) &&
+        nonNegativeInt(s.pid)
+    ) &&
+    store.every(
+      (s) =>
+        isObject(s) &&
+        text(s.family, true) &&
+        text(s.task, true) &&
+        nonNegativeInt(s.state) &&
+        text(s.label) &&
+        text(s.folder, true) &&
+        text(s.exe)
+    ) &&
+    Object.values(publishers).every((publisher) => typeof publisher === 'string') &&
+    tray.every((entry) => text(entry, true)) &&
+    disks.every(
+      (d) =>
+        isObject(d) &&
+        text(d.name) &&
+        text(d.media) &&
+        text(d.health) &&
+        finite(d.size) &&
+        d.size >= 0 &&
+        typeof d.system === 'boolean'
+    )
+  );
+}
 
 export interface Inventory {
   /** False when the sweep failed, so "nothing found" is not mistaken for "nothing there". */
@@ -120,10 +216,13 @@ export function friendly(name: string): string {
 
 export async function runInventory(managedServices: string[], onLine?: (line: string) => void): Promise<Inventory> {
   const ps = `
-$ErrorActionPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
+${OPTIONAL_PROPERTY_PROBE}
 $runs = New-Object System.Collections.ArrayList
 function Get-Approved($key, $name) {
-  $v = (Get-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue).$name
+  $item = Get-IgOptionalProperty $key $name
+  if ($null -eq $item) { return '' }
+  $v = $item.PSObject.Properties[$name].Value
   if ($null -eq $v) { return '' }
   return (($v | ForEach-Object { $_.ToString('X2') }) -join '')
 }
@@ -134,11 +233,13 @@ $sources = @(
   @{ src='run_machine32'; key="HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run"; ok="HKLM:\\$root\\Explorer\\StartupApproved\\Run32" }
 )
 foreach ($s in $sources) {
-  $k = Get-Item -LiteralPath $s.key
+  $k = Invoke-IgRead { Get-Item -LiteralPath $s.key } -AllowNotFound
   if ($k) {
-    foreach ($n in $k.GetValueNames()) {
+    $names = Invoke-IgRead { $k.GetValueNames() }
+    foreach ($n in $names) {
       if (-not $n) { continue }
-      [void]$runs.Add(@{ src=$s.src; name=$n; command=[string]$k.GetValue($n); approved=(Get-Approved $s.ok $n) })
+      $command = Invoke-IgRead { $k.GetValue($n) }
+      [void]$runs.Add(@{ src=$s.src; name=$n; command=[string]$command; approved=(Get-Approved $s.ok $n) })
     }
   }
 }
@@ -148,15 +249,16 @@ $folders = @(
   @{ src='folder_common'; dir=[Environment]::GetFolderPath('CommonStartup'); ok="HKLM:\\$root\\Explorer\\StartupApproved\\StartupFolder" }
 )
 foreach ($f in $folders) {
-  foreach ($file in (Get-ChildItem -LiteralPath $f.dir -File)) {
+  $files = Invoke-IgRead { Get-ChildItem -LiteralPath $f.dir -File } -AllowNotFound
+  foreach ($file in $files) {
     if ($file.Name -eq 'desktop.ini') { continue }
     $target = $file.FullName
-    if ($file.Extension -eq '.lnk') { $t = $shell.CreateShortcut($file.FullName).TargetPath; if ($t) { $target = '"' + $t + '"' } }
+    if ($file.Extension -eq '.lnk') { $t = Invoke-IgRead { $shell.CreateShortcut($file.FullName).TargetPath }; if ($t) { $target = '"' + $t + '"' } }
     [void]$runs.Add(@{ src=$f.src; name=$file.Name; command=$target; approved=(Get-Approved $f.ok $file.Name) })
   }
 }
-$tasks = @(Get-ScheduledTask | Where-Object {
-  $_.TaskPath -notlike '\\Microsoft\\*' -and ($_.Triggers | Where-Object { $_.CimClass.CimClassName -match 'LogonTrigger|BootTrigger' })
+$tasks = @(Get-ScheduledTask -ErrorAction Stop | Where-Object {
+  $_.Triggers | Where-Object { $_.CimClass.CimClassName -match 'LogonTrigger|BootTrigger' }
 } | ForEach-Object {
   $a = $_.Actions | Where-Object { $_.Execute } | Select-Object -First 1
   $run = [string]$a.Execute
@@ -165,31 +267,36 @@ $tasks = @(Get-ScheduledTask | Where-Object {
   @{ path=$_.TaskPath; name=$_.TaskName; disabled=($_.State -eq 'Disabled'); command=$run; author=[string]$_.Author }
 })
 $managed = @(${managedServices.map(psq).join(', ')})
-$services = @(Get-CimInstance Win32_Service | Where-Object {
-  ($_.StartMode -eq 'Auto' -or $managed -contains $_.Name) -and $_.PathName -and $_.PathName -notmatch '(?i)^"?[a-z]:\\\\windows\\\\'
+$services = @(Get-CimInstance Win32_Service -ErrorAction Stop | Where-Object {
+  (@('Auto', 'Boot', 'System') -contains $_.StartMode -or $managed -contains $_.Name) -and $_.PathName -and $_.PathName -notmatch '(?i)^"?[a-z]:\\\\windows\\\\'
 } | ForEach-Object {
   $exe = if ($_.PathName -match '^"([^"]+)"') { $matches[1] } elseif ($_.PathName -match '^(.*?\\.exe)') { $matches[1] } else { $_.PathName }
   $co = ''
-  if (Test-Path -LiteralPath $exe) { $co = [string](Get-Item -LiteralPath $exe).VersionInfo.CompanyName }
+  if (Invoke-IgRead { Test-Path -LiteralPath $exe }) { $co = [string](Invoke-IgRead { Get-Item -LiteralPath $exe }).VersionInfo.CompanyName }
   @{ name=$_.Name; display=$_.DisplayName; mode=$_.StartMode; state=$_.State; command=$_.PathName; company=$co; pid=[int]$_.ProcessId }
 })
 
 # Store apps keep their own switch, the same one Task Manager flips.
 $store = New-Object System.Collections.ArrayList
-$states = @(foreach ($pkg in Get-ChildItem -LiteralPath '${STORE_ROOT}') {
-  foreach ($t in Get-ChildItem -LiteralPath $pkg.PSPath) {
-    $s = (Get-ItemProperty -LiteralPath $t.PSPath).State
+$packages = Invoke-IgRead { Get-ChildItem -LiteralPath '${STORE_ROOT}' } -AllowNotFound
+$states = @(foreach ($pkg in $packages) {
+  $storeTasks = Invoke-IgRead { Get-ChildItem -LiteralPath $pkg.PSPath } -AllowNotFound
+  foreach ($t in $storeTasks) {
+    $stateItem = Get-IgOptionalProperty $t.PSPath 'State'
+    $s = if ($null -ne $stateItem) { $stateItem.State } else { $null }
     if ($null -ne $s) { @{ family=$pkg.PSChildName; task=$t.PSChildName; state=[int]$s } }
   }
 })
 if ($states.Count -gt 0) {
   $pkgs = @{}
-  foreach ($p in Get-AppxPackage) { $pkgs[$p.PackageFamilyName] = $p }
-  $startApps = @(Get-StartApps)
+  $appxPackages = Invoke-IgRead { Get-AppxPackage }
+  foreach ($p in $appxPackages) { $pkgs[$p.PackageFamilyName] = $p }
+  $startApps = @(Invoke-IgRead { Get-StartApps })
   foreach ($st in $states) {
     $p = $pkgs[$st.family]
     if (-not $p -or -not $p.InstallLocation) { continue }
-    [xml]$m = Get-Content -LiteralPath (Join-Path $p.InstallLocation 'AppxManifest.xml') -Encoding UTF8
+    $manifest = Invoke-IgRead { Get-Content -LiteralPath (Join-Path $p.InstallLocation 'AppxManifest.xml') -Encoding UTF8 }
+    [xml]$m = ($manifest -join [Environment]::NewLine)
     $declared = @($m.Package.Applications.Application.Extensions.Extension | Where-Object { $_.Category -eq 'windows.startupTask' } | ForEach-Object { $_.StartupTask.TaskId })
     if ($declared -notcontains $st.task) { continue }
     $label = [string](@($startApps | Where-Object { $_.AppID -like "$($st.family)!*" })[0].Name)
@@ -204,21 +311,30 @@ $publishers = @{}
 foreach ($r in $runs) {
   $c = [Environment]::ExpandEnvironmentVariables($r.command)
   $exe = if ($c -match '^"([^"]+)"') { $matches[1] } elseif ($c -match '^(.*?\\.exe)') { $matches[1] } else { $c }
-  if (Test-Path -LiteralPath $exe -PathType Leaf) { $publishers[$exe] = [string](Get-Item -LiteralPath $exe).VersionInfo.CompanyName }
+  if (Invoke-IgRead { Test-Path -LiteralPath $exe -PathType Leaf }) { $publishers[$exe] = [string](Invoke-IgRead { Get-Item -LiteralPath $exe }).VersionInfo.CompanyName }
 }
 Write-Output '===PART startup==='
-$sysDisk = [string](Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':'))).DiskNumber
-$disks = @(Get-PhysicalDisk | ForEach-Object { @{ name=[string]$_.FriendlyName; media=[string]$_.MediaType; health=[string]$_.HealthStatus; size=[math]::Round($_.Size / 1GB, 0); system=([string]$_.DeviceId -eq $sysDisk) } })
+$systemDrive = [string]$env:SystemDrive
+if ($systemDrive -notmatch '^[a-zA-Z]:') { $systemDrive = [string]$env:SystemRoot }
+$driveLetter = if ($systemDrive -match '^[a-zA-Z]:') { $Matches[0] } else { '' }
+if (-not $driveLetter) { throw 'System drive is missing from SystemDrive and SystemRoot' }
+$sysDisk = [string](Invoke-IgRead { Get-Partition -DriveLetter $driveLetter.TrimEnd(':') }).DiskNumber
+$disks = @(Invoke-IgRead { Get-PhysicalDisk | ForEach-Object { @{ name=[string]$_.FriendlyName; media=[string]$_.MediaType; health=[string]$_.HealthStatus; size=[math]::Round($_.Size / 1GB, 0); system=([string]$_.DeviceId -eq $sysDisk) } } })
 # Programs that have shown an icon by the clock. Windows keeps the list for its own settings page.
-$tray = @(Get-ChildItem -LiteralPath 'HKCU:\\Control Panel\\NotifyIconSettings' | ForEach-Object { [string](Get-ItemProperty -LiteralPath $_.PSPath).ExecutablePath } | Where-Object { $_ })
+$trayKeys = Invoke-IgRead { Get-ChildItem -LiteralPath 'HKCU:\\Control Panel\\NotifyIconSettings' } -AllowNotFound
+$tray = @($trayKeys | Where-Object { $null -ne $_ } | ForEach-Object {
+  $item = Get-IgOptionalProperty $_.PSPath 'ExecutablePath'
+  if ($null -ne $item) { [string]$item.ExecutablePath }
+} | Where-Object { $_ })
 Write-Output '===PART disks==='
 Write-Output '===INV_BEGIN==='
 @{ runs=@($runs); tasks=$tasks; services=$services; publishers=$publishers; disks=$disks; store=@($store); tray=$tray } | ConvertTo-Json -Depth 4 -Compress
 Write-Output '===INV_END==='
 `;
   const res = await runPsReadOnly(ps, 40000, onLine);
-  const match = res.stdout.match(/===INV_BEGIN===\s*([\s\S]*?)\s*===INV_END===/);
   const failed: Inventory = { ok: false, startup: [], disks: [], servicePids: new Map(), trayPaths: [] };
+  if (res.exitCode !== 0) return failed;
+  const match = res.stdout.match(/===INV_BEGIN===\s*([\s\S]*?)\s*===INV_END===/);
   if (!match) return failed;
   let parsed: unknown;
   try {
@@ -226,13 +342,9 @@ Write-Output '===INV_END==='
   } catch {
     return failed;
   }
-  const raw = parsed as {
-    runs?: RawRun[]; tasks?: RawTask[]; services?: RawService[]; store?: RawStore[];
-    publishers?: Record<string, string>;
-    tray?: string[];
-    disks?: { name: string; media: string; health: string; size: number; system: boolean }[];
-  };
-  const publishers = new Map(Object.entries(raw.publishers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+  if (!isRawInventory(parsed)) return failed;
+  const raw = parsed;
+  const publishers = new Map(Object.entries(raw.publishers).map(([k, v]) => [k.toLowerCase(), v]));
   const startup: StartupItem[] = [];
   const servicePids = new Map<string, number>();
 
@@ -262,7 +374,7 @@ Write-Output '===INV_END==='
     });
   };
 
-  for (const r of raw.runs || []) {
+  for (const r of raw.runs) {
     if (/^(iguard|isweep)$|^electron\.app\.(iguard|isweep)$|^com\.wyatt\.rigguard$/i.test(r.name)) continue; // iSweep's own switch lives in 设置
     push({
       key: r.name,
@@ -273,11 +385,13 @@ Write-Output '===INV_END==='
       publisher: publishers.get(exeFromCommand(r.command).toLowerCase()) || '',
       // Task Manager stores an odd first byte for "disabled".
       enabled: !r.approved || (parseInt(r.approved.slice(0, 2), 16) & 1) === 0,
-      approvedHex: r.approved || undefined,
+      // Keep an explicit empty string for "no StartupApproved value"; JSON must not omit it,
+      // because a missing field is malformed and must not authorize removing an existing value.
+      approvedHex: r.approved,
       requiresAdmin: r.src === 'run_machine' || r.src === 'run_machine32' || r.src === 'folder_common'
     });
   }
-  for (const t of raw.tasks || []) {
+  for (const t of raw.tasks) {
     const full = `${t.path}${t.name}`;
     push({
       key: full,
@@ -287,10 +401,15 @@ Write-Output '===INV_END==='
       command: t.command,
       publisher: t.author && !t.author.includes('\\') ? t.author : '',
       enabled: !t.disabled,
-      requiresAdmin: true
+      requiresAdmin: true,
+      // A Microsoft task folder alone says nothing about ownership; lock actual Windows tasks instead.
+      lockedExtra:
+        /^\\Microsoft\\Windows\\/i.test(t.path) ||
+        /^[a-z]:\\windows\\/i.test(exeFromCommand(t.command)) ||
+        isProtectedProgram(t.name)
     });
   }
-  for (const s of raw.services || []) {
+  for (const s of raw.services) {
     if (/microsoft/i.test(s.company)) continue;
     if (s.pid > 0) servicePids.set(`service|${s.name}`, s.pid);
     push({
@@ -300,12 +419,13 @@ Write-Output '===INV_END==='
       label: serviceLabel(s.name, s.display || ''),
       command: s.command,
       publisher: s.company,
-      enabled: s.mode === 'Auto',
+      enabled: s.mode === 'Auto' || s.mode === 'Boot' || s.mode === 'System',
+      serviceStartMode: s.mode,
       requiresAdmin: true,
       lockedExtra: LOCKED_SERVICES.has(s.name.toLowerCase())
     });
   }
-  for (const s of raw.store || []) {
+  for (const s of raw.store) {
     push({
       key: `${s.family}\\${s.task}`,
       source: 'store',
@@ -327,9 +447,9 @@ Write-Output '===INV_END==='
   return {
     ok: true,
     startup,
-    disks: (raw.disks || []).map((d) => ({ name: d.name, mediaType: d.media, health: d.health, sizeGb: d.size, system: d.system === true })),
+    disks: raw.disks.map((d) => ({ name: d.name, mediaType: d.media, health: d.health, sizeGb: d.size, system: d.system })),
     servicePids,
-    trayPaths: (raw.tray || []).map(expandKnownFolder)
+    trayPaths: raw.tray.map(expandKnownFolder)
   };
 }
 
@@ -362,13 +482,15 @@ export function installFolder(exe: string): string | null {
   if (parts.length < 3 || !/^[a-z]:$/i.test(parts[0])) return null;
   const low = parts.map(lower);
   if (low[1] === 'windows') return null;
+  const userAppData = low[1] === 'users' && low[3] === 'appdata';
+  const perUserVendor = userAppData && (low[4] === 'local' || low[4] === 'roaming');
   let depth: number;
   if (low[1] === 'program files' || low[1] === 'program files (x86)' || low[1] === 'programdata') depth = 3;
-  else if (low[1] === 'users' && low[3] === 'appdata') depth = low[5] === 'programs' ? 7 : 6;
+  else if (userAppData) depth = low[5] === 'programs' ? 7 : 6;
   else depth = parts.length - 1;
   if (parts.length <= depth) return null; // a loose exe directly in a shared folder
   // Vendor folders often hold several unrelated products (Vendor\Product), so go one level deeper.
-  if (depth === 3 && low[1] !== 'programdata' && parts.length > 4 && !GENERIC_DIR.test(parts[3])) depth = 4;
+  if ((perUserVendor || (depth === 3 && low[1] !== 'programdata')) && parts.length > depth + 1 && !GENERIC_DIR.test(parts[depth])) depth++;
   const own = parts.slice(0, depth);
   // A folder right under a drive, a user profile, or any shared folder is not "one program".
   if (own.length < 3 || SHARED_DIR.test(own[own.length - 1]) || (low[1] === 'users' && own.length <= 3)) return null;
@@ -394,7 +516,14 @@ export function hasTrayIcon(trayPaths: string[], folder: string | undefined, pro
 }
 
 /** Groups processes, services, tasks and startup entries into third-party programs. */
-export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cores: number, whitelist: Set<string>, trayPaths: string[]): BackgroundApp[] {
+export function discoverApps(
+  procs: ProcessMetric[],
+  startup: StartupItem[],
+  cores: number,
+  whitelist: Set<string>,
+  trayPaths: string[],
+  includeDisabled = false
+): BackgroundApp[] {
   const apps = new Map<string, BackgroundApp>();
   const get = (folder: string): BackgroundApp => {
     const id = lower(folder);
@@ -426,7 +555,9 @@ export function discoverApps(procs: ProcessMetric[], startup: StartupItem[], cor
 
   for (const item of startup) {
     const folder = installFolder(exeFromCommand(item.command));
-    if (!folder || !item.enabled) continue;
+    // Execution evidence also includes disabled entries, so an already blocked app can be rebuilt
+    // from this scan instead of trusting its editable targets.json definition.
+    if (!folder || (!item.enabled && !includeDisabled)) continue;
     const app = get(folder);
     if (item.source === 'service') app.serviceNames.push(item.name);
     else if (item.source === 'task') app.taskNames.push(item.name);
