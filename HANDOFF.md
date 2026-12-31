@@ -1,6 +1,6 @@
 # iSweep 交接文档
 
-更新日期：2026-12-27。当前发布版本：**v1.21.1**，发版时 `main` 上没有未发布的代码改动。
+更新日期：2026-12-31。当前发布版本：**v1.21.2**，标签指向发布提交 `11eea42266`。
 
 iSweep（旧名 RigGuard，1.3.0 到 1.20.0 叫 iGuard）是一个 Windows 11 电脑体检和提速工具：找出开机启动和后台占用的程序，让用户决定关不关，改动可以撤销。技术栈：Electron 33、React 18、TypeScript、Tailwind 3。
 
@@ -12,12 +12,222 @@ iSweep（旧名 RigGuard，1.3.0 到 1.20.0 叫 iGuard）是一个 Windows 11 �
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v1.21.1，标签 `v1.21.1` |
-| 安装包 | `iSweep-Setup-1.21.1-x64.exe`，84,994,408 字节 |
-| SHA-256 | `8aa115c3148cccad29a52e523380a7ae35e6679c5425d87ec5efae347428bd79` |
-| 自动更新 | 已确认发布的 1.21.0 能从 GitHub 下载到 1.21.1，文件与发布的一致 |
+| 版本 | v1.21.2，标签 `v1.21.2`，发布提交 `11eea42266` |
+| 安装包 | `iSweep-Setup-1.21.2-x64.exe`，85,027,456 字节 |
+| SHA-256 | `086d06d86b7950320f4eaabcd2185bbf83f2935ddaab313e6a830ecc3c7c95af` |
+| 自动更新 | 远端 `latest.yml` 与本地一致，版本、大小和 SHA-512 已核对；尚未从已安装旧版本实际升级验证 |
+| 发布 | https://github.com/WyattCode/rigguard/releases/tag/v1.21.2 |
+| 工作区 | v1.21.2 代码、标签和发布文档已提交；临时测试文件未纳入版本 |
+
+v1.21.2 包含自 v1.21.1 后至第十六轮的全部审查修复；下方各轮的“未发版”措辞保留当时的记录状态。
 
 1.7.0 界面整体重做（数据磁贴，深浅跟随系统），并修正了结果页的成败判断。1.7.1 换成石墨薄荷配色和新图标。1.8.0 统一了全部页面的版式和用词，并修正了“什么都没改成却显示处理好了”。1.8.1 去掉副标题和口号式文案，修正“没在运行”的误报，同一个软件只列一次。1.8.2 去掉仿 Windows 的授权弹窗图，整理首页和体检中界面。1.8.3 菜单宽度可拖动，清理前先确认，合并因路径里带 `..` 而重复列出的软件。1.8.4 菜单默认宽度改为 240。1.9.0 垃圾清理独立成页，并堵住了临时文件夹指向个人文件夹时误删的问题。1.9.1 垃圾扫描显示实时进度，查到的项目默认全部勾选（无人值守清理范围不变）。 1.10.0 首页只管提速（清理内容移到垃圾清理页），新增“重启后的效果”，清理不再碰需要管理员权限的位置、跳过聊天软件文件夹，并写了产品定义（`docs/产品定义.md`）。 1.11.0 加了常见程序的一句话说明、卸载时恢复、C 盘快满的后台提醒。 1.12.0 自己打开拦住的程序不再误报，关窗后还留在后台时提醒，并修好了通知放久后点了没反应的问题。 1.13.0 开机启动页重做成一个软件一行，更改记录写出程序名，首页显示上次体检的结论，预设白名单不再挡住开机启动建议。 1.14.0 占用提醒里可以直接拦住，关过又被打开的启动项会提示，占用排行和体检进度重做，处理器提醒不再误报。 1.15.0 界面整体换成“素白”（方格布局、窄图标菜单，去掉工具箱页），搜索按相关程度排序，清理页手动取消的勾选不再被重新勾上。 1.15.1 顶栏只留在首页和垃圾清理，其余五页换成一行标题；统一了几处对不上的数字和用词；垃圾清理改成一列。1.16.0 加了新增开机启动提醒、占用排行“查现在的”、厂商组件说明和反馈问题；首页在默认窗口不再滚动；风扇、水冷、快捷键等控制软件不再默认勾选关掉。 1.17.0 界面整体换成“内存条”：每一页顶上是同一个深色头部（窗口栏、一条按真实数据画的内存条、七个页签），下面一列到底，不再用圆环、方格和左侧图标菜单，也不再显示各家程序图标；正在使用的程序不算进能省的内存。 1.18.0 颜色减到黑、白、一档灰和一种绿，每一组是一张卡片，页签移到标志旁边、头部加高；确认处理后开关不再先弹回去；垃圾清理不再承诺上次没清掉的，后台程序单列“建议保留的”，性能优化用按钮代替开关。1.18.1 修正各页互相矛盾的地方：“别再建议”的程序单独列出，清理的总数算上上次没清掉的，内存长条统一比例，影响说明分成完整和一行两份；去掉因开机时间长劝重启的提示。1.18.2 全部文案改成规范的软件用语，同一操作只用一个名称；旧版本的更改记录会换成新用词并和新记录合并；“可用”换了底色，搜索框加高 10%。1.19.0 说明里写了“无法”“失效”的程序不再默认勾选；受保护的程序单独成组；没有可禁用的程序在运行时占用排行排在最前；首页写明是哪几项性能设置；程序行里可以“恢复建议”。1.20.0 首页增加“其他运行中的程序”，处理结果、性能优化和垃圾清理的底部空白也补了内容；标志缩小 20%，页签高度减少 10%。1.21.0 更名为 iSweep，旧数据、自启动项、快捷方式和安装文件夹自动换过来；放大后重启也显示缩放按钮。1.21.1 按真实体检结果改好了几类看不懂的程序名称，发布者只写简称；AMD 使用数据收集组件不再按硬件组件提醒；为所有用户安装不再套两层文件夹；确认框的撤销方式只说一次；“可用”的字不再是灰色。
+
+
+### 2026-12-27 审查修复（未发版）
+
+本轮审查并修复了以下问题，尚未提交、尚未发布：
+
+- 专注模式：`stopFocus` 检查恢复结果，失败时保留 `focus.json` 并返回错误；空名单、重复名单会过滤；托盘和退出流程在无法恢复时不会静默退出；`focus.json` 的暂停项逐项校验，只要存在有效暂停项就视为活动状态，避免损坏状态导致进程无法恢复。
+- 执行与撤销：UAC 取消后重建或删除 `rollback.ps1`；用户级和管理员级失败写入 `snapshot.json` 的 `logs`；用户级脚本检查退出码；撤销按块输出成功标记，单个项目失败不会把其他已恢复项目一起算失败；服务按原始 `Boot`/`System`/`Disabled` 启动类型回滚；根路径计划任务正确捕获和回滚；快照编号冲突时自动追加序号；损坏或畸形快照不会导致崩溃；服务前态按名称大小写不敏感匹配；快照元数据、时间戳和畸形任务项在撤销前校验，列表跳过损坏记录。
+- 配置与目标：`targets.json` 做字段级清洗，`serviceMode` 只允许 `Disabled`/`Manual`，`folder` 拒绝 Windows 和用户根目录，`uwpPaths` 只接受 `AppModel\SystemAppData` 下路径；配置阈值、白名单和时间戳校验后回退默认值；保存白名单/专注名单时去重；服务名、进程名、启动项名、启动项引用和 UWP 路径拒绝通配符与控制字符，避免提权脚本中的 PowerShell 通配符误伤其他对象；计划任务通配符按完整路径匹配。
+- 垃圾清理与后台守护：垃圾日志校验（含时间戳有效性）；单条清理规则异常不中断其余规则；回收站清理后仍有文件时报告失败（不再只看 `Clear-RecycleBin` 的返回）；清理中触发的刷新不再并发扫描；守护定时器捕获异常，周清理失败会恢复时间戳并在下次重试；通知关闭后释放引用。
+- 界面与 IPC：补充未处理 IPC 拒绝；初始缩放竞态和非法缩放修复；修复 `SettingsPage`/`StartupPage` 在数据未就绪时提前返回导致的 Hooks 顺序错误；设置保存按队列串行执行，避免快速切换时后一次保存覆盖前一次；服务型目标的运行状态统一按进程或服务判断，停止但未禁用的服务单独标记为“服务未禁用”，不再误报为“正在运行”；已禁用目标若覆盖的开机启动项仍开启，会在后台程序页和结果页显示为未完成；开机启动页比较每个条目的开关状态，不只比较程序数量；开机效果等待状态及时清除；首页勾选后同步更新 `prefs`；保存设置返回成功状态，白名单保存失败时不再提示成功；StrictMode 下避免重复体检；未知电源设置（含缺失的快速启动值）显示“未知”；低空间判断不再把未知磁盘大小当作空间不足；`lastSeen` 记录校验字段与日期；空间分析在总预算耗尽后不再继续扫描剩余目录。
+- 安全与清理：PowerShell 使用 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` 绝对路径；移除未使用的 `topByCpu`/`topByHandles`/`Diagnosis.memory`/`resetHistory` 等死代码；`Head.tsx` 的快速信息改为共享定时器；`liveSample.ts` 不再把隐藏辅助窗口算作已打开；清理反馈复制计时器；低空间提醒记录校验有限数值；`productName`/`aboutProgram` 和撤销记录文本对畸形快照字段做防护；历史记录校验每条数据并忽略写入失败，避免影响体检；更新器避免重复挂载退出安装处理器。
+
+验证：`npx tsc --noEmit -p tsconfig.json`、`npx tsc --noEmit -p tsconfig.electron.json`、`npm run build`、`git diff --check` 均通过；另用临时 `APPDATA` 的内联 Node 脚本验证了配置/目标清洗（含通配符拒绝）、`isLowSpace`、`junk-log` 校验与异常清理、并发快照编号、损坏快照拒绝、服务/任务回滚路径、根路径任务捕获、专注模式空名单和损坏状态恢复、服务前态大小写不敏感捕获、回收站残留失败、低空间提醒记录校验、历史记录清洗与保留基线、计划任务通配符匹配、`lastSeen` 清洗、`outcomeOf` 的“服务未禁用”判定和 `diagnose` 未运行服务判定。以上均未在真实 Electron 界面、真实 UAC 或真实系统修改上完整验证。
+
+### 2026-12-28 继续完善（未发版）
+
+- 服务与清理判定：`scanner.ts` 对所有 `serviceMode: Disabled` 的目标，只要服务已停止但启动类型不是 `Disabled`，就记入 `notDisabledServices`；`isClean` 仍以进程/服务是否还在运行为准，`ServicesPage` 另外检查被阻止目标覆盖且仍启用的开机启动项，避免把半完成状态显示为已清理。`ServicesPage`、`diagnose.ts` 和结果页同步显示“服务未禁用”或“开机启动未关闭”。
+- 任务匹配：`sameSoftware.ts` 和 `executor.ts` 支持 `?` 通配符，并让不带路径的精确任务名在所有任务文件夹中匹配；捕获、禁用和回滚使用同一规则。
+- 回滚与执行：`executor.ts` 对畸形 `set_startup` 前态、非字符串启动类型、旧快照中的服务名大小写做兼容；阻止目标时，启动项写入、计划任务禁用和进程结束失败会输出 `>>> Error`，不再静默当作成功。
+- 界面与并发：`App.tsx` 的体检改为串行队列，避免并发体检覆盖进度和结果；设置保存支持函数式更新，快速添加/移除白名单或专注名单不会丢失前一次操作；执行、回滚、恢复期间阻止新的体检；`HomePage` 结果页能识别“扫描发现的后台程序”同时关闭了开机启动项，从而显示重启后生效和立即重启按钮。
+- 其他：`turnedOff.ts` 的标题更新只替换冒号后的程序名，避免程序名恰好叫“开机启动”时改坏动作前缀。
+
+验证：`npx tsc --noEmit -p tsconfig.json`、`npx tsc --noEmit -p tsconfig.electron.json`、`npm run build`、`git diff --check` 均通过；临时 `APPDATA` 内联脚本验证了任务名通配符/精确匹配、畸形快照回滚脚本、服务前态大小写、`turnedOff` 标题和 `outcomeOf` 服务状态；以上未在真实 Electron 界面、真实 UAC 或真实系统修改上完整验证。
+
+### 2026-12-28 继续完善（第二轮，未发版）
+
+- 体检与清理安全：`scanner.ts` 将全部目标的服务名传给 `inventory.ts`，避免手动启动服务被漏掉；`junk.ts` 的路径拒绝规则新增对 `Windows`、`ProgramData`、`Program Files` 及其子目录、`AppData\Local\Programs` 的保护，防止被改过的 `TEMP` 指向系统或程序目录；`lowSpace.ts` 规范化 `SystemDrive`。
+- 配置与匹配：`config.ts` 将 `Foo\Bar` 形式的任务过滤规范成 `\Foo\Bar`；`sameSoftware.ts` 的 `startupRefs` 按名称大小写不敏感匹配；`executor.ts` 对未知启动来源、畸形 `approvedHex`、空进程名、空 `actionIds`、ID 与目录不一致的快照均拒绝或跳过；计划任务通配符统一按任务名或完整路径显式匹配。
+- 状态判定：`diagnose.ts` 不再为停止但未禁用的服务生成“可禁止后台运行”建议；`outcomeOf` 在部分开机启动仍开启时不再把该程序计入已关闭；`restoreAll.ts` 卸载恢复只统计真正可恢复的项目；`listSnapshots` 跳过空快照；`scanner.ts` 对无法读取的 PCIe/USB 设置标为可选，不再作为建议调整项。
+- 健壮性与界面：`effect.ts` 校验快照前态和启动项字段，旧记录缺字段时兼容；`powershell.ts` 的逐行回调改用 `StringDecoder`，避免中文 UTF-8 跨块截断；`main.ts` 防止加载中的窗口丢失通知跳转并保护已销毁窗口的缩放读取；`App.tsx` 等待待处理配置保存后再体检或启动专注，执行/回滚/清理/专注互斥；`CommandPalette.tsx` 清理焦点定时器并在结果变化时收敛选中项；`ServicesPage.tsx` 停止但未禁用服务显示“服务未禁用”；`text.ts` 空发布者不再生成空“发布者：”。
+- 清理：移除 `App.tsx`、`junk.ts`、`scanner.ts` 未使用的导入/变量和 `theme.ts` 未使用的 `cycle`。
+
+验证：`npx tsc --noEmit -p tsconfig.json`、`npx tsc --noEmit -p tsconfig.electron.json`、`npm run build`、`git diff --check` 均通过；临时 `APPDATA` 内联脚本验证了任务过滤规范化、`startupRefs` 大小写匹配、畸形 `approvedHex`/未知启动来源/空进程名/空 `actionIds`、`listSnapshots` 跳过错 ID 快照、`effect` 畸形前态清洗、垃圾清理路径拒绝和 PowerShell 中文逐行输出；以上未在真实 Electron 界面、真实 UAC 或真实系统修改上完整验证。
+
+### 2026-12-28 继续完善（第三轮，未发版）
+
+- 执行前备份：`capturePrevStates()` 对非零退出、缺失开始/结束标记、畸形 JSON、必需段缺失及无效调优值失败关闭；`executeActionPlan()` 在创建快照或修改系统前中止。服务前态显式记录 `exists`，任务、启动项和 UWP 的必需捕获逐项校验；确认不存在的服务不再回滚成 Automatic，没有实际恢复命令的目标不再生成空回滚块。旧快照只保留既有兼容分支，新执行不沿用猜测值。
+- 快照与提权：直接 `rollbackSnapshot()` 校验记录 ID 与快照目录 ID 一致；`runPsElevated()` 只有启动器明确报告 NativeErrorCode 1223 和 `UAC_CANCELLED` 才算用户取消，其他启动异常输出 `ELEVATED_ERROR` 并保留快照。
+- 专注与后台采样：`focus.ts` 逐进程区分确认不存在、PID 重用、查询失败和 Native 调用失败，只有每项目标都有可靠完成标记才删除 `focus.json`；`background.ts` 要求退出码为 0、完整 `R-END` 和有效进程行，部分采样不进入后续状态判断。
+- 清理与自定义目标：`junk.ts` 对根路径使用 `lstat`，明确拒绝根及嵌套符号链接/junction，同时保留真实自定义临时目录的清理；`config.ts` 的自定义 `taskFilters` 拒绝通配符、方括号和控制字符，内置已审查的通配符不变。
+- 仍待处理：自定义目标的任意精确服务/任务名称仍缺少发现来源、同一程序归属及系统/受保护对象授权校验；`scanner.ts` 与 `inventory.ts` 的深层 JSON 形状校验尚未在本轮修改。
+
+验证：最后一次代码修改后，`npx tsc --noEmit -p tsconfig.json`、`npx tsc --noEmit -p tsconfig.electron.json`、`npm run build`、`git diff --check` 均通过。临时 `APPDATA` 内联 Node 脚本验证了备份失败/畸形输出不生成快照、快照错 ID 拒绝、服务不存在与现有前态回滚、自定义任务通配符清洗；用生成的启动器并将 `Start-Process` 替换为临时函数验证 1223、普通错误 5、子进程退出 7 的分类，未触发 UAC；专注恢复覆盖确认不存在、查询失败和缺少逐进程标记；垃圾清理覆盖真实临时目录、根 junction 和嵌套 junction；后台采样覆盖缺标记、非零退出和完整样本。另用只读 PowerShell 实测空目标、快速启动及不存在服务/任务的前态采集均通过。以上没有在真实 Electron 界面、真实 UAC 或真实系统设置修改上完整验证。
+
+### 2026-12-28 继续完善（第四轮，未发版）
+
+- 自定义目标授权：`targets.json` 单独不再授权任何提权操作。执行时自定义目标必须由本次扫描的未过滤发现结果（`SystemScanReport.discoveredApps`）重建，服务/任务/启动项只能来自同一安装目录的实际发现项；被篡改的 `targets.json`（如指向 Spooler 或任意任务）在执行、备份和回滚脚本中均不出现。内置目标仍只来自代码内 `SEALED_TARGET_DEFS`。
+- 扫描证据与界面分流：`discoverApps()` 新增 `includeDisabled` 参数；`scanner.ts` 用完整发现结果（含已禁用启动项）生成 `discoveredApps` 作为执行证据，`apps` 仍只含存在已启用启动项、未被阻止且未被覆盖的程序，界面行为不变。已阻止程序重新禁用时也能从本次扫描重建定义。
+- 撤销信任边界：快照不再内嵌目标定义（`prevState.target` 已移除），撤销时自定义目标重新用只读清单发现同一程序并按实际安装目录重算程序键；主进程撤销传入最近扫描的 `discoveredApps`，卸载恢复（`rollbackMany`）无报告时自行刷新只读清单。找不到当前安装证据的自定义项失败关闭且不提权，错误信息明确说明；撤销证据不受白名单/建议偏好影响，但系统、安全软件和受保护对象排除仍然生效。旧版无内嵌定义的自定义快照在证据仍存在时可正常撤销。
+- 深层 JSON 校验：`inventory.ts` 的 `isRawInventory()` 校验全部消费字段（runs 来源枚举与 approved 十六进制、tasks 路径前导反斜杠、services 非负整数 pid、store 整数状态、publishers 字符串映射、tray 非空字符串、disks 有限非负 size 与布尔 system），非零退出、缺失标记或任何字段畸形都使整份清单失败，不再静默当作空结果。`scanner.ts` 的 `isRawScanJson()` 同样校验 hw 全部数值/布尔字段、mem/procs/services 每个消费字段；非零退出、缺失标记、非法 JSON 或字段畸形都抛出明确错误，部分输出不再被消费。
+
+验证：最后一次代码修改后，`npx tsc --noEmit -p tsconfig.json`、`npx tsc --noEmit -p tsconfig.electron.json`、`npm run build`、`git diff --check` 均通过。临时 `APPDATA` 内联 Node 脚本（全部 mock PowerShell/提权，未触发真实 UAC）验证：仅文件存在的自定义目标在任何读取/提权前被拒绝；执行从扫描证据重建且篡改的 `targets.json` 不进入读取/提权脚本；快照不含内嵌目标；带报告证据撤销、无报告 fresh 证据撤销、无证据失败关闭且不提权、旧版自定义快照凭证据撤销、内置目标回滚不受影响共 7 个场景全部通过。清单深层校验覆盖 13 种畸形字段、非零退出、缺失标记和非法 JSON；扫描深层校验覆盖 12 种畸形字段及已禁用程序的证据/界面分流。以上没有在真实 Electron 界面、真实 UAC 或真实系统设置修改上完整验证。
+
+### 2026-12-28 继续完善（第五轮，未发版）
+
+- 使用历史：`history.json` 含无效点或整体损坏时，在将被清洗后的列表覆盖之前先备份为 `history.json.corrupt-*`；不完整扫描不回写文件，因此不会累积备份副本。
+- 新增启动项：`parseRunEntries()` 接收 PowerShell 退出码，非零退出、缺失 `R-END`、未知来源或非法 approved 字节都使整份清单无效；后台检查把真实退出码传入，部分采样不再被记为“已看过”或触发新启动项通知。
+- 后台残留进程：`blockedWatch.ts` 的进程行要求非负整数 PID（0 为系统 Idle）、非空进程名、非负整数内存和合法窗口位；启动时间为空（部分系统进程读不到 StartTime）是已知情况，放行且永不作为终止目标。`endLeftover()` 以终止后的重读决定结果：终止失败或进程自行退出都体现为剩余计数，不抛出也不报成功。
+- 开机效果：`effect.ts` 的采样要求退出码为 0、完整 `FX_BEGIN/FX_END` 标记，且每个进程条目的 path/name/mb/window 字段有效；任一进程条目畸形都使整份样本无效，避免部分进程列表被误报为“已恢复”。
+
+验证：最后一次代码修改后，`npx tsc --noEmit -p tsconfig.json`、`npx tsc --noEmit -p tsconfig.electron.json`、`npm run build`、`git diff --check` 均通过。临时 `APPDATA` 内联 Node 脚本（mock PowerShell/提权，未触发真实 UAC）验证了历史损坏备份与重建、启动项非零退出/缺标记/未知来源/非法字节拒绝、进程行畸形拒绝、残留进程终止失败上报、开机效果部分进程列表拒绝。另用真实只读 PowerShell 采集 Run/Startup 项，确认正常输出含 `R-END` 且可解析（12 条），模拟非零退出被拒绝。以上没有在真实 Electron 界面、真实 UAC 或真实系统设置修改上完整验证。
+
+### 2026-12-29 二次复核（未发版）
+
+复核发现并修复了前几轮自己引入的三处回归，均用真实系统数据确认：
+
+- `blockedWatch.ts` 进程行校验过严：真实系统约 129/300 个进程读不到 StartTime（`started` 为空），且存在 PID 0（系统 Idle）；第五轮的校验会对整份列表抛错，导致 `lookAt`/`endLeftover` 在真实系统上必然失败、后台监视瘫痪。现放行空 `started` 与 PID 0；这两类行永远不会成为终止目标（启动时间过滤已排除）。
+- `endLeftover()` 第五轮把 `NoProcessFoundForGivenId`（进程在两次读取之间自行退出）计为失败并抛出，属误报，且抛出丢失了调用方的部分成功计数；已改回“以终止后重读为准”：终止失败与自行退出都体现为剩余计数，界面继续显示“仍有 N 个进程未结束”。
+- `history.ts` 备份时机：第五轮每次读到损坏文件都备份，而不完整扫描不回写文件，会随每次扫描累积备份副本；现在只在真正以清洗列表覆盖前备份一次，整体损坏（JSON 不可解析）的文件也在覆盖前备份原始字节。
+
+复核确认无需改动的项：
+
+- `scanner.ts` 用 `enabledFolders` 过滤 `apps` 与原 `discoverApps(includeDisabled=false)` 语义等价：两者都基于同一 `installFolder(exeFromCommand(command))` 映射，命令映射不到目录的启动项在原实现中同样不会贡献应用。
+- `effect.ts` 的严格采样校验通过真实输出：实测 FX 采样 297 个进程无畸形条目；`signedInAt` 为有效正数。
+- 第四轮 `isRawScanJson`/`isRawInventory` 首次用真实 PowerShell 输出做端到端验证：完整 `runSystemScan` 通过（102 个进程组、6 个界面应用、8 个发现应用、29 个启动项、`startupRead=true`）。
+
+验证：最后一次代码修改后，双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 均通过。真实系统只读验证：`lookAt` 在含 PID 0 与约 129 个空 `started` 的完整进程列表上成功；完整体检端到端通过。mock 边界覆盖历史备份时机与不累积、空 `started` 放行、负数/非数字 PID 拒绝、终止失败按剩余计数上报、有窗口进程绝不终止、进程行畸形拒绝。未做真实 Electron 界面、真实 UAC 或真实系统修改验证。
+
+### 2026-12-29 主进程与执行链路审查（第六轮，未发版）
+
+- 封禁脚本保护过滤：`config.ts` 承诺受保护程序“处处拒绝”，`kill_process`、专注、`blockedWatch` 都过滤，唯独提权封禁脚本的 `Stop-Process` 没有；且存在时间差——扫描时含保护/锁定项的目录已被排除，但扫描后、执行前启动的保护进程仍会被提权脚本结束。现把 `PROTECTED_PROGRAM_PATTERN`（单一来源，JS 与 PS 共用）嵌入封禁脚本两个结束进程分支的 `Where-Object` 过滤。
+- 大小写回归（真实探针抓出）：.NET `[regex]::IsMatch` 默认区分大小写，JS 端正则带 `i`；本机实际运行着 `GameViewer*` 与 `wetype_server`，初版 PS 过滤会漏掉大写进程名。已加 `RegexOptions]::IgnoreCase`，真实只读探针对 304 个进程验证 PS 过滤与 JS 保护列表完全一致（5 个受保护进程在运行且均被排除）。
+- UAC 取消保留逻辑：原来用渲染层可控的 `a.requiresAdmin` 判断“哪些动作已在无提权提示下执行”，与真实路由（kill 走用户级、set_startup 按条目权限、seal/set_tuning 走提权）可能不一致，伪造 `requiresAdmin: false` 的 seal 动作会在取消后仍留在快照里。现按真实路由记录 `ranAtUserLevel`，取消时只保留实际执行过的项。
+- `markFailed` 改用 `SNAPSHOT_ID_RE` 校验快照 ID（原 `[\w-]+` 虽无遍历风险，但与 `loadUndo`/`listSnapshots` 不一致）。
+- 曾怀疑“未知 `set_tuning` 静默成功”——复核确认误诊：可逆性门槛要求每个 `set_tuning` 都有前态，`capturePrevStates` 只为四个已知 ID 写前态，未知 ID 在改动任何系统前即整体中止；中途加入的不可达分支已删除。
+
+复核确认无需改动的项：`applyZoom` 有上下限钳制；`show-in-folder` 只认分析自身报告过的路径；`open-settings` 白名单两个 URI；`save-config` 只取页面可编辑字段；执行中退出应用安全（快照先于系统改动写入，撤销对未执行项幂等）；每日清理与手动清理重叠仅影响统计且窗口极小；并发执行由渲染层队列互斥；扫描失败保留上一次报告作为本会话证据是有意设计。
+
+验证：最后一次代码修改后，双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 均通过。真实只读探针：封禁脚本保护过滤（含 IgnoreCase）与 JS 保护列表在 304 个真实进程上完全一致。mock 边界：UAC 取消时被拒绝的 seal 不留在快照、实际执行的用户级动作保留；封禁脚本含大小写不敏感保护过滤；未知调优 ID 在备份门槛失败关闭；`markFailed` 接受真实格式 ID、拒绝遍历与词形 ID。未做真实 Electron 界面、真实 UAC 或真实系统修改验证。
+
+### 2026-12-29 实时采样、空间分析与反馈隐私（第七轮，未发版）
+
+- `liveSample.ts` 加固：`readPrograms()` 原只有 `L-END` 标记检查，缺退出码、空列表和行级校验，畸形行会产生 NaN 指标流入界面。现要求退出码为 0、完整 `L-END`、非空进程行，并逐行校验进程名、正整数数量、有限非负的 CPU/内存/IO 和合法窗口位；描述字段允许含制表符。
+- `space.ts` 完整性标志：根目录无法读取时原静默省略该目录，`partial` 只覆盖超时；现根目录读失败也置 `partial=true`，分析结果不再被误判为完整（嵌套目录的正常访问拒绝仍不置标志）。
+- `feedback.ts` 路径清洗：原正则对目录-only 路径（如 `C:\Users\JohnDoe`）会残留用户名、根目录文件路径（如 `C:\foo.exe`）完全不匹配，且不处理 UNC 路径，与注释 “No paths, no account name” 不符；现丢弃完整盘符与 UNC 路径（含最终段），报告不再携带账户名或路径。
+
+验证：最后一次代码修改后，双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 均通过。mock 边界覆盖采样非零退出/缺标记/空列表和十种畸形行、反馈清洗六类标题（SID、完整路径、目录-only、根文件、UNC、普通中文）、空间分析根目录读失败置 `partial`。真实只读采样：`memoryNow`/`sampleNow` 各返回 103 行并通过严格校验，`analyzeSpace` 真实运行约 14 秒完成。未做真实 Electron 界面、真实 UAC 或真实系统修改验证。
+
+### 2026-12-29 全面审查与独立复核（第八轮，未发版）
+
+安排了两名只读独立复核 specialist（渲染层、安全/引擎），22 条候选问题逐条核实代码后处理。
+
+- 提权交付加固（Critical）：载荷原以 `.ps1` 存于用户可写目录，UAC 等待期间可被同用户进程替换。现在启动器与校验器都通过 `-EncodedCommand` 交付（不再有可执行脚本文件），提权子进程先读取载荷字节并校验 SHA256，再从内存执行；启动前清理残留标记，`onStarted` 轮询竞态也已修复。真实只读模拟验证：正常路径标记与中文输出齐全，篡改载荷被哈希拦截且不执行。
+- `windows.ts`：`EnumWindows` 返回 false 不再静默产生空窗口集合，改为抛错回退 `MainWindowHandle`，避免有可见窗口的进程被误判为可结束。
+- `psq()` 统一清洗换行，防止损坏记录的标题注入假成功标记。
+- 回滚信任边界：`set_startup` 回滚必须对照当前扫描证据匹配条目（id/source/name），否则拒绝并标记失败；路由权限也取当前条目；`seal_target` 缺少可用前态段或 `set_tuning` 缺前值一律失败关闭，不再猜测默认值；`loadUndo` 限定可撤销种类；快照目录为 junction 时拒绝读写。
+- 封禁状态：每个目标输出 `>>> SEALED`/`>>> Error` 结果标记，只有完整完成的目标才写入 `blockedKeys`，失败的目标不再被误标为已禁止。
+- `junk.ts`：根为普通文件时拒绝删除；保护路径两侧都做 canonicalization，junction 重定向的个人文件夹不再漏保。
+- `feedback.ts`：路径清洗覆盖含空格的目录名与 UNC，报告不再泄露账户名。
+- 渲染层：`outcomeOf` 在 `startupRead=false` 时把启动/后台结果判为未知而非已完成；`runScan` 不用不完整报告覆盖 lastSeen；执行后是否“已更改”改由主进程的快照存在与否决定；执行/回滚期间锁定队列；清理保留偏好按全部别名并走保存队列且更新配置状态；执行调用失败后重新体检；设置页忽略恢复按别名全部移除；设置开关改用函数式 patch 防快速重复切换；`splitBySeen` 按程序整体排除有窗口/系统进程；`undoNote` 分类互斥求和；内存增加单独显示；实时采样加 generation 守卫防止晚返回覆盖新报告。
+
+验证：最后一次代码修改后，双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 均通过。mock/内联测试覆盖提权编码交付与哈希拦截、回滚证据拒绝与前态失败关闭、按目标标记 blockedKeys、快照链接拒绝、清理根文件拒绝、反馈隐私六类、渲染层 outcomeOf/splitBySeen/别名解析。真实只读验证：完整 `runSystemScan` 端到端通过（101 进程组、29 启动项、`startupRead=true`）。未做真实 Electron 界面、真实 UAC 或系统修改验证；提权交付的 UAC 环节本身未实测。
+
+残留风险（已记录未改）：同日志文件伪造标记的窄时间窗（同用户恶意进程）、渲染层被攻破时主进程缺乏二次确认（当前威胁模型依赖 contextIsolation 与本地内容）、垃圾清理对非常规位置个人文件夹的保护范围、迁移时链接原样复制（快照目录已单独加固）。
+
+### 2026-12-29 深度复核与状态一致性修复（第九轮，未发版）
+
+继续完成独立复核的后续 Findings，不重复第八轮已验证内容。
+
+- 引擎：回滚前态要求完整捕获段；`approvedHex` 显式空值与缺失字段区分，注册表读取失败不再误判为不存在。回滚绑定当前条目身份和动作完成后的状态，后来的手动修改会导致拒绝恢复；无报告撤销会重新采集库存，并把 `set_startup` 服务名加入采集列表。
+- 提权批次改用 `ADMIN_FAILURE_BASE + step` 的退出协议，主进程只确认失败前的前缀和可能部分执行的当前项；失败后移除后续未执行快照项并重建脚本。外层 launcher 非零退出不再被成功标记掩盖。
+- 重叠资源的多快照撤销按最新优先逐项执行并重新采集证据；Store 启动任务与 UWP 路径统一资源键。快照子目录/JSON 链接、迁移源目的路径及 dangling 链接均拒绝跟随。
+- 封禁脚本的服务、任务、进程枚举区分 not-found 和其他读取错误；Manual 目标的 Automatic/Boot/System 服务不再被误判为 clean。主进程执行前刷新证据并拒绝 `startupRead=false`，严格 IPC 校验也拒绝系统进程和无报告目标。
+- 渲染层：配置读写统一队列，执行/回滚/清理/扫描共享 busy 守卫，执行调用返回或 reject 后清空待应用队列。后台重启提示和内存释放量只统计本次实际关闭的启动项 ID；内存身份持久化为路径+进程名，部分启动项入队不再按整个程序计释放量。
+
+验证：最终双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 通过。临时 `APPDATA` 内联测试覆盖前态失败关闭、`approvedHex`、严格动作授权、UAC 取消、indexed 部分成功与后续项移除、实际 PowerShell 分步脚本退出码、重叠多快照顺序、服务证据、快照/迁移链接和外层启动器失败。渲染层纯函数测试覆盖路径身份、部分启动项队列、按 ID 释放量和未覆盖封禁项。真实只读 `runSystemScan` 通过（102 进程、29 启动项、`startupRead=true`）。未做真实 Electron 界面、真实 UAC 或系统修改验证。
+
+残留风险（当时记录）：renderer 被攻破时仍可调用已暴露的原始 IPC，严格校验不能替代主进程二次确认；同用户非原子的链接/标记文件替换仍是本地攻击面。当时还记录 inventory 部分可选读取可能静默失败，该问题已在第十轮修复。以上限制与未实测项保留在交接记录中，不声称已消除。
+
+### 2026-12-29 inventory 与封禁进程查询边界修复（第十轮，未发版）
+
+- inventory 顶层改用 `$ErrorActionPreference = 'Stop'`，Run/启动文件夹、Store、服务版本信息、磁盘和 tray 的只读路径统一经过 `Invoke-IgRead`；只有明确的 not-found 可跳过，权限/参数/枚举错误会让 inventory 返回 `ok=false`。Store 临时变量改用 `$storeTasks`，避免覆盖计划任务数组。
+- 共享 `Get-IgIsNotFound` 增加已实测的 `NoProcessFoundForGivenName` 识别；`Get-IgOptionalProperty` 在本地启用 Stop。空或缺失 tray 键会过滤 null，不再调用空路径属性读取。
+- 封禁进程查询逐名称执行并以 `[WildcardPattern]::Escape` 转义，按 Id 去重；缺失名称只跳过该名称，不丢掉其他已找到进程。返回原始 `System.Diagnostics.Process` 对象，保留 `ProcessName`/`Path` 和 `Stop-Process` 管道绑定。
+
+验证：最终双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 通过；真实只读扫描通过（104 进程、29 启动项、`startupRead=true`）。PowerShell 只读探针覆盖 not-found 与其他错误传播、缺失 tray/null 路径、缺失进程与通配符、原始进程对象类型。独立复核未发现剩余可复现问题。未做真实 UAC、Electron 界面或系统修改验证。
+
+残留风险（当时记录）：renderer 被攻破时仍可调用已暴露的原始 IPC，该风险已在第十一轮通过主进程确认缓解；同用户非原子的链接/标记文件替换仍是本地攻击面。not-found 判定依赖 PowerShell 错误 ID/类别，罕见新变体可能被 fail-closed 拒绝，但不会被静默当成成功。以上限制与未实测项保留记录。
+
+### 2026-12-30 主进程 IPC 确认与批量恢复边界（第十一轮，未发版）
+
+- execute、rollback、junk-clean、daily-clean、restart、update-install、focus-start/focus-stop 和敏感设置变更现在都先由主进程原生确认；取消使用共享 `IGUARD_CONFIRMATION_CANCELLED`，渲染层不再把取消显示为失败。更新安装在确认后才解冻专注模式。
+- 未授权退出的兜底确认集中在 `before-quit`，覆盖托盘、native 窗口关闭和直接 `app.quit()`；已确认的更新安装不会重复询问，专注恢复失败会重新要求授权。配置、偏好和快照状态写入也校验主窗口 sender。
+- `peekUserConfig()` 不创建目录或写配置；部分配置请求缺失字段沿用当前值，只有实际变化的后台/开机/自动清理/自动更新字段才确认，后台和更新设置只在相应字段变化时应用。
+- 新增 `rollbackMany`：一次主进程确认后按原有单快照撤销语义顺序执行。非数组、空/畸形快照编号、非字符串 actionIds 和稀疏数组空位都在确认前拒绝整个请求，不执行有效前缀。
+- 渲染层移除会造成双重确认的旧弹窗入口；取消保留待应用队列、effect 和 toast，重启/更新/专注模式及自动扫描/重试加入 busy 与 scanning guard，多快照恢复只调用一次批量 IPC。
+
+验证：最终双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 通过。临时 Electron mock 覆盖确认/取消零副作用、发送者校验、托盘退出兜底、部分配置、批量恢复和稀疏数组；配置预览零写入和取消标记测试通过。最新真实只读扫描通过（103 进程、29 启动项、`startupRead=true`）。定点独立复核未发现剩余可复现问题。未做真实 Electron 原生确认界面、真实 UAC 或系统修改验证。
+
+残留风险：renderer 仍可调用只读及偏好/快照状态写入 API，这些接口的业务完整性不等于系统安全边界；同用户非原子的链接/标记文件替换仍是本地攻击面。not-found 判定罕见新变体可能 fail-closed，但不会静默成功。以上限制与未实测项保留记录。
+
+### 2026-12-30 快照业务完整性与证据复核（第十二轮，未发版）
+
+- `iguard:mark-failed` 不再接受 renderer 提供的失败 ID，而是重新执行主进程扫描；扫描 reject、`startupRead=false` 或报告结构不完整时返回 `false` 且不写状态。`executePlan` 在 fresh scan 和状态更新期间保持 busy，所有路径最终复位。
+- 快照记录主进程 per-action execution 状态（confirmed/not_needed/failed/unknown），重叠动作不会被最终 disabled 等状态掩盖；冲突判定只纳入未恢复且非 failed/unknown 的项，旧快照仍兼容最终证据判断。
+- 封禁复核加入 blocked 前态、运行进程/服务（包括 LightingService）、covered startup 和标准 balanced GUID；GUID 提取在 JS 和 PowerShell 中均要求完整 token 边界。写入前验证完整报告、StartupItem、ProcessRow、SealedTargetStatus 和布尔状态字段。
+- 快照 JSON、rollback.ps1、config.json 和 targets.json 共用临时文件加原子 rename 的 `writeFileAtomic`，减少崩溃截断和 check/write 窄窗；祖先目录的同用户竞争仍保留为残留风险。
+
+验证：最终双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 通过。临时测试覆盖证据映射、重叠执行状态、冲突候选范围、不完整报告、严格字段、LightingService、GUID token、原子快照/配置写入和 mark-failed IPC；真实 `runSystemScan` 报告通过完整结构校验，最终真实扫描通过（103 进程、29 启动项）。定点独立复核未发现剩余可复现问题。未做真实 UAC、Electron 原生确认界面或系统修改验证。
+
+残留风险：renderer 仍可调用只读及偏好/状态 API，其业务完整性需要主进程证据校验；同用户非原子的祖先目录/链接替换仍是本地攻击面。not-found 判定罕见新变体可能 fail-closed，但不会静默成功。以上限制与未实测项保留记录。
+
+### 2026-12-30 偏好写入证据与 fresh 校验（第十三轮，未发版）
+
+- keep/ignore 改用主进程报告建立程序键、别名和显示名称索引，拒绝任意键、虚假名称、稀疏数组和非布尔开关；新增项强制 fresh 扫描，删除既有过期项仍可清理。
+- 只有删除忽略项时才允许复用已有 `{key,name}`；新增忽略必须匹配 fresh 名称证据，避免旧配置名称绕过校验。
+- save-config 的字符串数组严格校验元素，部分请求缺失字段沿用当前值。白名单仅接受当前进程、已知后台目标或已有条目；专注名单仅接受当前运行进程或已有条目，确认框展示完整名单而不隐藏后续目标。
+
+验证：最终双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 通过。临时测试覆盖键/别名/名称、稀疏输入、fresh 添加与缓存删除、旧名称新增拒绝、部分配置和完整专注确认；最终真实扫描通过（101 进程、29 启动项）。定点独立复核未发现剩余可复现问题。未做真实 UAC、Electron 原生确认界面或系统修改验证。
+
+残留风险：renderer 仍可删除自己的建议偏好，这只影响推荐显示，不直接修改系统设置；同用户非原子的祖先目录/链接替换仍是本地攻击面。not-found 判定罕见新变体可能 fail-closed，但不会静默成功。以上限制与未实测项保留记录。
+
+### 2026-12-30 非提权 PowerShell 内存执行改进（第十四轮，未发版）
+
+- 非提权 `runPsReadOnly` 不再创建临时 `.ps1`：脚本先 gzip 压缩，再由 `-EncodedCommand` 包装器在内存解压执行，避免命令行过长和可替换脚本文件。
+- 包装器只在解压阶段使用 Stop，并在 finally 恢复原 ErrorActionPreference/ProgressPreference，再执行原脚本，避免改变非终止错误和进度行为；大脚本、中文输出和逐行流式输出均保留。
+- Elevated 路径仍使用已有的 encoded launcher/verifier 和内层 payload SHA256 校验，默认编码及外层失败/indexed exit 语义未改变。
+
+验证：普通、中文、非终止错误、100k 大脚本、流式输出和无临时 `.ps1` 测试通过；真实 `runSystemScan` 与 `runInventory` 通过（103 进程、29 启动项）。Elevated 默认 Base64、外层失败和 indexed exit mock 通过，双端类型检查、构建及 `git diff --check` 通过。窄范围只读复核未发现明确问题。未做真实 UAC、Electron 原生确认界面或系统修改验证。
+
+残留风险：elevated 内层 payload 仍是哈希保护的临时文件，同日志/标记文件的同用户竞争仍存在；祖先目录非原子替换和真实 UAC/界面/系统修改未实测项继续保留记录。
+
+### 2026-12-30 全面并发、提权与恢复边界修复（第十五轮，未发版）
+
+- 主进程与后台共用 `operationLock`：自动周清、手动清理、系统/垃圾/空间扫描、执行、回滚、专注、设置和更新互斥；周清仅在成功后提交 `lastAutoCleanAt`。退出/更新采用显式锁移交，操作结束后的退出请求可重试，后台无窗口退出也会等待锁释放，避免中断清理或留下无窗口进程。
+- 提权载荷哈希改为写盘前基于内存字节计算；`ELEVATED_EXIT` 必须是单个整行有符号 Int32，缺失/重复/畸形/负码均失败。launcher 不再有会提前返回的 Node 超时，未知 failed index 保留整个 admin 批次并标为 `unknown`。诊断 log 统一加 `[admin log]` 前缀，不能伪造最终成功/失败。
+- `unknown` 与 proven failed 分开：fresh report 决定 `item.failed`，不确定的可逆项保留历史和卸载恢复入口，界面显示“结果不确定”；proven failed 及旧快照语义仍兼容。
+- `--restore-all` 先在默认 userData 取得 Electron 单实例锁，再切换临时目录；忙时立即退出 1，恢复主进程忽略 second-instance。NSIS `customUnInit` 检查 ExecWait 错误及非零退出码，显示提示后在 `un.onInit` 中 Abort。
+- 垃圾清理任意深度的 EACCES/EPERM 都标为未完成，跳过/拒绝访问不再算完全成功，记录文件原子写入，daily-clean 确认明确 24 小时临时文件、崩溃记录和 Windows 错误报告。清理后的系统扫描与垃圾扫描改为 await 串行，避免互相抢锁或重复扫描。
+
+验证：最终双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 通过，真实只读扫描通过（102 进程、29 启动项）。实际 `build/installer.nsh` 的 `customUnInit` 已用 makensis 在安装/卸载 Section 及 `un.onInit` 上下文编译通过。临时测试覆盖共享锁、成功后时间戳、退出/更新移交与取消、窗口关闭重试、后台延迟退出、恢复锁顺序和 second-instance、严格退出码、无早期超时清理、真实 PowerShell 载荷篡改拒绝、未知结果快照与恢复入口、伪造诊断日志、嵌套目录拒绝，以及直接执行 App 真实手动/日常清理回调验证扫描串行。后台、提权和恢复三组独立复核最终均未发现剩余可复现高/中问题。未做真实 UAC、Electron 原生界面、系统修改或真实安装/卸载验证。
+
+残留风险：外部强制终止 launcher 而 elevated child 已启动并继续运行时，仍无法保证及时停止子进程或维持互斥；未知结果会保守保留回滚批次。elevated 内层 payload 仍是哈希保护的临时文件，同用户替换可造成拒绝服务；started/log 文件可伪造诊断或进度显示，但不再作为成功权威。祖先目录/链接的非原子竞争仍存在。NSIS 只完成编译验证，已安装机器的旧 uninstaller 要等新安装包写入后才获得修复；真实 UAC、原生确认界面、系统修改和安装/卸载流程仍未实测。
+
+### 2026-12-31 全面正确性、数据完整性与恢复事务修复（第十六轮，已随 v1.21.2 发布）
+
+- **删除与进程范围**：普通/扩展 UNC 共享根及扩展驱动器根会拒绝清理，子目录仍按既有规则判断；AppData 的 Vendor/Product 不再合并同厂商不同产品。扫描、实时采样、结束进程、专注模式和封禁监控统一使用 `path|name` 身份，同名不同路径不再合并资源或整批结束；无法消歧时拒绝操作。seal 的路径检查按各自 ProcessName 分组。
+- **扫描与清理准确性**：回收站只读当前用户 SID，普通 `$R...` 文件正确计数，before/after 任一不完整时删除量归零并报告失败。系统盘支持 SystemDrive/SystemRoot 回退，Unknown 磁盘健康不再误报高故障，Microsoft 路径下的第三方任务不再漏扫。空间分析对拒绝访问、预算耗尽和最后一次读取超时都保留“部分/未知”根。
+- **数据文件与迁移**：损坏的 config、targets、history、startup-seen 在覆盖前必须备份，备份失败禁止覆盖，写入使用原子替换。迁移按 iGuard 优先、RigGuard 增量补充，现有文件不覆盖；失败返回显式 error，目录形式 `.migrated` 不算完成，恢复模式因此退出 1。invalidSnapshots 检查 JSON、必要字段、记录及 item/status 一致性，损坏快照会中止卸载。
+- **恢复事务**：回滚先写 pending，再写 done journal、提交快照、同步配置。journal 以 carried attempts 保留历史，当前 attempt 覆盖同项旧记录；未验证的 carried 配置不应用、不删除，空且无可执行脚本的重试不追加 attempt。快照/日志前后崩溃窗口、失败后 attemptId 变化和已确认非启动项都有受控完成路径；tuning 使用 capturePrevStates 核对当前值。主进程和 executor 的重叠恢复在任一失败后停止，restoreAll 即使没有 refs 也会处理 pending 日志、损坏快照和迁移失败。
+- **旧记录与渲染层**：旧 seal 仅在 before.startup 提供唯一身份和显式 approvedHex 时精确回退，缺失/重复仍拒绝；缺失服务启动模式不再猜 Automatic。历史页区分原处理失败与恢复 pending/unknown，恢复队列失败保留、重叠引用首失败即停，部分服务/启动项结果和 path|name 内存估计不再误报成功或翻倍。只读扫描共用 operationLock 队列，清理页双挂载不再互斥失败。
+
+验证：最终双端 `npx tsc --noEmit`、`npm run build`、`git diff --check` 全部通过；最终真实只读 `runSystemScan`、`sampleNow`、`runInventory` 和回收站统计通过（112 进程、110 实时进程、68 启动项、回收站 0 项）。临时测试覆盖 carried A/B 配置隔离与合并、A→B→C 失败重试、快照/日志前后崩溃窗口、空 unverified 零追加、损坏记录、旧 seal 脚本、扩展 UNC、回收站 EACCES、空间预算、D: 盘、只读队列、SSR 和主进程 IPC。进程、数据清理、渲染层三组独立复核最终均判定 correct，未发现剩余可复现高/中问题。未做真实 UAC、Electron 原生界面、系统修改或真实安装/卸载验证。
+
+残留风险：同用户对祖先目录、链接、payload、快照及 journal 的非原子替换仍是本地攻击面；主进程确认、fresh evidence 和配置派生校验不能消除恶意本地攻击者。外部强制终止 launcher 后 elevated child 可能继续运行。缺少关键前态段的老快照仍可能按 fail-closed 无法自动恢复，unverified 日志会保留等待证据或人工处理。界面仅经 SSR/hook mock 验证，真实布局、焦点、UAC 和安装/卸载流程未实测。以上修改已随 v1.21.2 提交、发布；发版前再次通过双端类型检查、完整构建、差异检查和真实只读扫描（118 进程、70 启动项）。
 
 ## 代码在哪里
 
@@ -160,6 +370,10 @@ npm run dist            # 安装包、latest.yml、blockmap
 - 两个窗口叠在一起时，被挡住的窗口不出画面，截图会一直等，要加超时。
 - **验证自动更新**：把上一个发布版的 `release/vx.y.z/win-unpacked` 复制一份，把 `resources/app-update.yml` 里的 `updaterCacheDirName` 改掉（免得碰到正式版的缓存），放一个空的 `Uninstall placeholder.exe` 让它看起来是装过的；带隔离的 `APPDATA` 和 `--user-data-dir` 启动，配置里 `autoUpdate` 设为 false，让它检查更新，核对下载到的文件和发布的哈希一致。测完按进程号结束，删掉副本和缓存目录。
 - **用真实数据核对**：用打包版在真电脑上做只读体检，把每页文字导出来看名称、说明和建议。假数据看不出认错的程序名。
+- **本轮审查修复的内联验证**：在临时 `APPDATA` 下用 Node 加载 `dist-electron`，覆盖 `targets.json`/配置清洗（含通配符拒绝）、垃圾日志校验、并发快照编号、损坏快照回滚拒绝、服务/任务回滚、根路径任务捕获、专注模式空名单和损坏状态、服务前态大小写匹配、回收站残留失败、低空间提醒记录校验、历史记录清洗与基线保留、计划任务通配符匹配；另用 `esbuild` 打包渲染层纯函数验证 `lastSeen` 清洗、`outcomeOf` 的“服务未禁用”判定和 `diagnose` 未运行服务判定；脚本未入库。
+- **2026-12-28 继续完善的内联验证**：在临时 `APPDATA` 下用 Node 加载 `dist-electron`，覆盖任务名 `?`/精确跨文件夹匹配、畸形 `set_startup` 前态不生成脚本、旧快照服务名大小写回滚、`buildRollbackPsForItem` 的 `Boot` 前态；另用 `esbuild` 打包 `turnedOff`/`diagnose` 验证标题替换、`outcomeOf` 的“服务未禁用”和已覆盖启动项不重复计数；脚本未入库。
+- **2026-12-28 第二轮内联验证**：在临时 `APPDATA` 下验证任务过滤规范化、`startupRefs` 大小写匹配、畸形 `approvedHex`/未知启动来源/空进程名/空 `actionIds`、`listSnapshots` 错 ID 跳过、`effect` 畸形前态清洗、`junk.ts` 路径拒绝和 `powershell.ts` 中文逐行输出；脚本未入库。
+- **2026-12-28 第三轮内联验证**：在临时 `APPDATA` 下加载 `dist-electron`，覆盖 fail-closed 前态捕获、快照 ID、服务存在状态与空回滚、提权错误分类、专注恢复未知状态、根/嵌套 junction、后台完整采样标记及自定义任务通配符；另用只读 PowerShell 验证正常及不存在对象的前态输出。脚本未入库。
 - 不要对源码跑 `prettier --write`：仓库没有 prettier 配置，会把整个文件改成另一种格式。
 - 布局要看 1250×800、默认的 1200×800、最小窗口 940×620、缩放 150%，深浅两色。
 
@@ -185,6 +399,7 @@ npm run dist            # 安装包、latest.yml、blockmap
 - 1.8.1 的“同一个软件只列一次”只用模拟数据测过（开发机没装 DriverHub）。
 - 启动器打开的程序（如 Qoder）按名字判断是否在运行，读不到它的内存占用。
 - 1.7.1 时另一台电脑上 AsusDriverHub 没能关掉开机启动，原因不明；再遇到就看那次备份里的 `logs`。
+- 2026-12-27 审查修复中的权限/执行/回滚路径、专注恢复失败保留状态、垃圾清理异常隔离、损坏配置和快照清洗，只用类型检查与临时 `APPDATA` 下的内联脚本验证，没有在真实 Electron 界面、真实 UAC 或真实系统修改上完整走过；真实执行前按上面的隔离方法复核。
 
 ## 已知限制
 
